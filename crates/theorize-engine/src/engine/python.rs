@@ -32,6 +32,9 @@ pub(super) struct HostBinding {
     pub materialize: Option<String>,
     /// The fetched matrix.
     pub matrix: Mutex<Option<Value>>,
+    /// Queries the host answers better than the native shadow (GAP's exact character
+    /// table for a Sage group); the shadow answers if the host fails.
+    pub prefer_host: Vec<String>,
 }
 
 /// A JSON array of strings, in order.
@@ -540,6 +543,7 @@ impl Engine {
                             reads,
                             materialize: None,
                             matrix: Mutex::new(None),
+                            prefer_host: list(&d["prefer_host"]),
                         },
                         backend,
                     );
@@ -616,6 +620,7 @@ impl Engine {
                     reads,
                     materialize: None,
                     matrix: Mutex::new(None),
+                    prefer_host: list(&d["prefer_host"]),
                 },
                 backend,
             );
@@ -642,6 +647,7 @@ impl Engine {
                 reads,
                 materialize: d["materialize"].as_str().map(str::to_owned),
                 matrix: Mutex::new(None),
+                prefer_host: list(&d["prefer_host"]),
             },
             backend,
         )
@@ -944,7 +950,9 @@ impl Engine {
                     }
                 }
                 (None, true) => {
-                    return fail("the engine has no analyses for this kind of Python object".into());
+                    return fail(
+                        "the engine has no analyses for this kind of Python object".into(),
+                    );
                 }
                 (None, false) => v,
             }

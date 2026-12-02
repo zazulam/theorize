@@ -1,0 +1,6 @@
+[workspace]
+id = "ws_01M8ALGEBRAEXAMP1E0000001"
+name = "algebra-examples"
+
+[python]
+packs = ["core", "torch", "sage"]

@@ -22,6 +22,7 @@
 //!   [`FiniteGroup::element`] also accepts ASCII spellings such as `s r^2`, `-i` or words in the
 //!   generators such as `r^2 s`.
 
+mod characters;
 mod facts;
 mod families;
 mod finite;
@@ -35,6 +36,7 @@ mod structure;
 #[cfg(test)]
 mod tests;
 
+pub use characters::{Character, CharacterTable, ClassInfo, Exact, character_table, recognise};
 pub use facts::GroupFacts;
 pub use finite::FiniteGroup;
 pub use identify::Identification;

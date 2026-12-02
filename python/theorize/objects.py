@@ -331,6 +331,10 @@ def describe(name, value, private=False):
         if r is not None:
             return r
     if mod.startswith("sage"):
+        from .algebra import describe_sage_group, is_sage_group
+
+        if is_sage_group(value):
+            return describe_sage_group(name, value, d)
         return _describe_sage(name, value, d)
 
     if isinstance(value, (tuple, list)) and value and all(_is_number(v) for v in value) and len(value) <= MAX_NATIVE_ENTRIES:

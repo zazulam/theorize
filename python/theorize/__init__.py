@@ -33,6 +33,7 @@ from .objects import (
     jacobian,
 )
 
+from .algebra import Representation, actions, equivariance, symmetrize
 from .ml import Dataset, Model, OptimizerRun, load, optimize
 
 __version__ = "0.0.1"
@@ -91,5 +92,6 @@ __all__ = [
     "VectorField", "Function", "ComplexFunction", "Curve", "Map", "HostFunction",
     "grad", "jacobian", "hessian", "hvp",
     "Dataset", "Model", "OptimizerRun", "optimize", "load",
+    "Representation", "actions", "equivariance", "symmetrize",
     "sin", "cos", "tan", "exp", "log", "sqrt", "sinh", "cosh", "tanh", "arctan", "pi", "e",
 ]

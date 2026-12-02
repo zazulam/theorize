@@ -654,3 +654,244 @@ fn model_probes_layers_weights_and_loss_slices() {
     );
     assert!(sharp["lambda_max"].as_f64().unwrap() > 0.0);
 }
+
+const ALGEBRA: &str = r#"# Representations and equivariance
+
+```python
+import numpy as np
+def perm_matrix(p, n):
+    M = np.zeros((n, n))
+    for i in range(n):
+        M[p[i] if i < len(p) else i, i] = 1
+    return M
+gens = ["(1 2 3 4)", "(1 2)"]
+from theorize.algebra import parse_perm
+P = th.Representation(gens, [perm_matrix(parse_perm(g, 4), 4) for g in gens])
+Bad = th.Representation(gens, [perm_matrix(parse_perm(gens[0], 4), 4), np.eye(4) * -1 + 0.5])
+```
+
+```python
+import torch
+torch.manual_seed(0)
+cnn = torch.nn.Sequential(torch.nn.Conv2d(1, 4, 3, padding=1, padding_mode="circular"), torch.nn.ReLU(),
+                          torch.nn.Conv2d(4, 1, 3, padding=1, padding_mode="circular"))
+xs = torch.randn(4, 1, 12, 12)
+C4 = th.actions.rotations()
+with torch.no_grad():
+    plain = th.equivariance(cnn, xs, C4)
+    sym = th.equivariance(th.symmetrize(cnn, C4), xs, C4)
+th.check(not plain.equivariant, label="a plain CNN is not rotation-equivariant")
+th.check(sym.equivariant, label="the group-averaged CNN is")
+```
+"#;
+
+#[test]
+fn representations_and_the_equivariance_tester() {
+    let py = need_python!();
+    if !Command::new(&py)
+        .args(["-c", "import torch"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        eprintln!("skipping: torch is not installed in {}", py.display());
+        return;
+    }
+    let (_tmp, mut e, doc) = setup(&py, ALGEBRA);
+    let cells = cell_ids(&e, &doc);
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(
+        run.status,
+        RunStatus::Ok,
+        "{:?} {:?}",
+        outputs_of(&e, &doc, &cells[0]),
+        outputs_of(&e, &doc, &cells[1])
+    );
+    let payload = |o: &theorize_engine::Outgoing| match &o.msg {
+        theorize_schema::protocol::EngineMsg::Result(r) => r.payload.clone(),
+        m => panic!("{m:?}"),
+    };
+    // The permutation representation of S₄: trivial ⊕ standard, from the engine's table.
+    let p = e.object_by_name(&doc, "P").unwrap();
+    assert_eq!(p.ty.name, "Representation");
+    let out = e
+        .query(&q(&p.id, "rep.character", serde_json::json!({})))
+        .unwrap();
+    let r = payload(&out);
+    assert_eq!(r["order"], 24);
+    assert_eq!(r["homomorphism"], true);
+    assert_eq!(r["decomposition"], "χ1 ⊕ χ4", "{r}");
+    let degrees: Vec<u64> = r["table"]["characters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["degree"].as_u64().unwrap())
+        .collect();
+    assert_eq!(degrees, vec![1, 1, 2, 3, 3]);
+    let bad = e.object_by_name(&doc, "Bad").unwrap();
+    assert!(
+        bad.summary.contains("not a homomorphism"),
+        "{}",
+        bad.summary
+    );
+
+    // The equivariance tester tells a plain CNN from a symmetrised one.
+    for label in [
+        "a plain CNN is not rotation-equivariant",
+        "the group-averaged CNN is",
+    ] {
+        let c = claim(&e, &doc, label);
+        assert_eq!(c.status, CheckStatus::Pass, "{c:?}");
+    }
+    let plain = e.object_by_name(&doc, "plain").unwrap();
+    assert_eq!(plain.views, vec!["equivariance".to_string()]);
+    let out = e
+        .query(&q(
+            &plain.id,
+            "eq.example",
+            serde_json::json!({ "element": 1 }),
+        ))
+        .unwrap();
+    let x = payload(&out);
+    assert_eq!(x["element"], "r");
+    assert!(x["error"].as_f64().unwrap() > 0.05, "{x}");
+    assert!(out.frames.len() >= 5, "x, g·x, f(g·x), g·f(x), difference");
+}
+
+/// A Python with the `sage` pack (passagemath): `THEORIZE_TEST_SAGE`, else `target/test-sage`.
+fn sage_python() -> Option<PathBuf> {
+    let p = std::env::var_os("THEORIZE_TEST_SAGE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-sage/bin/python")
+        });
+    Command::new(&p)
+        .args(["-c", "import sage.all__sagemath_gap"])
+        .status()
+        .is_ok_and(|s| s.success())
+        .then_some(p)
+}
+
+const SAGE: &str = r#"# Sage groups
+
+```python
+from sage.all__sagemath_gap import SymmetricGroup, AlternatingGroup, DihedralGroup, QuaternionGroup
+G = SymmetricGroup(4)
+A5 = AlternatingGroup(5)
+D6 = DihedralGroup(6)
+Q = QuaternionGroup()
+```
+
+```th
+H = S(4)
+```
+"#;
+
+#[test]
+fn sage_groups_exact_characters_agree_with_the_native_tables() {
+    let Some(py) = sage_python() else {
+        eprintln!("skipping: no Python with passagemath (set THEORIZE_TEST_SAGE)");
+        return;
+    };
+    let (_tmp, mut e, doc) = setup(&py, SAGE);
+    let cells = cell_ids(&e, &doc);
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(
+        run.status,
+        RunStatus::Ok,
+        "{:?}",
+        outputs_of(&e, &doc, &cells[0])
+    );
+    let payload = |o: &theorize_engine::Outgoing| match &o.msg {
+        theorize_schema::protocol::EngineMsg::Result(r) => r.payload.clone(),
+        m => panic!("{m:?}"),
+    };
+    // The native S(4) and Sage's SymmetricGroup(4) are the same object to the views.
+    let g = e.object_by_name(&doc, "G").unwrap();
+    assert!(g.views.contains(&"cayley".to_string()), "{g:?}");
+    assert!(g.views.contains(&"character-table".to_string()), "{g:?}");
+    for name in ["G", "A5", "D6", "Q"] {
+        let o = e.object_by_name(&doc, name).unwrap();
+        let exact = payload(
+            &e.query(&q(&o.id, "structure.characters", serde_json::json!({})))
+                .unwrap(),
+        );
+        assert_eq!(exact["method"], "GAP (exact)", "{name}");
+        // The engine's numeric table for the same group, from the same generators.
+        let classes = |t: &serde_json::Value| -> Vec<(u64, u64)> {
+            let mut v: Vec<(u64, u64)> = t["classes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| (c["size"].as_u64().unwrap(), c["order"].as_u64().unwrap()))
+                .collect();
+            v.sort();
+            v
+        };
+        let degrees = |t: &serde_json::Value| -> Vec<u64> {
+            t["characters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["degree"].as_u64().unwrap())
+                .collect()
+        };
+        let native = theorize_native::character_table_of_permutations(&match name {
+            "G" => vec!["(1 2 3 4)".to_string(), "(1 2)".to_string()],
+            "A5" => vec!["(1 2 3 4 5)".to_string(), "(3 4 5)".to_string()],
+            "D6" => vec!["(1 2 3 4 5 6)".to_string(), "(1 6)(2 5)(3 4)".to_string()],
+            _ => vec![
+                "(1 2 3 4)(5 6 7 8)".to_string(),
+                "(1 5 3 7)(2 8 4 6)".to_string(),
+            ],
+        })
+        .unwrap();
+        assert_eq!(degrees(&exact), degrees(&native), "{name}");
+        assert_eq!(classes(&exact), classes(&native), "{name}");
+        // Same multiset of character values on each class type.
+        let sums = |t: &serde_json::Value| -> Vec<i64> {
+            let mut v: Vec<i64> = t["characters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|c| c["values"].as_array().unwrap().iter())
+                .map(|v| (v["re"].as_f64().unwrap() * 1e6).round() as i64)
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(sums(&exact), sums(&native), "{name}");
+    }
+    let g = e.object_by_name(&doc, "G").unwrap();
+    let t = payload(
+        &e.query(&q(&g.id, "structure.characters", serde_json::json!({})))
+            .unwrap(),
+    );
+    assert_eq!(degrees_of(&t), vec![1, 1, 2, 3, 3]);
+    let a5 = e.object_by_name(&doc, "A5").unwrap();
+    let t = payload(
+        &e.query(&q(&a5.id, "structure.characters", serde_json::json!({})))
+            .unwrap(),
+    );
+    let texts: Vec<String> = t["characters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| {
+            c["values"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|v| v["text"].as_str().map(str::to_owned))
+        })
+        .collect();
+    assert!(texts.iter().any(|s| s == "(1 + √5)/2"), "{texts:?}");
+}
+
+fn degrees_of(t: &serde_json::Value) -> Vec<u64> {
+    t["characters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["degree"].as_u64().unwrap())
+        .collect()
+}

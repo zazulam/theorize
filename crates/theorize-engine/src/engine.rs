@@ -1015,7 +1015,35 @@ impl Engine {
         let kind = q.kind.clone();
         let host_only =
             kind.starts_with("data.") || kind.starts_with("model.") || kind.starts_with("run.");
-        let ans = if kind == "spectrum.hessian" && is_host {
+        let prefer_host = entry
+            .host
+            .as_ref()
+            .is_some_and(|h| h.prefer_host.contains(&kind));
+        let host_first = if prefer_host {
+            self.host_query(&doc, &name, &q.kind, &q.args).ok()
+        } else {
+            None
+        };
+        let ans = if let Some(a) = host_first {
+            a
+        } else if kind == "rep.character" && is_host && q.args.get("table").is_none() {
+            // The host names its group; the engine computes the table; the host decomposes.
+            let g = self.host_query(&doc, &name, "rep.group", &q.args)?;
+            let mut args = q.args.clone();
+            if let Some(gens) = g.payload["generators"].as_array() {
+                let gens: Vec<String> = gens
+                    .iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect();
+                let table = native::character_table_of_permutations(&gens).map_err(Error::Query)?;
+                if let Some(o) = args.as_object_mut() {
+                    o.insert("table".into(), table);
+                } else {
+                    args = serde_json::json!({ "table": table });
+                }
+            }
+            self.host_query(&doc, &name, "rep.character", &args)?
+        } else if kind == "spectrum.hessian" && is_host {
             self.hessian_density(&doc, &name, &q.args)?
         } else if kind == "spectrum.layer" && is_host {
             // One layer's weights (from the host), analysed natively like a data matrix.

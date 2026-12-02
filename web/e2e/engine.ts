@@ -14,7 +14,7 @@ export interface DevEngine {
   stop(): void;
 }
 
-export async function startEngine(port: number, example = "basics"): Promise<DevEngine> {
+export async function startEngine(port: number, example = "basics", python = PY): Promise<DevEngine> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "theorize-e2e-"));
   fs.cpSync(path.join(ROOT, "examples", example), dir, { recursive: true, filter: (p) => !p.includes(".theorize") });
   // A scripted ACP agent for the agent panel (never a real one in tests).
@@ -22,7 +22,7 @@ export async function startEngine(port: number, example = "basics"): Promise<Dev
   fs.appendFileSync(path.join(dir, "theorize.toml"), `\n[[acp]]\nname = "Mock"\ncommand = "python3"\nargs = [${JSON.stringify(mock)}]\n`);
   const child: ChildProcess = spawn(BIN, ["serve", "--http", `127.0.0.1:${port}`], {
     cwd: dir,
-    env: { ...process.env, THEORIZE_PYTHON: PY },
+    env: { ...process.env, THEORIZE_PYTHON: python },
     stdio: "ignore",
   });
   const tokenFile = path.join(dir, ".theorize/engine.token");

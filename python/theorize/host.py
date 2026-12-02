@@ -283,6 +283,11 @@ class Host:
                     out = np.ascontiguousarray(out, dtype=np.float64)
                     reply = {"type": "eval.result", "id": rid, "ok": True, "shape": list(out.shape), "strategy": strategy}
                     frames_out = [out.tobytes()]
+                elif kind == "structure.characters" and (type(obj).__module__ or "").startswith("sage"):
+                    from .algebra import sage_character_table
+
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "payload": sage_character_table(obj)}
+                    frames_out = []
                 elif hasattr(obj, "_th_query") and not isinstance(obj, type):
                     payload, frames_out = obj._th_query(kind, msg.get("args") or {})
                     reply = {"type": "eval.result", "id": rid, "ok": True, "payload": payload}

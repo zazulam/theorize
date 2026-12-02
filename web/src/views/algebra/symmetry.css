@@ -1,0 +1,369 @@
+/* Character table, representation and equivariance views (on the dynamics frame). */
+
+.ct-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+}
+.ct-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  display: flex;
+  padding: 4px 16px 12px;
+}
+.ct {
+  margin: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: 13px var(--font-ui);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.ct th,
+.ct td {
+  padding: 0 10px;
+  height: 30px;
+  text-align: center;
+  white-space: nowrap;
+  border: 0;
+}
+.ct .katex {
+  font-size: 1.12em;
+}
+.ct .frac .katex {
+  font-size: 1.3em;
+}
+/* sticky headers and first column */
+.ct thead th {
+  position: sticky;
+  z-index: 2;
+  background: var(--deep);
+}
+.ct thead tr.ct-reps th {
+  top: 0;
+  height: 34px;
+}
+.ct thead tr.ct-meta th {
+  top: 34px;
+  height: 20px;
+}
+.ct thead tr.ct-meta.last th {
+  top: 54px;
+  border-bottom: 1px solid var(--rule);
+}
+.ct th.ct-name,
+.ct th.ct-rowlabel {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--deep);
+  text-align: right;
+  padding: 0 4px 0 6px;
+}
+.ct thead th.ct-rowlabel {
+  z-index: 4;
+}
+.ct-rowlabel {
+  font: 11px var(--font-ui);
+  color: var(--faint);
+  letter-spacing: 0.02em;
+}
+.ct-colhead {
+  cursor: pointer;
+  color: var(--ink-2);
+  border-radius: 4px 4px 0 0;
+}
+.ct-rep {
+  font-family: var(--font-math);
+  font-size: 15px;
+}
+.ct-meta .ct-colhead {
+  font: 12px var(--font-mono);
+  color: var(--muted);
+}
+.ct-name {
+  cursor: pointer;
+  min-width: 34px;
+}
+.ct td.ct-ind,
+.ct th.ct-ind {
+  padding: 0 6px 0 2px;
+  width: 16px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ct thead th.ct-ind {
+  cursor: default;
+}
+.ct-glyph {
+  display: block;
+  margin: auto;
+}
+.ct-ind.nu-1 {
+  color: var(--warn);
+}
+.ct-ind.nu0 {
+  color: var(--accent);
+}
+.ct-val {
+  position: relative;
+  cursor: pointer;
+  min-width: 34px;
+  font: 13px var(--font-mono);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.ct-val.approx {
+  color: var(--ink-2);
+}
+.ct-approx {
+  color: var(--faint);
+  margin-right: 2px;
+}
+.ct.coloured .ct-val {
+  border-bottom-color: var(--deep);
+  border-right: 1px solid var(--deep);
+}
+/* hover and selection */
+.ct .hcol:not(.ct-val),
+.ct .ct-val.hcol,
+.ct tr.hrow td,
+.ct tr.hrow th.ct-name {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.055));
+}
+.ct .ct-val.hcell {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+}
+.ct tr.srow td,
+.ct tr.srow th.ct-name {
+  background-image: linear-gradient(rgba(140, 200, 255, 0.12), rgba(140, 200, 255, 0.12));
+}
+.ct tr.srow th.ct-name {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.ct .scol.ct-colhead {
+  color: var(--accent);
+  background-image: linear-gradient(rgba(140, 200, 255, 0.12), rgba(140, 200, 255, 0.12));
+}
+.ct .ct-val.scol {
+  background-image: linear-gradient(rgba(140, 200, 255, 0.1), rgba(140, 200, 255, 0.1));
+}
+.ct tr.lit th.ct-name {
+  color: var(--accent);
+}
+/* extra rows (a representation's character) */
+.ct tr.ct-xrow td,
+.ct tr.ct-xrow th {
+  color: var(--accent);
+}
+.ct tr.ct-xrow.first td,
+.ct tr.ct-xrow.first th {
+  border-top: 1px solid rgba(140, 200, 255, 0.45);
+}
+.ct tr.ct-xrow .ct-val {
+  font-weight: 500;
+}
+/* extra column (multiplicities) */
+.ct .ct-extra {
+  min-width: 96px;
+  padding-left: 18px;
+  text-align: left;
+  font: 12px var(--font-mono);
+  color: var(--muted);
+}
+.ct thead .ct-extra {
+  font: 12px var(--font-ui);
+  color: var(--faint);
+}
+.mult {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mult .bar {
+  position: relative;
+  width: 52px;
+  height: 10px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.mult .bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.mult .bar i.neg {
+  background: var(--fail);
+}
+.mult .bar i.frac {
+  background: var(--warn);
+}
+.mult .bar .zero {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.3);
+}
+.mult b {
+  font-weight: 400;
+  color: var(--ink);
+  min-width: 28px;
+}
+.mult.none b {
+  color: var(--faint);
+}
+
+/* hover card */
+.ct-tip {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-50%, calc(-100% - 6px));
+  pointer-events: none;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: rgba(21, 23, 27, 0.96);
+  border: 1px solid var(--rule);
+  font: 12px var(--font-mono);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.ct-tip.below {
+  transform: translate(-50%, 6px);
+}
+.ct-tip .sub {
+  color: var(--muted);
+}
+
+/* chips and headline */
+.sym-chips {
+  top: 50px;
+}
+.ml-chip.ok b,
+.ml-chip .ok {
+  color: var(--pass);
+}
+.ml-chip.bad {
+  border-color: rgba(255, 123, 107, 0.45);
+}
+.ml-chip.bad b,
+.ml-chip .bad {
+  color: var(--fail);
+}
+.ml-chip .katex {
+  font-size: 1.05em;
+  color: var(--ink-2);
+}
+.sym-headbox {
+  position: absolute;
+  top: 46px;
+  left: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sym-head {
+  position: relative;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.sym-head .big {
+  font-size: 20px;
+  color: var(--ink);
+}
+.sym-head .big .katex {
+  font-size: 1.25em;
+}
+.sym-head .sub {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.sym-head .ok {
+  color: var(--pass);
+}
+.sym-head .bad {
+  color: var(--fail);
+}
+.sym-head .faint {
+  color: var(--faint);
+}
+.sym-head .sub .katex {
+  font-size: 1.05em;
+}
+.sym-head.bad .big {
+  color: var(--fail);
+}
+.sym-warn {
+  position: relative;
+  margin-top: 8px;
+  max-width: min(640px, 100%);
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 123, 107, 0.45);
+  background: rgba(255, 123, 107, 0.08);
+  font: 12px var(--font-ui);
+  color: var(--ink-2);
+}
+.sym-warn b {
+  color: var(--fail);
+  font-weight: 600;
+}
+.sym-warn.soft {
+  border-color: rgba(242, 196, 107, 0.45);
+  background: rgba(242, 196, 107, 0.07);
+}
+.sym-warn.soft b {
+  color: var(--warn);
+}
+
+/* equivariance */
+.eq-verdict {
+  font: 13px var(--font-ui);
+}
+.eq-verdict.ok {
+  border-color: rgba(127, 214, 160, 0.45);
+}
+.eq-verdict.bad {
+  border-color: rgba(255, 123, 107, 0.45);
+}
+.eq-step {
+  min-width: 52px;
+  text-align: center;
+  font: 12px var(--font-mono);
+  color: var(--ink-2);
+}
+
+/* footer: checks and the method line */
+.sym-foot {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 7px;
+  z-index: 2;
+  font: 11px var(--font-ui);
+  color: var(--muted);
+  pointer-events: none;
+}
+.sym-foot > div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 16px;
+  pointer-events: auto;
+}
+.sym-foot .bad {
+  color: var(--fail);
+}
+.sym-foot .faint {
+  color: var(--faint);
+}

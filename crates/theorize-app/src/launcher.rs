@@ -84,7 +84,13 @@ type Example = (
 );
 
 /// Examples that need more than the core Python pack.
-const EXAMPLE_PACKS: &[(&str, &str)] = &[("ml", "[python]\npacks = [\"core\", \"torch\"]\n")];
+const EXAMPLE_PACKS: &[(&str, &str)] = &[
+    ("ml", "[python]\npacks = [\"core\", \"torch\"]\n"),
+    (
+        "algebra",
+        "[python]\npacks = [\"core\", \"torch\", \"sage\"]\n",
+    ),
+];
 
 const EXAMPLES: &[Example] = &[
     (
@@ -110,6 +116,20 @@ const EXAMPLES: &[Example] = &[
             (
                 "scratch/hessian.md",
                 include_str!("../../../examples/ml/scratch/hessian.md"),
+            ),
+        ],
+    ),
+    (
+        "algebra",
+        "Characters and equivariance",
+        &[
+            (
+                "scratch/characters.md",
+                include_str!("../../../examples/algebra/scratch/characters.md"),
+            ),
+            (
+                "scratch/equivariance.md",
+                include_str!("../../../examples/algebra/scratch/equivariance.md"),
             ),
         ],
     ),

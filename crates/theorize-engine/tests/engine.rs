@@ -417,3 +417,72 @@ fn random_matrices_spectra_and_projections() {
     let c = e.object_by_name(&doc, "C").unwrap();
     assert_eq!(c.ty.params["n"], 300);
 }
+
+#[test]
+fn character_tables_of_native_groups() {
+    let text = "# Characters\n\n```th\nG = S(4)\nA = A(5)\nZ6 = Z(6)\n```\n";
+    let (_tmp, mut e, doc) = setup(text);
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(run.status, theorize_schema::records::RunStatus::Ok);
+    let payload = |o: &theorize_engine::Outgoing| match &o.msg {
+        EngineMsg::Result(r) => r.payload.clone(),
+        m => panic!("{m:?}"),
+    };
+    let table = |e: &mut theorize_engine::Engine, name: &str| {
+        let o = e.object_by_name(&doc, name).unwrap();
+        assert!(o.views.contains(&"character-table".to_string()), "{o:?}");
+        payload(
+            &e.query(&q(&o.id, "structure.characters", serde_json::json!({})))
+                .unwrap(),
+        )
+    };
+    let rows = |t: &serde_json::Value| -> Vec<Vec<String>> {
+        t["characters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                c["values"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v["text"].as_str().unwrap().to_owned())
+                    .collect()
+            })
+            .collect()
+    };
+    // The P6 exit check: S₄'s table, exactly (classes e, (12)(34), (12), (123), (1234)).
+    let t = table(&mut e, "G");
+    assert_eq!(t["exact"], true);
+    let sizes: Vec<u64> = t["classes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["size"].as_u64().unwrap())
+        .collect();
+    assert_eq!(sizes, vec![1, 3, 6, 8, 6]);
+    assert_eq!(
+        rows(&t),
+        [
+            ["1", "1", "1", "1", "1"],
+            ["1", "1", "-1", "1", "-1"],
+            ["2", "2", "0", "-1", "0"],
+            ["3", "-1", "1", "0", "-1"],
+            ["3", "-1", "-1", "0", "1"],
+        ]
+        .iter()
+        .map(|r| r.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        .collect::<Vec<_>>()
+    );
+    // A₅: the golden ratio.
+    let t = table(&mut e, "A");
+    assert!(rows(&t).concat().contains(&"(1 + √5)/2".to_string()));
+    // Z₆: complex characters (indicator 0), sixth roots of unity.
+    let t = table(&mut e, "Z6");
+    assert_eq!(t["characters"].as_array().unwrap().len(), 6);
+    assert!(
+        rows(&t).concat().contains(&"1/2 + √3/2·i".to_string()),
+        "{:?}",
+        rows(&t)
+    );
+}

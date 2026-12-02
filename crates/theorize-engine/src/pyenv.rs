@@ -49,6 +49,10 @@ pub const HOST_FILES: &[(&str, &str)] = &[
         include_str!("../../../python/theorize/numeric.py"),
     ),
     (
+        "theorize/algebra.py",
+        include_str!("../../../python/theorize/algebra.py"),
+    ),
+    (
         "theorize/ml.py",
         include_str!("../../../python/theorize/ml.py"),
     ),
