@@ -1,11 +1,15 @@
 // Spectrum: eigenvalues as points in ℂ (unit circle, axes, spectral radius) beside the
 // singular values as bars. Selecting an eigenvalue shows its eigenpair in the inspector.
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { array } from "../../engine/codec";
+import { useQuery } from "../../engine/query";
+import { isDataset, shapeOf } from "../data/common";
 import type { SelectedItem, ViewProps } from "../types";
 import { alpha, attachPanZoom, drawAxes, FONT, fmt, fmtC, local, mathText, nearestInDirection, T, useCanvas, xform, type Cam } from "./common";
 import { eigenvector, singularValues, useMatrix, type Cx } from "./matrix";
-import { Frame, LegendRow, Swatch } from "./ui";
+import { DensityView } from "./SpectrumDensity";
+import { Frame, LegendRow, Seg, Swatch } from "./ui";
 
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
 export const sub = (k: number) => String(k).replace(/\d/g, (d) => SUB[+d]);
@@ -16,9 +20,53 @@ export const fmtAngle = (a: number) => {
   return `${fmt(k, 4)}π`;
 };
 
+type Display = "density" | "eigen";
+
+/**
+ * Density (histogram + fitted law) is the default for data matrices: not square, more
+ * than 64 rows, or a Dataset / array without an eigen query. Small square matrices start
+ * on their eigenvalues in ℂ.
+ */
+export function defaultDisplay(p: ViewProps): Display {
+  const [r, c] = shapeOf(p.object);
+  const q = p.object.queries;
+  if (!q.includes("spectrum.density")) return "eigen";
+  if (r !== c || r > 64 || isDataset(p.object) || !q.includes("spectrum.eigen")) return "density";
+  return "eigen";
+}
+
 export function SpectrumView(p: ViewProps) {
+  const q = p.object.queries;
+  const canDensity = q.includes("spectrum.density");
+  const canEigen = q.includes("spectrum.eigen");
+  const chosen = p.state.display as Display | undefined;
+  let display: Display = chosen ?? defaultDisplay(p);
+  if (display === "density" && !canDensity) display = "eigen";
+  if (display === "eigen" && !canEigen) display = "density";
+  const modeSwitch =
+    canDensity && canEigen ? (
+      <Seg<Display>
+        label="Spectrum display"
+        value={display}
+        options={[
+          { v: "density", label: "Density", title: "Histogram of the spectrum against a reference law" },
+          { v: "eigen", label: "Eigenvalues", title: "Eigenvalues in ℂ and singular values" },
+        ]}
+        onChange={(v) => p.setState({ display: v, selection: undefined })}
+      />
+    ) : null;
+  return display === "density" ? <DensityView {...p} modeSwitch={modeSwitch} /> : <EigenView {...p} modeSwitch={modeSwitch} />;
+}
+
+function EigenView(p: ViewProps & { modeSwitch: ReactNode }) {
   const { width: w, height: h } = p;
-  const mx = useMatrix(p.object, p.source, { eigen: true, jordan: true });
+  const [r0, c0] = shapeOf(p.object);
+  // big matrices: no exact Jordan form, and singular values from the engine, not JS Jacobi
+  const big = Math.max(r0, c0) > 48;
+  const mx = useMatrix(p.object, p.source, { eigen: true, jordan: !big });
+  const sv = useQuery<number[]>(p.source, big && p.object.queries.includes("spectrum.density") ? "spectrum.density" : null, { of: "singular", law: "none" }, {}, (a) =>
+    Array.from(array(a.payload?.values, a.frames)).sort((x, y) => y - x),
+  );
   const name = p.object.name;
   const ev = mx.eigen;
   const vals = useMemo(() => (ev?.values ?? []).map((z) => [Math.abs(z[0]) < 1e-12 ? 0 : z[0], Math.abs(z[1]) < 1e-12 ? 0 : z[1]] as Cx), [ev]);
@@ -26,8 +74,9 @@ export function SpectrumView(p: ViewProps) {
     const an = mx.analysis;
     if (an?.singular_values) return an.singular_values as number[];
     if (an?.singular_axes?.sigma) return an.singular_axes.sigma as number[];
+    if (big) return sv.data;
     return mx.a ? singularValues(mx.a, mx.rows, mx.cols) : null;
-  }, [mx.a, mx.analysis, mx.rows, mx.cols]);
+  }, [mx.a, mx.analysis, mx.rows, mx.cols, big, sv.data]);
 
   // eigenvalue multiplicities (coincident values), with exact forms when the engine has them
   const groups = useMemo(() => {
@@ -112,13 +161,17 @@ export function SpectrumView(p: ViewProps) {
       const x = X.sx(g.z[0]);
       const y = X.sy(g.z[1]);
       const on = g.idx.includes(selIdx.eigen);
+      // many eigenvalues: small translucent dots without the dark rim, so dense runs stay visible
+      const many = groups.length > 40;
       c.beginPath();
-      c.arc(x, y, 6, 0, Math.PI * 2);
-      c.fillStyle = t.s1;
+      c.arc(x, y, many ? 3 : 6, 0, Math.PI * 2);
+      c.fillStyle = many ? alpha(t.s1, 0.7) : t.s1;
       c.fill();
-      c.lineWidth = 2;
-      c.strokeStyle = t.deep;
-      c.stroke();
+      if (!many) {
+        c.lineWidth = 2;
+        c.strokeStyle = t.deep;
+        c.stroke();
+      }
       if (on || hover.current === gi) {
         c.beginPath();
         c.arc(x, y, 11, 0, Math.PI * 2);
@@ -210,7 +263,7 @@ export function SpectrumView(p: ViewProps) {
     if (im !== 0 || re < 0) facts.push({ label: "arg λ", value: fmtAngle(Math.atan2(im, re)), approx: true });
     facts.push({ label: "multiplicity", value: String(g.idx.length) });
     if (ev) facts.push({ label: "eigenvector v", value: fmtVec(eigenvector(ev, j)), approx: true });
-    return { kind: "eigenpair", title: `Eigenpair λ${sub(j + 1)} of ${name}`, facts, data: { index: j, value: g.z } };
+    return { kind: "eigenpair", title: `Eigenpair λ${sub(j + 1)}`, facts, data: { index: j, value: g.z } };
   };
 
   const live = useRef({ p, hitEig, fit, groups, eigItem, planeW, planeH });
@@ -272,7 +325,7 @@ export function SpectrumView(p: ViewProps) {
     p.setState({ selection: { singular: i } });
     p.select({
       kind: "singular value",
-      title: `Singular value σ${sub(i + 1)} of ${name}`,
+      title: `Singular value σ${sub(i + 1)}`,
       facts: [
         { label: "σ", value: fmt(svals[i], 8), approx: true },
         { label: "σ / σ₁", value: fmt(svals[i] / maxS, 4), approx: true },
@@ -306,13 +359,14 @@ export function SpectrumView(p: ViewProps) {
 
   const rho = Math.max(0, ...vals.map((z) => Math.hypot(...z)));
   const summary = ev
-    ? `Spectrum of ${name}: ${vals.length} eigenvalues (${vals.map((z) => fmtC(z[0], z[1], 4)).join(", ")}); spectral radius ${fmt(rho, 4)}` + (svals ? `; singular values ${svals.map((s) => fmt(s, 4)).join(", ")}.` : ".")
+    ? `Spectrum of ${name}: ${vals.length} eigenvalues (${vals.slice(0, 12).map((z) => fmtC(z[0], z[1], 4)).join(", ")}${vals.length > 12 ? ", …" : ""}); spectral radius ${fmt(rho, 4)}` + (svals ? `; singular values ${svals.slice(0, 12).map((s) => fmt(s, 4)).join(", ")}${svals.length > 12 ? ", …" : ""}.` : ".")
     : "Spectrum (loading).";
   const t = T();
   return (
-    <Frame busy={mx.busy} error={mx.error} summary={summary} empty={mx.rows !== mx.cols ? "Eigenvalues need a square matrix." : null}>
+    <Frame busy={mx.busy || sv.busy} error={mx.error} summary={summary} empty={mx.rows !== mx.cols ? "Eigenvalues need a square matrix." : null}>
       <canvas ref={plane.ref} className="alg-canvas" tabIndex={0} onKeyDown={onKey} aria-label={summary} role="img" />
       <canvas ref={bars.ref} className="alg-canvas" style={wide ? { left: planeW } : { top: planeH }} onClick={onBarsClick} aria-hidden />
+      {p.modeSwitch && <div className="view-tools">{p.modeSwitch}</div>}
       <div className="view-legend alg-legend" style={{ right: barsW + 8, ...(wide ? {} : { right: 8, bottom: barsH + 8 }) }}>
         <LegendRow>
           <Swatch kind="dot" colour={t.s1} /> eigenvalue

@@ -294,9 +294,25 @@ pub fn slq_density(op: &impl LinearOperator, opts: &SlqOptions) -> Result<Spectr
                 .zip(r.weights.into_iter().map(|t| t * w)),
         );
     }
+    density_from_nodes(nodes, opts.sigma, opts.range, opts.grid_points)
+}
+
+/// Broaden quadrature nodes `(value, weight)` into a density on a grid (Gaussian width
+/// `sigma`, default 1% of the node range; grid over `range`, default the range ± 3σ).
+pub fn density_from_nodes(
+    nodes: Vec<(f64, f64)>,
+    sigma: Option<f64>,
+    range: Option<(f64, f64)>,
+    grid_points: usize,
+) -> Result<SpectralDensity> {
+    if nodes.is_empty() || grid_points < 2 {
+        return Err(LinalgError::InvalidArgument(
+            "need nodes and grid_points ≥ 2".into(),
+        ));
+    }
     let lo = nodes.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
     let hi = nodes.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
-    let sigma = match opts.sigma {
+    let sigma = match sigma {
         Some(s) if s > 0.0 && s.is_finite() => s,
         Some(_) => {
             return Err(LinalgError::InvalidArgument(
@@ -305,11 +321,11 @@ pub fn slq_density(op: &impl LinearOperator, opts: &SlqOptions) -> Result<Spectr
         }
         None => (0.01 * (hi - lo)).max(1e-12 * hi.abs().max(1.0)),
     };
-    let (a, b) = opts.range.unwrap_or((lo - 3.0 * sigma, hi + 3.0 * sigma));
+    let (a, b) = range.unwrap_or((lo - 3.0 * sigma, hi + 3.0 * sigma));
     if !(b > a) {
         return Err(LinalgError::InvalidArgument("empty grid range".into()));
     }
-    let m = opts.grid_points;
+    let m = grid_points;
     let x: Vec<f64> = (0..m)
         .map(|k| a + (b - a) * k as f64 / (m - 1) as f64)
         .collect();

@@ -1,0 +1,239 @@
+/* ML view kinds (optimizer, hessian, model): additions to the dynamics frame. */
+
+/* legend at the top right (curves end at the bottom right) */
+.ml-legend-top > .dyn-legend {
+  top: 10px;
+  bottom: auto;
+  max-width: calc(100% - 230px);
+  min-width: 0;
+}
+.ml-eos {
+  font: 12px var(--font-mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.ml-eos .math {
+  font-size: 13px;
+}
+.ml-diverged {
+  font: 12px var(--font-ui);
+  color: var(--fail);
+  white-space: nowrap;
+}
+.dyn-note.ml-diverged-note {
+  color: var(--fail);
+  border-color: rgba(255, 123, 107, 0.45);
+}
+
+.ml-choice {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* fact chips (a row under the tool strip) */
+.ml-chips {
+  position: absolute;
+  top: 48px;
+  left: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+.ml-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(15, 16, 19, 0.88);
+  border: 1px solid var(--rule);
+  font: 12px var(--font-ui);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ml-chip b {
+  font: 12px var(--font-mono);
+  font-weight: 400;
+  color: var(--ink);
+}
+.ml-chip .math {
+  font-family: var(--font-math);
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.ml-chip sub {
+  font-size: 10px;
+  vertical-align: -2px;
+}
+.ml-chip.method {
+  border-color: transparent;
+  color: var(--faint);
+}
+.ml-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  align-self: center;
+}
+.ml-chip.warn {
+  border-color: rgba(242, 196, 107, 0.4);
+}
+.ml-chip.busy {
+  color: var(--faint);
+}
+
+/* a method / provenance line (bottom left) */
+.ml-method {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  z-index: 2;
+  right: 12px;
+  font: 11px var(--font-ui);
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* model view: layer list beside a canvas pane */
+.ml-split {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.ml-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.ml-layers {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--rule);
+  background: var(--panel);
+  overflow: hidden;
+}
+.ml-layers-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  font: 600 11px var(--font-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ml-layers-head span {
+  font: 11px var(--font-mono);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--faint);
+}
+.ml-layers-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 6px 8px;
+}
+.ml-layer {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+.ml-layer:hover {
+  background: var(--raised);
+}
+.ml-layer.on {
+  background: rgba(140, 200, 255, 0.12);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.ml-layer.vector {
+  cursor: default;
+  color: var(--faint);
+}
+.ml-layer.vector:hover {
+  background: transparent;
+}
+.ml-layer .nm {
+  font: 12px var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ml-layer .shape {
+  font: 11px var(--font-mono);
+  color: var(--muted);
+  text-align: right;
+}
+.ml-layer .meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 11px var(--font-mono);
+  color: var(--faint);
+}
+.ml-layer .bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.ml-layer .bar i {
+  display: block;
+  height: 100%;
+  background: rgba(236, 232, 223, 0.45);
+}
+.ml-layer.on .bar i {
+  background: var(--accent);
+}
+.ml-layer.vector .bar i {
+  background: rgba(236, 232, 223, 0.2);
+}
+.ml-pane .view-empty {
+  font-size: 13px;
+}
+.ml-fill {
+  position: absolute;
+  inset: 0;
+}
+.ml-layers-fact {
+  margin: 0 12px 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font: 12px var(--font-ui);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ml-layers-fact b {
+  font: 12px var(--font-mono);
+  font-weight: 400;
+  color: var(--ink);
+}
+.ml-layers-fact .math {
+  font-family: var(--font-math);
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.ml-layers-fact sub {
+  font-size: 10px;
+  vertical-align: -2px;
+}

@@ -1,0 +1,6 @@
+[workspace]
+id = "ws_01M8ML0EXAMP1E000000000001"
+name = "ml-examples"
+
+[python]
+packs = ["core", "torch"]

@@ -1010,23 +1010,63 @@ impl Engine {
                 frames: frames.clone(),
             });
         }
-        let native_ans = entry.native().map(|v| {
+        let is_host = entry.host.is_some();
+        let materializable = entry.host.as_ref().is_some_and(|h| h.materialize.is_some());
+        let kind = q.kind.clone();
+        let host_only =
+            kind.starts_with("data.") || kind.starts_with("model.") || kind.starts_with("run.");
+        let ans = if kind == "spectrum.hessian" && is_host {
+            self.hessian_density(&doc, &name, &q.args)?
+        } else if kind == "spectrum.layer" && is_host {
+            // One layer's weights (from the host), analysed natively like a data matrix.
+            let w = self.fetch_matrix_with(&doc, &name, "model.weights", &q.args)?;
+            let st = &self.docs[&doc];
             native::query(
-                &v,
-                &q.kind,
+                &w,
+                "spectrum.density",
                 &q.args,
-                q.region.as_ref(),
-                q.resolution.as_deref(),
+                None,
+                None,
                 &DocEnvRef { st },
             )
-        });
-        let is_host = entry.host.is_some();
-        let ans = match native_ans {
-            Some(Ok(a)) => a,
-            // Questions only Python can answer (model probes, Sage) go to the host.
-            Some(Err(_)) | None if is_host => self.host_query(&doc, &name, &q.kind, &q.args)?,
-            Some(Err(e)) => return Err(Error::Query(e)),
-            None => return Err(Error::Query(format!("`{name}` has no value"))),
+            .map_err(Error::Query)?
+        } else if materializable && !host_only {
+            // Big arrays and datasets: fetch the matrix, then answer natively.
+            match self.materialized(&doc, &name)? {
+                Some(v) => {
+                    let st = &self.docs[&doc];
+                    native::query(
+                        &v,
+                        &q.kind,
+                        &q.args,
+                        q.region.as_ref(),
+                        q.resolution.as_deref(),
+                        &DocEnvRef { st },
+                    )
+                    .map_err(Error::Query)?
+                }
+                None => self.host_query(&doc, &name, &q.kind, &q.args)?,
+            }
+        } else {
+            let st = &self.docs[&doc];
+            let entry = &st.objects[&name];
+            let native_ans = entry.native().map(|v| {
+                native::query(
+                    &v,
+                    &q.kind,
+                    &q.args,
+                    q.region.as_ref(),
+                    q.resolution.as_deref(),
+                    &DocEnvRef { st },
+                )
+            });
+            match native_ans {
+                Some(Ok(a)) => a,
+                // Questions only Python can answer (model probes, Sage) go to the host.
+                Some(Err(_)) | None if is_host => self.host_query(&doc, &name, &q.kind, &q.args)?,
+                Some(Err(e)) => return Err(Error::Query(e)),
+                None => return Err(Error::Query(format!("`{name}` has no value"))),
+            }
         };
         if is_host {
             self.note_host_reads(&doc, &name);

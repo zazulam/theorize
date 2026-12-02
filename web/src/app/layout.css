@@ -352,3 +352,10 @@
   display: flex;
   flex-direction: column;
 }
+
+.show-as {
+  height: 24px;
+  font-size: 12px;
+  padding: 0 4px;
+  max-width: 150px;
+}

@@ -1598,6 +1598,43 @@ fn call(
                 ev.into_iter().map(|z| num(clean(z))).collect(),
             )))
         }
+        "randn" | "goe" => {
+            // randn(n, m[, seed]): n × m standard normal; goe(n[, seed]): GOE matrix.
+            let ints: Vec<i64> = vals.iter().filter_map(|v| v.as_int()).collect();
+            if ints.len() != vals.len() {
+                return err(sp, format!("{func} takes whole numbers"));
+            }
+            let rng = |seed: Option<&i64>| {
+                theorize_math::linalg::random::Rng::seed_from_u64(seed.copied().unwrap_or(0) as u64)
+            };
+            let m = match (func, ints.as_slice()) {
+                ("randn", [n, m, rest @ ..]) if rest.len() <= 1 && *n > 0 && *m > 0 => {
+                    if n * m > 4_000_000 {
+                        return err(sp, "randn is limited to 4 million entries");
+                    }
+                    let mut r = rng(rest.first());
+                    Matrix::from_fn(*n as usize, *m as usize, |_, _| r.normal())
+                }
+                ("goe", [n, rest @ ..]) if rest.len() <= 1 && *n > 0 && *n <= 2000 => {
+                    theorize_math::linalg::random::goe(*n as usize, &mut rng(rest.first()))
+                        .or_else(|e| err(sp, e.to_string()))?
+                }
+                ("randn", _) => return err(sp, "write randn(n, m) or randn(n, m, seed)"),
+                _ => return err(sp, "write goe(n) or goe(n, seed), n ≤ 2000"),
+            };
+            Ok(Value::Matrix(Arc::new(m)))
+        }
+        "cov" => {
+            // Sample covariance XᵀX / n of a data matrix with n rows.
+            arity(1)?;
+            let x = matrix_arg()?;
+            let c = x
+                .transpose()
+                .matmul(&x)
+                .or_else(|e| err(sp, e.to_string()))?
+                .scale(1.0 / x.rows() as f64);
+            Ok(Value::Matrix(Arc::new(c)))
+        }
         "svd" | "singular_values" => {
             arity(1)?;
             let s = matrix_arg()?
@@ -2113,7 +2150,12 @@ fn describe(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
             let (r, c) = (m.rows(), m.cols());
             ty = ty.with("n", r).with("m", c).with("ring", "R");
             summary = format!("Linear map · {r}×{c}");
-            if r == c {
+            // Big matrices get cheap facts only; their spectra are a query away.
+            let big = r * c > 250_000;
+            if big {
+                facts.push(Fact::exact("shape", "shape", format!("{r} × {c}")));
+            }
+            if r == c && !big {
                 if let Ok(d) = m.det() {
                     facts.push(Fact::numeric("det", "det", round(d), 1e-12));
                 }
@@ -2135,15 +2177,20 @@ fn describe(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
                 }
                 facts.push(Fact::exact("symmetric", "symmetric", m.is_symmetric(1e-12)));
             }
-            if let Ok(k) = m.rank(None) {
+            if !big && let Ok(k) = m.rank(None) {
                 facts.push(Fact::numeric("rank", "rank", k, 0.0));
             }
             views = if r == c && (r == 2 || r == 3) {
                 vec!["linear-map", "matrix"]
+            } else if r != c && r >= 20 {
+                // Rows as samples: a data matrix.
+                vec!["projection", "spectrum", "matrix"]
             } else {
                 vec!["matrix", "spectrum"]
             };
             queries = vec![
+                "spectrum.density",
+                "project.pca",
                 "structure.entries",
                 "structure.analysis",
                 "spectrum.eigen",
@@ -2649,6 +2696,8 @@ pub fn query(
             _ => unsupported(),
         },
         Value::Matrix(m) => match kind {
+            "spectrum.density" => spectrum_density(m, args),
+            "project.pca" => project_pca(m, args),
             "structure.entries" => {
                 // The entries, row-major: { rows, cols, data } with data a buffer.
                 let (r, c) = (m.rows(), m.cols());
@@ -2795,4 +2844,188 @@ fn group_query(
         }
         _ => Err(format!("Group does not answer `{kind}`")),
     }
+}
+
+/// Empirical spectrum of a matrix with a reference law fitted (args: `bins`, `of`:
+/// auto | covariance | eigenvalues | singular, `law`: auto | marchenko-pastur | semicircle | none).
+fn spectrum_density(m: &Matrix, args: &Json) -> Result<Answer, String> {
+    use theorize_math::linalg::spectra;
+    let (r, c) = (m.rows(), m.cols());
+    let of = args.get("of").and_then(Json::as_str).unwrap_or("auto");
+    let symmetric = r == c && m.is_symmetric(1e-10);
+    let of = match of {
+        "auto" if symmetric => "eigenvalues",
+        "auto" => "covariance",
+        o => o,
+    };
+    let values: Vec<f64> = match of {
+        "eigenvalues" if symmetric => m.hermitian_eigenvalues().map_err(|e| e.to_string())?,
+        "eigenvalues" => {
+            return Err(
+                "eigenvalue densities need a symmetric matrix; use of: covariance or singular"
+                    .into(),
+            );
+        }
+        "singular" => m.singular_values().map_err(|e| e.to_string())?,
+        "covariance" => spectra::covariance_eigenvalues(m).map_err(|e| e.to_string())?,
+        o => return Err(format!("unknown `of`: {o}")),
+    };
+    let law = match args.get("law").and_then(Json::as_str).unwrap_or("auto") {
+        "auto" if of == "covariance" => "marchenko-pastur",
+        "auto" if of == "eigenvalues" => "semicircle",
+        "auto" => "none",
+        l => l,
+    };
+    let fit = match law {
+        "marchenko-pastur" if of == "covariance" => Some(
+            spectra::fit_marchenko_pastur(&values, c as f64 / r as f64)
+                .map_err(|e| e.to_string())?,
+        ),
+        "marchenko-pastur" => {
+            return Err("Marchenko–Pastur applies to covariance spectra (of: covariance)".into());
+        }
+        "semicircle" => Some(spectra::fit_semicircle(&values).map_err(|e| e.to_string())?),
+        "none" => None,
+        l => return Err(format!("unknown law: {l}")),
+    };
+    let n = values.len();
+    let bins = args
+        .get("bins")
+        .and_then(Json::as_u64)
+        .map(|b| b as usize)
+        .unwrap_or_else(|| ((n as f64).sqrt() * 1.5).clamp(12.0, 120.0) as usize);
+    // Leave the atom at zero out of the histogram range so the continuous part is visible.
+    let atom = fit.as_ref().map_or(0.0, |f| f.atom);
+    let shown: Vec<f64> = if atom > 0.0 {
+        values.iter().copied().filter(|v| v.abs() > 1e-9).collect()
+    } else {
+        values.clone()
+    };
+    let hist = spectra::histogram(if shown.is_empty() { &values } else { &shown }, bins, None)
+        .map_err(|e| e.to_string())?;
+    // Re-normalise the bars to the whole sample, so they line up with the law's continuous part.
+    let frac = shown.len() as f64 / n.max(1) as f64;
+    let hist_density: Vec<f64> = hist
+        .density
+        .iter()
+        .map(|d| d * if shown.is_empty() { 1.0 } else { frac })
+        .collect();
+    let mean = values.iter().sum::<f64>() / n.max(1) as f64;
+    let (lo, hi) = (
+        values.iter().copied().fold(f64::INFINITY, f64::min),
+        values.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+    );
+    let mut a = Answer::json(Json::Null);
+    let vb = a.push_f64(&values, &[n as u64]);
+    a.payload = json!({
+        "of": of,
+        "values": vb,
+        "n": n,
+        "shape": [r, c],
+        "summary": { "min": lo, "max": hi, "mean": mean },
+        "histogram": { "edges": hist.edges, "density": hist_density, "counts": hist.counts },
+        "fit": fit.map(|f| json!({
+            "law": f.law,
+            "params": f.params.into_iter().map(|(k, v)| (k, json!(v))).collect::<serde_json::Map<_, _>>(),
+            "x": f.x, "density": f.density, "atom": f.atom, "ks": f.ks,
+            "support": [f.support.0, f.support.1], "outliers": f.outliers,
+        })),
+    });
+    Ok(a)
+}
+
+/// Principal components of the rows of a data matrix (args: `k` = 2 or 3, `scale`:
+/// divide columns by their standard deviation).
+fn project_pca(m: &Matrix, args: &Json) -> Result<Answer, String> {
+    let (n, p) = (m.rows(), m.cols());
+    let k = args
+        .get("k")
+        .and_then(Json::as_u64)
+        .unwrap_or(2)
+        .clamp(1, 3) as usize;
+    if n < 2 || p < 1 {
+        return Err("PCA needs at least 2 rows".into());
+    }
+    if p > 3000 && n > 3000 {
+        return Err(format!(
+            "{n} × {p} is too large for PCA here (one side must be ≤ 3000)"
+        ));
+    }
+    let scale = args.get("scale").and_then(Json::as_bool).unwrap_or(false);
+    let mean: Vec<f64> = (0..p)
+        .map(|j| (0..n).map(|i| m.get(i, j).unwrap_or(0.0)).sum::<f64>() / n as f64)
+        .collect();
+    let sd: Vec<f64> = (0..p)
+        .map(|j| {
+            let v = (0..n)
+                .map(|i| (m.get(i, j).unwrap_or(0.0) - mean[j]).powi(2))
+                .sum::<f64>()
+                / (n - 1).max(1) as f64;
+            if scale && v > 0.0 { v.sqrt() } else { 1.0 }
+        })
+        .collect();
+    let xc = Matrix::from_fn(n, p, |i, j| (m.get(i, j).unwrap_or(0.0) - mean[j]) / sd[j]);
+    let k = k.min(p).min(n);
+    // Components from the smaller of the covariance (p × p) and Gram (n × n) matrices.
+    let (components, variances): (Vec<Vec<f64>>, Vec<f64>) = if p <= n {
+        let c = xc
+            .transpose()
+            .matmul(&xc)
+            .map_err(|e| e.to_string())?
+            .scale(1.0 / (n - 1) as f64);
+        let e = c.hermitian_eigen().map_err(|e| e.to_string())?;
+        let idx: Vec<usize> = (0..p).rev().take(k).collect();
+        (
+            idx.iter()
+                .map(|&j| (0..p).map(|i| e.vectors[(i, j)]).collect())
+                .collect(),
+            e.values.iter().rev().copied().collect(),
+        )
+    } else {
+        let g = xc.matmul(&xc.transpose()).map_err(|e| e.to_string())?;
+        let e = g.hermitian_eigen().map_err(|e| e.to_string())?;
+        let mut comps = Vec::new();
+        for j in (0..n).rev().take(k) {
+            let u: Vec<f64> = (0..n).map(|i| e.vectors[(i, j)]).collect();
+            let mut v: Vec<f64> = (0..p)
+                .map(|c| (0..n).map(|i| xc.get(i, c).unwrap_or(0.0) * u[i]).sum())
+                .collect();
+            let norm = v.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-300);
+            v.iter_mut().for_each(|x| *x /= norm);
+            comps.push(v);
+        }
+        (
+            comps,
+            e.values.iter().rev().map(|v| v / (n - 1) as f64).collect(),
+        )
+    };
+    let total: f64 = variances
+        .iter()
+        .filter(|v| **v > 0.0)
+        .sum::<f64>()
+        .max(1e-300);
+    let mut coords = Vec::with_capacity(n * k);
+    for i in 0..n {
+        for comp in &components {
+            coords.push(
+                (0..p)
+                    .map(|j| xc.get(i, j).unwrap_or(0.0) * comp[j])
+                    .sum::<f64>(),
+            );
+        }
+    }
+    let flat: Vec<f64> = components.iter().flatten().copied().collect();
+    let mut a = Answer::json(Json::Null);
+    let cb = a.push_f64(&coords, &[n as u64, k as u64]);
+    let pb = a.push_f64(&flat, &[k as u64, p as u64]);
+    a.payload = json!({
+        "method": "pca",
+        "coords": cb,
+        "components": pb,
+        "explained": variances.iter().take(k).map(|v| v.max(0.0) / total).collect::<Vec<_>>(),
+        "variances": variances.iter().take(k.max(10).min(variances.len())).collect::<Vec<_>>(),
+        "mean": mean,
+        "n": n, "d": p, "k": k,
+    });
+    Ok(a)
 }

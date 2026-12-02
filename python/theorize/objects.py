@@ -303,6 +303,13 @@ def describe(name, value, private=False):
         return None  # params are reported separately
     d = {"name": name, "backend": "python", "facts": [], "native": None, "callable": None}
 
+    # Objects that describe themselves (th.Model, th.Dataset, OptimizerRun, …).
+    own = getattr(value, "_th_describe", None)
+    if callable(own) and not isinstance(value, type):
+        d["backend"] = "torch" if type(value).__name__ == "Model" else "python"
+        d.update(own(name))
+        return d
+
     if _is_number(value):
         d["type"] = {"name": "Complex" if isinstance(value, complex) else ("Integer" if isinstance(value, numbers.Integral) else "Real"), "params": {}}
         d["summary"] = f"{type(value).__name__} · {value!r}"
@@ -482,6 +489,12 @@ def _describe_array(name, value, d):
                 d["native"] = {"source": f"{name} = ({xs}{',' if shape[0] == 1 else ''})"}
         except TraceError:
             pass
+    if d["native"] is None and len(shape) == 2 and 0 < shape[0] * shape[1] <= 50_000_000:
+        # Too big to copy as text: the engine fetches it in binary when a query needs it.
+        r, c = shape
+        d["materialize"] = "data.matrix"
+        d["views"] = ["projection", "spectrum", "matrix"] if (r != c and r >= 20) else ["spectrum", "matrix"]
+        d["queries"] = ["data.matrix", "spectrum.density", "project.pca", "structure.entries"]
     if arr is None or arr.dtype.kind in "iuf":
         try:
             a = value.detach().double() if is_torch else value.astype(float)

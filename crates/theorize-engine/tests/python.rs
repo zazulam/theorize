@@ -427,3 +427,230 @@ fn torch_models_fields_and_autodiff() {
     .unwrap();
     eprintln!("neural trajectory through the host: {:?}", t0.elapsed());
 }
+
+const ML: &str = r#"# Edge of stability
+
+```python
+import numpy as np
+import torch
+torch.manual_seed(0)
+X = torch.linspace(-2, 2, 64, dtype=torch.float64)[:, None]
+y = torch.sin(2 * X) + 0.3 * torch.cos(5 * X)
+net = torch.nn.Sequential(torch.nn.Linear(1, 32), torch.nn.Tanh(), torch.nn.Linear(32, 32), torch.nn.Tanh(), torch.nn.Linear(32, 1)).double()
+M = th.Model(net, loss=torch.nn.functional.mse_loss, data=(X, y))
+```
+
+```python
+lr = th.param("lr", 0.1, 0.02, 0.2, log=True)
+run = th.optimize(M, lr=float(lr), steps=2000, sharpness_every=100)
+late = [s for st, s in zip(run.history["sharpness_step"], run.history["sharpness"]) if st >= 1000]
+th.check.approx(max(late), 2 / float(lr), tol=0.15, label="edge of stability: sharpness ≈ 2/η")
+```
+
+```python
+torch.manual_seed(1)
+small = torch.nn.Sequential(torch.nn.Linear(2, 8), torch.nn.Tanh(), torch.nn.Linear(8, 1)).double()
+Xs = torch.randn(40, 2, dtype=torch.float64)
+ys = (Xs[:, :1] * Xs[:, 1:]).tanh()
+S = th.Model(small, loss=torch.nn.functional.mse_loss, data=(Xs, ys))
+from torch.func import functional_call, hessian
+names = [n for n, _ in small.named_parameters()]
+shapes = [p.shape for p in small.parameters()]
+flat0 = torch.cat([p.detach().reshape(-1) for p in small.parameters()])
+def L(flat):
+    ps, i = {}, 0
+    for n, sh in zip(names, shapes):
+        k = int(torch.tensor(sh).prod())
+        ps[n] = flat[i:i + k].reshape(sh); i += k
+    return torch.nn.functional.mse_loss(functional_call(small, ps, (Xs,)), ys)
+exact = torch.linalg.eigvalsh(hessian(L)(flat0))
+exact_top = float(exact[-1])
+exact_trace = float(exact.sum())
+W = np.random.default_rng(0).standard_normal((3000, 400))
+rng = np.random.default_rng(1)
+centers = rng.normal(0, 6, (3, 20))
+labels = np.repeat([0, 1, 2], 100)
+D = th.Dataset(centers[labels] + rng.normal(0, 1, (300, 20)), labels=labels)
+```
+"#;
+
+#[test]
+fn ml_views_edge_of_stability_mp_and_hessian_density() {
+    let py = need_python!();
+    if !Command::new(&py)
+        .args(["-c", "import torch"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        eprintln!("skipping: torch is not installed in {}", py.display());
+        return;
+    }
+    let (_tmp, mut e, doc) = setup(&py, ML);
+    let cells = cell_ids(&e, &doc);
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(
+        run.status,
+        RunStatus::Ok,
+        "{:?} {:?}",
+        outputs_of(&e, &doc, &cells[1]),
+        outputs_of(&e, &doc, &cells[2])
+    );
+    let payload = |o: &theorize_engine::Outgoing| match &o.msg {
+        theorize_schema::protocol::EngineMsg::Result(r) => r.payload.clone(),
+        m => panic!("{m:?}"),
+    };
+    let float = |e: &Engine, n: &str| -> f64 {
+        let o = e.object_by_name(&doc, n).unwrap();
+        o.facts
+            .iter()
+            .find(|f| f.key == "value")
+            .and_then(|f| {
+                f.value
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .or(f.value.as_f64())
+            })
+            .unwrap_or_else(|| panic!("{o:?}"))
+    };
+
+    // 1. Edge of stability: GD's sharpness settles at 2/η.
+    let c = claim(&e, &doc, "edge of stability: sharpness ≈ 2/η");
+    assert_eq!(c.status, CheckStatus::Pass, "{c:?}");
+    let r = e.object_by_name(&doc, "run").unwrap();
+    assert_eq!(r.ty.name, "OptimizerRun");
+    assert_eq!(r.views, vec!["optimizer".to_string()]);
+    let out = e
+        .query(&q(&r.id, "run.history", serde_json::json!({})))
+        .unwrap();
+    let h = payload(&out);
+    assert_eq!(h["eos"], 20.0);
+    assert!(out.frames.len() >= 3, "loss, step and sharpness arrays");
+
+    // 2. Marchenko–Pastur: a NumPy array too big for a native copy is fetched in binary.
+    let w = e.object_by_name(&doc, "W").unwrap();
+    assert_eq!(w.views[0], "projection", "{w:?}");
+    let out = e
+        .query(&q(&w.id, "spectrum.density", serde_json::json!({})))
+        .unwrap();
+    let p = payload(&out);
+    assert_eq!(p["fit"]["law"], "marchenko-pastur");
+    assert!(
+        p["fit"]["ks"].as_f64().unwrap() < 0.03,
+        "{}",
+        p["fit"]["ks"]
+    );
+
+    // 3. The MLP's Hessian density by stochastic Lanczos quadrature matches its exact spectrum.
+    let s = e.object_by_name(&doc, "S").unwrap();
+    assert_eq!(s.ty.name, "Model");
+    assert!(s.views.contains(&"hessian".to_string()));
+    let out = e
+        .query(&q(
+            &s.id,
+            "spectrum.hessian",
+            serde_json::json!({ "probes": 8, "steps": 40 }),
+        ))
+        .unwrap();
+    let p = payload(&out);
+    let top = float(&e, "exact_top");
+    let lmax = p["lambda_max"].as_f64().unwrap();
+    assert!(
+        (lmax - top).abs() <= 0.02 * top.abs(),
+        "SLQ λ_max {lmax} vs exact {top}"
+    );
+    let mass: f64 = p["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n[1].as_f64().unwrap())
+        .sum();
+    assert!((mass - 1.0).abs() < 1e-6, "{mass}");
+    let tr = p["trace"]["mean"].as_f64().unwrap();
+    let exact_tr = float(&e, "exact_trace");
+    assert!(
+        (tr - exact_tr).abs()
+            <= 4.0 * p["trace"]["std_error"].as_f64().unwrap() + 0.05 * exact_tr.abs(),
+        "trace {tr} vs {exact_tr}"
+    );
+
+    // 4. A dataset: PCA separates the three clusters; labels come from the host.
+    let d = e.object_by_name(&doc, "D").unwrap();
+    assert_eq!(d.ty.name, "Dataset");
+    assert_eq!(d.views[0], "projection");
+    let out = e
+        .query(&q(&d.id, "project.pca", serde_json::json!({ "k": 2 })))
+        .unwrap();
+    let p = payload(&out);
+    assert!(p["explained"][0].as_f64().unwrap() > 0.3, "{p}");
+    let out = e
+        .query(&q(&d.id, "data.labels", serde_json::json!({})))
+        .unwrap();
+    assert_eq!(payload(&out)["classes"], serde_json::json!([0, 1, 2]));
+
+    // Moving η re-runs the optimizer cell (lr is read at top level) and the claim follows.
+    let lr = e.param_by_name(&doc, "lr").unwrap();
+    e.set_param(&lr.id, ParamValue::Number(0.05)).unwrap();
+    let c = claim(&e, &doc, "edge of stability: sharpness ≈ 2/η");
+    assert_eq!(c.status, CheckStatus::Pass, "{c:?}");
+}
+
+#[test]
+fn model_probes_layers_weights_and_loss_slices() {
+    let py = need_python!();
+    if !Command::new(&py)
+        .args(["-c", "import torch"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return;
+    }
+    let text = "# Probes\n\n```python\nimport torch\ntorch.manual_seed(0)\nnet = torch.nn.Sequential(torch.nn.Linear(20, 300), torch.nn.ReLU(), torch.nn.Linear(300, 1)).double()\nX = torch.randn(100, 20, dtype=torch.float64)\ny = X[:, :1]\nM = th.Model(net, loss=torch.nn.functional.mse_loss, data=(X, y))\n```\n";
+    let (_tmp, mut e, doc) = setup(&py, text);
+    e.run_document(&doc).unwrap();
+    let m = e.object_by_name(&doc, "M").unwrap();
+    let payload = |o: &theorize_engine::Outgoing| match &o.msg {
+        theorize_schema::protocol::EngineMsg::Result(r) => r.payload.clone(),
+        m => panic!("{m:?}"),
+    };
+    let layers = payload(
+        &e.query(&q(&m.id, "model.layers", serde_json::json!({})))
+            .unwrap(),
+    );
+    assert_eq!(layers["layers"][0]["name"], "0.weight");
+    assert_eq!(layers["layers"][0]["shape"], serde_json::json!([300, 20]));
+    // A freshly initialised 300 × 20 layer: random, so Marchenko–Pastur fits its weights.
+    let s = payload(
+        &e.query(&q(
+            &m.id,
+            "spectrum.layer",
+            serde_json::json!({ "layer": "0.weight" }),
+        ))
+        .unwrap(),
+    );
+    assert_eq!(s["fit"]["law"], "marchenko-pastur", "{s}");
+    assert!(
+        s["fit"]["ks"].as_f64().unwrap() < 0.12,
+        "{}",
+        s["fit"]["ks"]
+    );
+    // A 2-D loss slice: a grid, with the current loss at its centre.
+    let out = e
+        .query(&q(
+            &m.id,
+            "model.loss_slice",
+            serde_json::json!({ "dims": 2, "n": 11, "span": 0.5 }),
+        ))
+        .unwrap();
+    let p = payload(&out);
+    assert_eq!(out.frames[0].len(), 11 * 11 * 8);
+    let vals: Vec<f64> = out.frames[0]
+        .chunks(8)
+        .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+    assert!((vals[5 * 11 + 5] - p["center"].as_f64().unwrap()).abs() < 1e-12);
+    let sharp = payload(
+        &e.query(&q(&m.id, "model.sharpness", serde_json::json!({})))
+            .unwrap(),
+    );
+    assert!(sharp["lambda_max"].as_f64().unwrap() > 0.0);
+}

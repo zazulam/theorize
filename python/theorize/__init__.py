@@ -33,6 +33,8 @@ from .objects import (
     jacobian,
 )
 
+from .ml import Dataset, Model, OptimizerRun, load, optimize
+
 __version__ = "0.0.1"
 
 param = _host_api.param
@@ -88,5 +90,6 @@ __all__ = [
     "param", "check", "query", "fixed_points", "limit_cycle", "NoLimitCycle", "Param",
     "VectorField", "Function", "ComplexFunction", "Curve", "Map", "HostFunction",
     "grad", "jacobian", "hessian", "hvp",
+    "Dataset", "Model", "OptimizerRun", "optimize", "load",
     "sin", "cos", "tan", "exp", "log", "sqrt", "sinh", "cosh", "tanh", "arctan", "pi", "e",
 ]

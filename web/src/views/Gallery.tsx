@@ -24,6 +24,9 @@ export const SAMPLES: { name: string; kind: string; src: string }[] = [
   { name: "q", kind: "surface", src: "q(x, y) = sin(x) * cos(y)" },
   { name: "o", kind: "orbit", src: "o(x) := 3.5*x*(1 - x)" },
   { name: "M", kind: "spectrum", src: "M = mat(2, 1, 0, 0; 1, 2, 1, 0; 0, 1, 2, 1; 0, 0, 1, 2)" },
+  { name: "W", kind: "spectrum", src: "W = randn(1500, 300)" },
+  { name: "H", kind: "spectrum", src: "H = goe(400)" },
+  { name: "P", kind: "projection", src: "P = randn(400, 30)" },
 ];
 
 function Sample({ s }: { s: (typeof SAMPLES)[number] }) {

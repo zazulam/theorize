@@ -11,6 +11,7 @@ interface Recent {
 
 const EXAMPLES = [
   { id: "hopf", title: "Hopf bifurcation", blurb: "a Python vector field, a limit cycle, a claim across μ" },
+  { id: "ml", title: "Edge of stability and spectra", blurb: "an MLP at 2/η, Marchenko–Pastur, a Hessian density (installs torch)" },
   { id: "native-tour", title: "A tour of native maths", blurb: "fields, matrices, complex functions, groups, rings — no Python" },
 ];
 

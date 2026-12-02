@@ -357,3 +357,63 @@ fn queries_for_the_app_views() {
         .unwrap();
     assert!(payload(&out)["lib"].as_str().unwrap().contains("vec2"));
 }
+
+#[test]
+fn random_matrices_spectra_and_projections() {
+    let text = "# RMT\n\n```th\nX = randn(1500, 300, 1)\nH = goe(400, 2)\nC = cov(X)\ncheck order(S(3)) == 6\n```\n";
+    let (_tmp, mut e, doc) = setup(text);
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(run.status, theorize_schema::records::RunStatus::Ok);
+    let payload = |o: &theorize_engine::Outgoing| match &o.msg {
+        EngineMsg::Result(r) => r.payload.clone(),
+        m => panic!("{m:?}"),
+    };
+    // A data matrix: Marchenko–Pastur fits its covariance spectrum (the P5 exit check).
+    let x = e.object_by_name(&doc, "X").unwrap();
+    assert_eq!(x.views[0], "projection");
+    let out = e
+        .query(&q(&x.id, "spectrum.density", serde_json::json!({})))
+        .unwrap();
+    let p = payload(&out);
+    assert_eq!(p["of"], "covariance");
+    assert_eq!(p["fit"]["law"], "marchenko-pastur");
+    assert!(
+        p["fit"]["ks"].as_f64().unwrap() < 0.03,
+        "{}",
+        p["fit"]["ks"]
+    );
+    assert!((p["fit"]["params"]["ratio"].as_f64().unwrap() - 0.2).abs() < 1e-12);
+    // A symmetric random matrix: semicircle.
+    let h = e.object_by_name(&doc, "H").unwrap();
+    let out = e
+        .query(&q(
+            &h.id,
+            "spectrum.density",
+            serde_json::json!({ "bins": 30 }),
+        ))
+        .unwrap();
+    let p = payload(&out);
+    assert_eq!(p["fit"]["law"], "semicircle");
+    assert!(
+        p["fit"]["ks"].as_f64().unwrap() < 0.04,
+        "{}",
+        p["fit"]["ks"]
+    );
+    assert_eq!(p["histogram"]["counts"].as_array().unwrap().len(), 30);
+    // PCA of the data: coordinates for every row, explained variance in order.
+    let out = e
+        .query(&q(&x.id, "project.pca", serde_json::json!({ "k": 3 })))
+        .unwrap();
+    let p = payload(&out);
+    assert_eq!(out.frames[0].len(), 1500 * 3 * 8);
+    let ex: Vec<f64> = p["explained"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    assert!(ex[0] >= ex[1] && ex[1] >= ex[2] && ex[0] < 0.02, "{ex:?}");
+    // cov(X) is the 300 × 300 covariance, square and symmetric.
+    let c = e.object_by_name(&doc, "C").unwrap();
+    assert_eq!(c.ty.params["n"], 300);
+}

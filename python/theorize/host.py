@@ -283,6 +283,16 @@ class Host:
                     out = np.ascontiguousarray(out, dtype=np.float64)
                     reply = {"type": "eval.result", "id": rid, "ok": True, "shape": list(out.shape), "strategy": strategy}
                     frames_out = [out.tobytes()]
+                elif hasattr(obj, "_th_query") and not isinstance(obj, type):
+                    payload, frames_out = obj._th_query(kind, msg.get("args") or {})
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "payload": payload}
+                elif kind == "data.matrix":
+                    from .ml import Frames
+
+                    fr = Frames()
+                    a = obj.reshape(obj.shape[0], -1) if hasattr(obj, "reshape") else np.asarray(obj)
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "payload": {"matrix": fr.ref(a)}}
+                    frames_out = fr.frames
                 elif kind == "model.summary":
                     reply = {"type": "eval.result", "id": rid, "ok": True, "payload": model_summary(obj)}
                     frames_out = []

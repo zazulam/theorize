@@ -440,6 +440,11 @@ export function closeView(id: string) {
   set({ views, activeView: get().activeView === id ? (views[views.length - 1]?.id ?? null) : get().activeView });
 }
 
+/** Show a view as another kind ("Show as…"); its state starts fresh. */
+export function setViewKind(id: string, kind: string) {
+  set({ views: get().views.map((v) => (v.id === id ? { ...v, kind, state: {} } : v)) });
+}
+
 export function setViewState(id: string, patch: Record<string, unknown>) {
   const me = get().views.find((v) => v.id === id);
   // A selection is shared by every view of the same object (§8.1 linking).

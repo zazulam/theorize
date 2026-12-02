@@ -23,5 +23,12 @@ proptest = "1"
 [profile.dev.package."*"]
 opt-level = 2
 
+# The maths is the hot path even in development (and in the tests).
+[profile.dev.package.theorize-math]
+opt-level = 2
+
+[profile.dev.package.theorize-native]
+opt-level = 2
+
 [profile.test]
 opt-level = 1

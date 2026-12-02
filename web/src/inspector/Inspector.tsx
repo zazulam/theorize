@@ -28,7 +28,13 @@ export function Inspector() {
       {sel?.item && obj && (
         <div className="insp-card card">
           <div className="insp-title math">
-            {sel.item.title} <span className="faint">of</span> <i>{obj.names[0]}</i>
+            {sel.item.title}
+            {!new RegExp(`\\b${obj.names[0]}\\b`).test(sel.item.title) && (
+              <>
+                {" "}
+                <span className="faint">of</span> <i>{obj.names[0]}</i>
+              </>
+            )}
           </div>
           <dl className="facts">
             {sel.item.facts.map((f) => (

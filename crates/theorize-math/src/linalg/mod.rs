@@ -14,6 +14,8 @@
 //!   and Hutchinson trace estimation.
 //! * [`random`]: a seedable PRNG (no OS randomness), GOE/GUE/Wishart samplers and reference
 //!   densities (semicircle, Marchenko–Pastur, Tracy–Widom β = 1, 2).
+//! * [`spectra`]: histograms, Marchenko–Pastur and semicircle fits with KS distances,
+//!   densities from Lanczos tridiagonals computed elsewhere.
 //! * [`calculus`]: surfaces `z = f(x, y)` given as closures: gradients, Hessians, directional
 //!   derivatives, Taylor quadratics, gradient fields and critical points with Hessian
 //!   classification.
@@ -28,6 +30,7 @@ pub mod exact;
 pub mod geometry;
 pub mod iterative;
 pub mod random;
+pub mod spectra;
 
 pub use dense::{CMatrix, DenseMatrix, Matrix, Scalar};
 pub use exact::RatMatrix;

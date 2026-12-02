@@ -3,7 +3,8 @@
 import { Grid2x2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { engineSource } from "../engine/query";
-import { closeView, objectByName, runDoc, select, setViewState, useApp, type ViewTab } from "../engine/store";
+import { closeView, objectByName, runDoc, select, setViewKind, setViewState, useApp, type ViewTab } from "../engine/store";
+import { viewKind } from "../views/registry";
 import { Inspector } from "../inspector/Inspector";
 import { Params } from "../params/Params";
 import { viewTitle } from "../views/registry";
@@ -80,6 +81,25 @@ export function OpenView({ v, height, bare }: { v: ViewTab; height?: number; bar
         height={height}
         bare={bare}
         linked={linked}
+        actions={
+          obj && obj.views.filter((k) => viewKind(k)).length > 1 ? (
+            <select
+              className="field show-as"
+              aria-label="Show as"
+              title="Show as…"
+              value={v.kind}
+              onChange={(e) => setViewKind(v.id, e.target.value)}
+            >
+              {obj.views
+                .filter((k) => viewKind(k))
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {viewKind(k)?.title ?? k}
+                  </option>
+                ))}
+            </select>
+          ) : undefined
+        }
         emptyAction={
           <button className="btn" onClick={() => runDoc(v.doc)}>
             Run the scratchpad

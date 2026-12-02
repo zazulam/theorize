@@ -83,6 +83,9 @@ type Example = (
     &'static [(&'static str, &'static str)],
 );
 
+/// Examples that need more than the core Python pack.
+const EXAMPLE_PACKS: &[(&str, &str)] = &[("ml", "[python]\npacks = [\"core\", \"torch\"]\n")];
+
 const EXAMPLES: &[Example] = &[
     (
         "hopf",
@@ -91,6 +94,24 @@ const EXAMPLES: &[Example] = &[
             "scratch/hopf.md",
             include_str!("../../../examples/basics/scratch/hopf-python.md"),
         )],
+    ),
+    (
+        "ml",
+        "Edge of stability and spectra",
+        &[
+            (
+                "scratch/edge-of-stability.md",
+                include_str!("../../../examples/ml/scratch/edge-of-stability.md"),
+            ),
+            (
+                "scratch/marchenko-pastur.md",
+                include_str!("../../../examples/ml/scratch/marchenko-pastur.md"),
+            ),
+            (
+                "scratch/hessian.md",
+                include_str!("../../../examples/ml/scratch/hessian.md"),
+            ),
+        ],
     ),
     (
         "native-tour",
@@ -114,6 +135,13 @@ pub fn create_example(id: String, dest: String) -> Result<String, String> {
         return Ok(root.display().to_string());
     }
     let ws = Workspace::init(&root, Some(title)).map_err(|e| e.to_string())?;
+    if let Some((_, extra)) = EXAMPLE_PACKS.iter().find(|(i, _)| *i == id) {
+        let cfg = ws.root.join("theorize.toml");
+        let mut toml = std::fs::read_to_string(&cfg).map_err(|e| e.to_string())?;
+        toml.push('\n');
+        toml.push_str(extra);
+        std::fs::write(&cfg, toml).map_err(|e| e.to_string())?;
+    }
     for (rel, text) in *files {
         let p = ws.root.join(rel);
         if let Some(d) = p.parent() {

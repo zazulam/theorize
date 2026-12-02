@@ -27,6 +27,20 @@ pub(super) struct HostBinding {
     pub param_deps: BTreeSet<String>,
     /// Params the host read while evaluating the object for queries.
     pub reads: Arc<Mutex<BTreeSet<String>>>,
+    /// For big arrays and datasets: the host query that returns the data as a matrix,
+    /// fetched (in binary) when a native query needs it.
+    pub materialize: Option<String>,
+    /// The fetched matrix.
+    pub matrix: Mutex<Option<Value>>,
+}
+
+/// A JSON array of strings, in order.
+fn list(v: &Json) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(str::to_owned))
+        .collect()
 }
 
 type Exec = (ExecStatus, Vec<CellOutput>, Vec<ObjectId>);
@@ -524,6 +538,8 @@ impl Engine {
                             shadow: Some(src.to_owned()),
                             param_deps,
                             reads,
+                            materialize: None,
+                            matrix: Mutex::new(None),
                         },
                         backend,
                     );
@@ -598,6 +614,8 @@ impl Engine {
                     shadow: None,
                     param_deps,
                     reads,
+                    materialize: None,
+                    matrix: Mutex::new(None),
                 },
                 backend,
             );
@@ -610,8 +628,8 @@ impl Engine {
             summary: summary.clone(),
             latex: d["latex"].as_str().map(str::to_owned),
             facts: serde_json::from_value(d["facts"].clone()).unwrap_or_default(),
-            views: vec![],
-            queries: strs(&d["queries"]).into_iter().collect(),
+            views: list(&d["views"]),
+            queries: list(&d["queries"]),
             reads: BTreeSet::new(),
         };
         (
@@ -622,6 +640,8 @@ impl Engine {
                 shadow: None,
                 param_deps,
                 reads,
+                materialize: d["materialize"].as_str().map(str::to_owned),
+                matrix: Mutex::new(None),
             },
             backend,
         )
@@ -701,7 +721,7 @@ impl Engine {
             &[],
         )?;
         loop {
-            let (msg, _) = h.recv()?;
+            let (msg, frames) = h.recv()?;
             if msg["type"] != "eval.result" || msg["id"] != id {
                 continue;
             }
@@ -716,10 +736,150 @@ impl Engine {
             return Ok(native::Answer {
                 payload: msg["payload"].clone(),
                 buffers: vec![],
-                frames: vec![],
+                frames,
                 warnings: vec![],
             });
         }
+    }
+
+    /// The matrix behind a big array or dataset, fetched from the host once.
+    pub(super) fn materialized(&mut self, doc: &DocId, name: &str) -> Result<Option<Value>> {
+        let kind = {
+            let e = &self.docs[doc].objects[name];
+            match e.host.as_ref() {
+                Some(h) => {
+                    if let Some(v) = h.matrix.lock().unwrap_or_else(|x| x.into_inner()).clone() {
+                        return Ok(Some(v));
+                    }
+                    match &h.materialize {
+                        Some(k) => k.clone(),
+                        None => return Ok(None),
+                    }
+                }
+                None => return Ok(None),
+            }
+        };
+        let v = self.fetch_matrix(doc, name, &kind)?;
+        if let Some(h) = self.docs[doc].objects[name].host.as_ref() {
+            *h.matrix.lock().unwrap_or_else(|x| x.into_inner()) = Some(v.clone());
+        }
+        Ok(Some(v))
+    }
+
+    /// Ask the host for `name`'s data as a matrix (binary frames) and build it.
+    fn fetch_matrix(&mut self, doc: &DocId, name: &str, kind: &str) -> Result<Value> {
+        self.fetch_matrix_with(doc, name, kind, &json!({}))
+    }
+
+    pub(super) fn fetch_matrix_with(
+        &mut self,
+        doc: &DocId,
+        name: &str,
+        kind: &str,
+        args: &Json,
+    ) -> Result<Value> {
+        let a = self.host_query(doc, name, kind, args)?;
+        let r = &a.payload["matrix"];
+        let shape: Vec<usize> = r["shape"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_u64().map(|v| v as usize))
+            .collect();
+        let buf = a
+            .frames
+            .get(r["buffer"].as_u64().unwrap_or(0) as usize)
+            .ok_or_else(|| Error::Query("the host sent no matrix data".into()))?;
+        let data: Vec<f64> = buf
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| f64::from_le_bytes(*c))
+            .collect();
+        let (rows, cols) = match shape.as_slice() {
+            [r, c] => (*r, *c),
+            [n] => (*n, 1),
+            _ => return Err(Error::Query("the host's matrix has no shape".into())),
+        };
+        if data.len() != rows * cols {
+            return Err(Error::Query("the host's matrix has the wrong size".into()));
+        }
+        let m = theorize_math::linalg::Matrix::from_fn(rows, cols, |i, j| data[i * cols + j]);
+        Ok(Value::Matrix(Arc::new(m)))
+    }
+
+    /// `spectrum.hessian` for a model: Lanczos in the host (Hessian–vector products),
+    /// the density here (Gauss quadrature, Gaussian broadening).
+    pub(super) fn hessian_density(
+        &mut self,
+        doc: &DocId,
+        name: &str,
+        args: &Json,
+    ) -> Result<native::Answer> {
+        let a = self.host_query(doc, name, "model.lanczos", args)?;
+        let p = &a.payload;
+        let floats = |v: &Json| -> Vec<f64> {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_f64)
+                .collect()
+        };
+        let tris: Vec<(Vec<f64>, Vec<f64>)> = p["runs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| (floats(&r["alpha"]), floats(&r["beta"])))
+            .collect();
+        let sigma = args.get("sigma").and_then(Json::as_f64);
+        let grid = args.get("grid").and_then(Json::as_u64).unwrap_or(400) as usize;
+        // Ritz values first, to place the grid 5σ past the extremes (tails fade out on log axes).
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for (a, b) in &tris {
+            if let Ok(r) = theorize_math::linalg::spectra::gauss_nodes(a, b) {
+                for v in r.values {
+                    lo = lo.min(v);
+                    hi = hi.max(v);
+                }
+            }
+        }
+        let s = sigma.unwrap_or_else(|| (0.01 * (hi - lo)).max(1e-12 * hi.abs().max(1.0)));
+        let range = (lo.is_finite() && hi.is_finite()).then_some((lo - 5.0 * s, hi + 5.0 * s));
+        let d = theorize_math::linalg::spectra::density_from_tridiagonals_in(
+            &tris,
+            Some(s),
+            range,
+            grid.clamp(16, 4000),
+        )
+        .map_err(|e| Error::Query(e.to_string()))?;
+        let lmax = d
+            .nodes
+            .iter()
+            .map(|n| n.0)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let lmin = d.nodes.iter().map(|n| n.0).fold(f64::INFINITY, f64::min);
+        let negative: f64 = d.nodes.iter().filter(|n| n.0 < 0.0).map(|n| n.1).sum();
+        // Negative directions that matter at the scale of the spectrum (not round-off-sized ones).
+        let significant: f64 = d
+            .nodes
+            .iter()
+            .filter(|n| n.0 < -1e-3 * lmax.abs())
+            .map(|n| n.1)
+            .sum();
+        Ok(native::Answer {
+            payload: json!({
+                "method": p["method"],
+                "x": d.x, "density": d.density, "sigma": d.sigma,
+                "nodes": d.nodes.iter().map(|(v, w)| json!([v, w])).collect::<Vec<_>>(),
+                "lambda_max": lmax, "lambda_min": lmin, "negative_mass": negative,
+                "negative_mass_significant": significant,
+                "n": p["n"], "probes": p["probes"], "steps": p["steps"], "trace": p["trace"],
+            }),
+            buffers: vec![],
+            frames: vec![],
+            warnings: vec![],
+        })
     }
 
     /// Params a host function read while answering queries become its dependencies.
@@ -775,10 +935,19 @@ impl Engine {
                 return fail("no host".into());
             };
             let (v, _, b, _) = self.host_value(doc, &host, &target["inline"]);
-            if b.opaque {
-                return fail("the engine has no analyses for this kind of Python object".into());
+            match (&b.materialize, b.opaque) {
+                (Some(kind), _) => {
+                    let name = target["inline"]["name"].as_str().unwrap_or("").to_owned();
+                    match self.fetch_matrix(doc, &name, kind) {
+                        Ok(m) => m,
+                        Err(e) => return fail(e.to_string()),
+                    }
+                }
+                (None, true) => {
+                    return fail("the engine has no analyses for this kind of Python object".into());
+                }
+                (None, false) => v,
             }
-            v
         } else {
             return fail("query needs a target".into());
         };

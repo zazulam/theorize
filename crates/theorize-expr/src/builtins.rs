@@ -33,6 +33,9 @@ pub const CELL_FUNCS: &[&str] = &[
     "eig",
     "svd",
     "norm",
+    "randn",
+    "goe",
+    "cov",
     // groups
     "Z",
     "D",

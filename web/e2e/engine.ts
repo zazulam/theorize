@@ -14,9 +14,9 @@ export interface DevEngine {
   stop(): void;
 }
 
-export async function startEngine(port: number): Promise<DevEngine> {
+export async function startEngine(port: number, example = "basics"): Promise<DevEngine> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "theorize-e2e-"));
-  fs.cpSync(path.join(ROOT, "examples/basics"), dir, { recursive: true, filter: (p) => !p.includes(".theorize") });
+  fs.cpSync(path.join(ROOT, "examples", example), dir, { recursive: true, filter: (p) => !p.includes(".theorize") });
   // A scripted ACP agent for the agent panel (never a real one in tests).
   const mock = path.join(ROOT, "crates/theorize-agents/tests/mock_acp_agent.py");
   fs.appendFileSync(path.join(dir, "theorize.toml"), `\n[[acp]]\nname = "Mock"\ncommand = "python3"\nargs = [${JSON.stringify(mock)}]\n`);

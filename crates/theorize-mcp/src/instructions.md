@@ -38,6 +38,7 @@ th.check.approx(cyc.radius(), mu**0.5, tol=1e-3, label="radius")  # th.check(con
 - Functions written with arithmetic, numpy or torch maths are traced into native formulas: the engine analyses them exactly, and moving a param bumps them without re-running the cell. Others (math.*, branches, neural nets) are evaluated through Python; they still work, more slowly. `inspect_object` says which.
 - Params read at a cell's top level re-run that cell when they move; params read inside functions don't.
 - Native cells can use Python objects that have a native form (numbers, small arrays, traced functions); Python cells see native numbers, tuples and matrices as Python values.
+- ML: `M = th.Model(net, loss=torch.nn.functional.mse_loss, data=(X, y))`; `run = th.optimize(M, lr=0.1, steps=2000, sharpness_every=50)` (also on functions with `x0=`; optimizer "gd" | "momentum" | "nesterov" | "adam"; `run.history`, `run.diverged`, `run.result`); `th.Dataset(X, labels=y)`; `th.load(path)`. Queries: Model → `spectrum.hessian {probes, steps}` (SLQ density, λ_max, trace), `model.sharpness`, `model.loss_slice {dims, n, span}`, `model.layers`, `spectrum.layer {layer}`; data matrices and arrays → `spectrum.density` (histogram + Marchenko–Pastur/semicircle fit with KS distance and outliers), `project.pca {k}`. Native: `randn(n, m, seed)`, `goe(n)`, `cov(X)`.
 - Running Python that hasn't run yet needs the `run` permission; without it those cells are skipped (re-running unchanged code, e.g. when you move a param, is fine). Previews never run Python.
 
 Queries by object type
@@ -45,7 +46,7 @@ Queries by object type
 - RealFunction: sample.grid1d (1-D); sample.grid2d, contour {level}, analysis.criticalPoints (2-D)
 - ComplexFunction: sample.grid2d, analysis.zerosPoles, expr.compile
 - Map (1-D): orbit {x0, n}, cobweb {x0, n}; Curve: sample.curve {t0, t1}
-- LinearMap: structure.analysis (2×2, 3×3), spectrum.eigen, exact.jordan
+- LinearMap: structure.analysis (2×2, 3×3), spectrum.eigen, exact.jordan, structure.entries, spectrum.density, project.pca
 - Group / Subgroup: structure.table, structure.classes, structure.subgroups, structure.cayley {generators}, structure.cosets {subgroup, side}
 Regions are {lo: [xmin, ymin], hi: [xmax, ymax]}; default [-3, 3]².
 

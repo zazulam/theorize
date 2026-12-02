@@ -1,0 +1,188 @@
+/* Data views (projection, spectrum density): cards on top of views.css and algebra.css. */
+.data-cardhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font: 600 11px var(--font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-bottom: 6px;
+}
+.data-cardhead .mono {
+  font: 12px var(--font-mono);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+.view-legend.data-scree {
+  padding: 8px 10px 6px;
+}
+.data-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 54px;
+}
+.data-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  width: 11px;
+  height: 100%;
+  padding-bottom: 14px;
+}
+.data-bar.on {
+  width: 32px;
+}
+.data-bar span {
+  display: block;
+  width: 100%;
+  background: var(--rule);
+  border-radius: 2px 2px 0 0;
+}
+.data-bar.on span {
+  background: var(--accent);
+}
+.data-bar b {
+  position: absolute;
+  bottom: 0;
+  font: 400 10.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+.data-bar.on b {
+  color: var(--ink-2);
+}
+.data-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  max-width: min(420px, calc(100% - 230px));
+}
+.data-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+  border-radius: 3px;
+}
+.data-key:hover {
+  background: var(--raised);
+}
+.data-key:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.data-key i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.data-key.off {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+.data-key.off i {
+  opacity: 0.25;
+}
+.data-ramp {
+  display: inline-block;
+  width: 90px;
+  height: 8px;
+  border-radius: 2px;
+}
+.view-tools.data-tools {
+  flex-wrap: wrap;
+  max-width: calc(100% - 16px);
+  align-items: center;
+}
+.data-label {
+  padding: 0 4px 0 6px;
+  font: 11px var(--font-ui);
+  color: var(--faint);
+}
+/* the fit card of the density mode */
+.view-legend.data-fit {
+  top: 8px;
+  bottom: auto;
+  width: 214px;
+  padding: 8px 10px;
+  color: var(--ink-2);
+}
+.data-fit .law {
+  font: 14px var(--font-math);
+  color: var(--ink);
+}
+.data-fit .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font: 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+}
+.data-fit .row > span:first-child {
+  font-family: var(--font-ui);
+  color: var(--muted);
+}
+.data-fit .verdict.pass {
+  color: var(--pass);
+}
+.data-fit .verdict.warn {
+  color: var(--warn);
+}
+.data-fit .verdict.fail {
+  color: var(--fail);
+}
+.data-fit .note {
+  margin-top: 4px;
+  font: 12px var(--font-ui);
+  color: var(--muted);
+}
+.data-outliers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 4px;
+}
+.data-outliers button {
+  padding: 1px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--warn);
+  font: 12px var(--font-mono);
+  cursor: pointer;
+}
+.data-outliers button:hover,
+.data-outliers button.on {
+  background: var(--raised);
+  border-color: var(--warn);
+}
+.view-legend.data-fit.narrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  width: auto;
+  padding: 5px 10px;
+}
+.data-fit.narrow .data-cardhead {
+  margin: 0;
+  gap: 6px;
+}
+.data-fit.narrow .row {
+  gap: 6px;
+}
+.data-fit.narrow .data-outliers {
+  margin: 0;
+}
