@@ -1,0 +1,8 @@
+# Design docs are kept locally and never committed
+/docs/
+
+# Rust
+/target/
+
+# Workspace state created by the engine
+.theorize/
