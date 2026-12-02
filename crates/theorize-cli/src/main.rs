@@ -230,6 +230,12 @@ fn real_main() -> Result<ExitCode> {
             })
         }
         Command::Mcp(args) => {
+            if let Some(url) = &args.proxy {
+                let token = std::env::var("THEORIZE_MCP_TOKEN")
+                    .map_err(|_| anyhow::anyhow!("--proxy needs THEORIZE_MCP_TOKEN"))?;
+                theorize_agents::proxy::proxy_stdio(url, &token)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             agents::mcp(workspace_for(cli.workspace.as_deref())?, args)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -264,8 +270,11 @@ fn real_main() -> Result<ExitCode> {
             let rt = tokio::runtime::Runtime::new()?;
             let engine = std::sync::Arc::new(std::sync::Mutex::new(engine));
             rt.block_on(async {
+                // The agent panel's hub, so clients can start ACP agents on this engine.
+                let hub = theorize_agents::AgentHub::start(engine.clone()).await?;
+                let ext = hub.extension();
                 tokio::select! {
-                    r = theorize_engine::server::serve_all(engine, http) => r.map_err(anyhow::Error::from),
+                    r = theorize_engine::server::serve_all(engine, http, Some(ext)) => r.map_err(anyhow::Error::from),
                     _ = tokio::signal::ctrl_c() => Ok(()),
                 }
             })?;

@@ -4,6 +4,7 @@
 import { StateEffect, StateField } from "@codemirror/state";
 import type { CellState, DocId } from "../engine/store";
 import type { Check } from "../schema/generated/ts/Check";
+import type { Proposal } from "../schema/generated/ts/Proposal";
 import { scanBlocks, type Blocks } from "./blocks";
 
 export interface Diag {
@@ -22,6 +23,8 @@ export interface Live {
   /** Cells whose source changed since they last ran. */
   stale: ReadonlySet<string>;
   diagnostics: Diag[];
+  /** Open (and stale) agent proposals for this document, oldest first. */
+  proposals: Proposal[];
   /** Source view (⌘/): every character shown, nothing rendered in place. */
   source: boolean;
   /** Whether the editor has focus (syntax is revealed only around a focused cursor). */
@@ -33,11 +36,11 @@ export interface Live {
 export const setLive = StateEffect.define<Partial<Live>>();
 
 export function liveFor(doc: DocId) {
-  return liveField.init(() => ({ doc, cells: {}, checks: {}, viewStates: {}, stale: new Set(), diagnostics: [], source: false, focused: false, mathEpoch: 0 }));
+  return liveField.init(() => ({ doc, cells: {}, checks: {}, viewStates: {}, stale: new Set(), diagnostics: [], proposals: [], source: false, focused: false, mathEpoch: 0 }));
 }
 
 export const liveField = StateField.define<Live>({
-  create: () => ({ doc: "", cells: {}, checks: {}, viewStates: {}, stale: new Set(), diagnostics: [], source: false, focused: false, mathEpoch: 0 }),
+  create: () => ({ doc: "", cells: {}, checks: {}, viewStates: {}, stale: new Set(), diagnostics: [], proposals: [], source: false, focused: false, mathEpoch: 0 }),
   update(v, tr) {
     for (const e of tr.effects) if (e.is(setLive)) v = { ...v, ...e.value };
     if (tr.docChanged && v.diagnostics.length) {

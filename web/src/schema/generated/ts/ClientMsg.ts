@@ -13,6 +13,7 @@ import type { Query } from "./Query";
 import type { QueryId } from "./QueryId";
 import type { RunId } from "./RunId";
 import type { TextEdit } from "./TextEdit";
+import type { JsonValue } from "./serde_json/JsonValue";
 
 /**
  * Messages a client sends to the engine.
@@ -26,4 +27,4 @@ token: string | null, } | { "type": "doc.list", } | { "type": "doc.open", doc: D
  * Which changed cells re-run at once (reactive mode): all (the default), only
  * native cells (the app: Python runs on ⇧↵), or none.
  */
-autorun: Autorun, } | { "type": "doc.create", path: string, text: string | null, } | { "type": "runs.list", doc: DocId, limit: number, } | { "type": "run.get", run: RunId, } | { "type": "check.history", check: CheckId, } | { "type": "host.info", doc: DocId, } | { "type": "doc.save", doc: DocId, } | { "type": "doc.run", doc: DocId, } | { "type": "cell.run", doc: DocId, cell: CellId, } | { "type": "param.set", pid: ParamId, value: ParamValue, } | { "type": "query", query: Query, } | { "type": "query.cancel", query: QueryId, } | { "type": "objects.subscribe", doc: DocId, } | { "type": "proposal.list", doc: DocId | null, all: boolean, } | { "type": "proposal.decide", proposal: ProposalId, decision: Decision, hunks: Array<number> | null, } | { "type": "host.interrupt", doc: DocId, } | { "type": "host.restart", doc: DocId, } | { "type": "activity.list", session: AgentSessionId | null, limit: number, };
+autorun: Autorun, } | { "type": "doc.create", path: string, text: string | null, } | { "type": "runs.list", doc: DocId, limit: number, } | { "type": "run.get", run: RunId, } | { "type": "check.history", check: CheckId, } | { "type": "host.info", doc: DocId, } | { "type": "agent.list", } | { "type": "agent.start", agent: string, } | { "type": "agent.prompt", session: AgentSessionId, prompt: Array<JsonValue>, } | { "type": "agent.cancel", session: AgentSessionId, } | { "type": "agent.stop", session: AgentSessionId, } | { "type": "agent.transcript", session: AgentSessionId, } | { "type": "agent.permission.reply", request: string, option: string, } | { "type": "doc.save", doc: DocId, } | { "type": "doc.run", doc: DocId, } | { "type": "cell.run", doc: DocId, cell: CellId, } | { "type": "param.set", pid: ParamId, value: ParamValue, } | { "type": "query", query: Query, } | { "type": "query.cancel", query: QueryId, } | { "type": "objects.subscribe", doc: DocId, } | { "type": "proposal.list", doc: DocId | null, all: boolean, } | { "type": "proposal.decide", proposal: ProposalId, decision: Decision, hunks: Array<number> | null, } | { "type": "host.interrupt", doc: DocId, } | { "type": "host.restart", doc: DocId, } | { "type": "activity.list", session: AgentSessionId | null, limit: number, };

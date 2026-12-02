@@ -153,6 +153,13 @@ async function flush(doc: DocId) {
 
 // ── events ──────────────────────────────────────────────────────────────────
 
+// Agent and proposal events also go to the agents store (engine/agents.ts), which
+// registers itself here (it imports this module, so not the other way round).
+let agentHook: ((m: EngineMsg) => void) | null = null;
+export function setAgentHook(f: (m: EngineMsg) => void) {
+  agentHook = f;
+}
+
 /** Listeners for text changes made by the engine or others (the editor applies them). */
 type TextListener = (doc: DocId, hash: string, edits: TextEdit[] | null) => void;
 const textListeners = new Set<TextListener>();
@@ -162,6 +169,7 @@ export function onTextChange(l: TextListener) {
 }
 
 export function handleEvent(m: EngineMsg) {
+  agentHook?.(m);
   switch (m.type) {
     case "doc.opened":
       ingestDoc(m.doc, m.text, m.diagnostics);

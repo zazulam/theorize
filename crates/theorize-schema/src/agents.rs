@@ -205,3 +205,46 @@ pub struct Activity {
     #[serde(default)]
     pub detail: serde_json::Value,
 }
+
+/// An agent the app can start in its panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct AgentInfo {
+    pub id: String,
+    pub name: String,
+    /// The command line, for display.
+    pub command: String,
+    pub available: bool,
+    /// Why it isn't available, or how it runs.
+    pub note: Option<String>,
+}
+
+/// A question for the user: may the agent do this?
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct PermissionAsk {
+    pub id: String,
+    /// "Claude Code wants to run 2 cells in hopf.md"
+    pub title: String,
+    pub detail: Option<String>,
+    /// "run", "write", "execute", …
+    pub kind: String,
+    pub options: Vec<PermissionChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct PermissionChoice {
+    pub id: String,
+    pub name: String,
+    /// allow_once | allow_always | reject_once | reject_always
+    pub kind: String,
+}
+
+/// An ACP agent configured in `theorize.toml` (`[[acp]]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct AcpAgent {
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}

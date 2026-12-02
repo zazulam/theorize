@@ -101,6 +101,19 @@ impl Engine {
         Ok(())
     }
 
+    /// Change a session's permissions (e.g. "allow running for this session").
+    pub fn set_session_permissions(&mut self, id: &AgentSessionId, p: Permissions) -> Result<()> {
+        let s = self
+            .sessions
+            .get_mut(id)
+            .ok_or_else(|| Error::Denied(format!("no agent session {id}")))?;
+        s.permissions = p;
+        let s = s.clone();
+        self.records.put_session(&s)?;
+        self.emit(EngineMsg::AgentSessionMsg { session: s });
+        Ok(())
+    }
+
     pub fn session(&self, id: &AgentSessionId) -> Option<&AgentSession> {
         self.sessions.get(id)
     }
@@ -186,6 +199,14 @@ impl Engine {
             .get(sid)
             .cloned()
             .ok_or_else(|| Error::Denied(format!("no agent session {sid}")))?;
+        // Cells the agent writes carry `by="agent:<name>"` (shown in the gutter).
+        let edits: Vec<TextEdit> = edits
+            .into_iter()
+            .map(|mut e| {
+                e.text = mark_agent_cells(&e.text, &session.name);
+                e
+            })
+            .collect();
         self.refresh_from_disk(doc)?;
         let st = self
             .docs
@@ -268,7 +289,9 @@ impl Engine {
             .records
             .proposal(id)?
             .ok_or_else(|| Error::Proposal(format!("no proposal {id}")))?;
-        if p.status != ProposalStatus::Open {
+        // A stale proposal can still be dismissed.
+        let dismissing_stale = p.status == ProposalStatus::Stale && decision == Decision::Reject;
+        if p.status != ProposalStatus::Open && !dismissing_stale {
             return Err(Error::Proposal(
                 format!("proposal {id} is already {:?}", p.status).to_lowercase(),
             ));
@@ -554,4 +577,51 @@ fn floor_boundary(s: &str, mut i: usize) -> usize {
         i -= 1;
     }
     i
+}
+
+/// Add `by="agent:<name>"` to the opening fence of every cell in `text` that has no `by`.
+fn mark_agent_cells(text: &str, agent: &str) -> String {
+    let by = format!("by=\"agent:{}\"", agent.replace('"', "'"));
+    let mut out = String::with_capacity(text.len() + 32);
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let nl = &line[body.len()..];
+        let rest = body.trim_start().strip_prefix("```");
+        let opening =
+            rest.is_some_and(|r| r.chars().next().is_some_and(|c| c.is_ascii_alphabetic()));
+        if !opening || body.contains("by=") {
+            out.push_str(line);
+            continue;
+        }
+        match body.rfind('}') {
+            Some(i) if body.contains('{') => {
+                out.push_str(body[..i].trim_end());
+                out.push(' ');
+                out.push_str(&by);
+                out.push_str(&body[i..]);
+            }
+            _ => {
+                out.push_str(body);
+                out.push_str(&format!(" {{{by}}}"));
+            }
+        }
+        out.push_str(nl);
+    }
+    out
+}
+
+#[cfg(test)]
+mod mark_tests {
+    #[test]
+    fn marks_opening_fences_only() {
+        let t = "\n```th\ncheck x == 1\n```\n```python {#c_01 name=\"s\"}\nx=1\n```\n```th {by=\"agent:Other\"}\n```\n";
+        let m = super::mark_agent_cells(t, "Claude Code");
+        assert!(m.contains("```th {by=\"agent:Claude Code\"}\ncheck"), "{m}");
+        assert!(
+            m.contains("```python {#c_01 name=\"s\" by=\"agent:Claude Code\"}"),
+            "{m}"
+        );
+        assert!(m.contains("```th {by=\"agent:Other\"}"), "{m}");
+        assert_eq!(m.matches("```\n").count(), 3, "{m}");
+    }
 }

@@ -11,5 +11,5 @@ pub mod records;
 pub mod server;
 pub mod workspace;
 
-pub use engine::{Engine, Need, Outgoing};
+pub use engine::{Engine, Extension, Need, Outgoing};
 pub use error::{Error, Result};

@@ -1,0 +1,20 @@
+[package]
+name = "theorize-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The app's agent panel: an ACP client for agents, and MCP over local HTTP for their tools"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+similar = "2"
+theorize-engine.workspace = true
+theorize-mcp = { path = "../theorize-mcp" }
+theorize-schema.workspace = true
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1.44"
+ulid = "3.0.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"

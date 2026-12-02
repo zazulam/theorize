@@ -21,12 +21,27 @@ pub const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26
 
 pub const INSTRUCTIONS: &str = include_str!("instructions.md");
 
+/// The user's answer to "may the agent run this?".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunDecision {
+    AllowOnce,
+    AllowSession,
+    Deny,
+}
+
+/// Asks the user whether an agent may run new code (`title`, `detail`); blocks until
+/// answered. Called without the engine lock.
+pub type Asker = Arc<dyn Fn(&AgentSessionId, &str, &str) -> RunDecision + Send + Sync>;
+
 /// One MCP connection: an agent session on a shared engine.
 pub struct McpServer {
     engine: Arc<Mutex<Engine>>,
     permissions: Option<Permissions>,
     session: Option<AgentSessionId>,
     protocol: &'static str,
+    asker: Option<Asker>,
+    /// The session existed before this connection (an app panel session): keep it open.
+    borrowed: bool,
 }
 
 impl McpServer {
@@ -37,6 +52,25 @@ impl McpServer {
             permissions,
             session: None,
             protocol: PROTOCOL_VERSIONS[0],
+            asker: None,
+            borrowed: false,
+        }
+    }
+
+    /// A connection for an existing agent session (the app's agent panel), which asks
+    /// the user before running new code when the session's `run` permission is "ask".
+    pub fn for_session(
+        engine: Arc<Mutex<Engine>>,
+        session: AgentSessionId,
+        asker: Option<Asker>,
+    ) -> McpServer {
+        McpServer {
+            engine,
+            permissions: None,
+            session: Some(session),
+            protocol: PROTOCOL_VERSIONS[0],
+            asker,
+            borrowed: true,
         }
     }
 
@@ -58,8 +92,12 @@ impl McpServer {
         Ok(())
     }
 
-    /// End the agent session.
+    /// End the agent session (unless it belongs to someone else, e.g. the app's panel).
     pub fn close(&mut self) {
+        if self.borrowed {
+            self.session = None;
+            return;
+        }
         if let Some(s) = self.session.take() {
             let _ = self.engine.lock().expect("engine lock").end_session(&s);
         }
@@ -127,6 +165,8 @@ impl McpServer {
         let version = info.and_then(|i| i.get("version")).and_then(Json::as_str);
         let mut engine = self.engine.lock().expect("engine lock");
         match &self.session {
+            // A panel session keeps the name the app gave it ("Claude Code").
+            Some(_) if self.borrowed => {}
             Some(s) => engine.rename_session(s, name, version).map_err(internal)?,
             None => {
                 let s = engine
@@ -158,13 +198,55 @@ impl McpServer {
             self.initialize(&json!({}))?;
         }
         let sid = self.session.clone().expect("session started");
+        let run_once = self.ask_to_run(&sid, name, &args);
         let mut engine = self.engine.lock().expect("engine lock");
-        match tools::call(&mut engine, &sid, name, &args) {
+        match tools::call_with(&mut engine, &sid, name, &args, run_once) {
             Ok(out) => Ok(out.into_json()),
             Err(tools::ToolError::Unknown) => Err((-32602, format!("unknown tool `{name}`"))),
             Err(tools::ToolError::Failed(msg)) => {
                 Ok(json!({ "content": [{ "type": "text", "text": msg }], "isError": true }))
             }
+        }
+    }
+
+    /// For tools that would run new Python while `run` is "ask": ask the user (if there
+    /// is someone to ask). Returns whether this one call may run new code.
+    fn ask_to_run(&self, sid: &AgentSessionId, tool: &str, args: &Json) -> bool {
+        let Some(asker) = &self.asker else {
+            return false;
+        };
+        if !tools::may_run_python(tool) {
+            return false;
+        }
+        let (name, what) = {
+            let mut e = self.engine.lock().expect("engine lock");
+            let Some(s) = e.session(sid) else {
+                return false;
+            };
+            if s.permissions.run != theorize_schema::agents::RunPermission::Ask {
+                return false;
+            }
+            let name = s.name.clone();
+            match tools::doc_has_python(&mut e, args) {
+                Some(w) => (name, w),
+                None => return false,
+            }
+        };
+        match asker(
+            sid,
+            &format!("{name} wants to run {what}"),
+            &format!("tool `{tool}`"),
+        ) {
+            RunDecision::AllowOnce => true,
+            RunDecision::AllowSession => {
+                let mut e = self.engine.lock().expect("engine lock");
+                if let Some(mut p) = e.session(sid).map(|s| s.permissions.clone()) {
+                    p.run = theorize_schema::agents::RunPermission::Allowed;
+                    let _ = e.set_session_permissions(sid, p);
+                }
+                true
+            }
+            RunDecision::Deny => false,
         }
     }
 

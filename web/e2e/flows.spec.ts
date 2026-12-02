@@ -120,3 +120,37 @@ test("F2 + F5: a new idea from scratch, with a claim", async ({ page }) => {
   await page.keyboard.insertText("1");
   await expect(claim(page, "origin is level 0")).toContainText("✗", { timeout: 10_000 });
 });
+
+test("F10: an agent in the panel proposes; one hunk is accepted; its run is recorded", async ({ page }) => {
+  await page.goto(eng.url("scratch/hopf-python.md"));
+  await expect(page.getByRole("tab", { name: /hopf-python\.md/ })).toBeVisible();
+  await page.keyboard.press("Meta+i");
+  await page.locator(".ag-agent", { hasText: "Mock" }).click();
+  await page.locator(".composer textarea").fill("Check F, doc=scratch/hopf-python.md");
+  await page.keyboard.press("Enter");
+  // Running new Python asks first.
+  const perm = page.locator(".perm", { hasText: "wants to run" });
+  await expect(perm).toBeVisible({ timeout: 30_000 });
+  await perm.getByRole("button", { name: /once/i }).click();
+  // The proposal appears as a card in the transcript and as a diff in the scratchpad.
+  await expect(page.locator(".ag-panel")).toContainText("2 changes", { timeout: 30_000 });
+  const claimHunk = page.locator(".cm-prop-ins.block", { hasText: "agent: trace is" });
+  await expect(claimHunk).toBeVisible();
+  await claimHunk.getByRole("button", { name: "Accept", exact: true }).click();
+  // Only that hunk lands; the claim holds.
+  const fs = await import("node:fs");
+  await expect.poll(() => fs.readFileSync(`${eng.dir}/scratch/hopf-python.md`, "utf8"), { timeout: 10_000 }).toContain("agent: trace is 2μ");
+  expect(fs.readFileSync(`${eng.dir}/scratch/hopf-python.md`, "utf8")).not.toContain("Note from the agent");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(claim(page, "agent: trace is 2μ")).toContainText("✓", { timeout: 30_000 });
+  // The agent's run is recorded with it as the actor.
+  const runs = page.locator(".ex-row.run");
+  let found = false;
+  for (let i = 0; i < Math.min(4, await runs.count()) && !found; i++) {
+    await runs.nth(i).dblclick();
+    await expect(page.getByRole("dialog", { name: "Runs" })).toContainText("by ");
+    found = (await page.getByRole("dialog", { name: "Runs" }).innerText()).includes("Mock (agent)");
+    await page.locator(".sheet-backdrop").click({ position: { x: 5, y: 5 } });
+  }
+  expect(found).toBe(true);
+});

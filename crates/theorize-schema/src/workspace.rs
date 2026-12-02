@@ -24,6 +24,9 @@ pub struct WorkspaceFile {
     /// The Python environment for hosts (`[python]`).
     #[serde(default)]
     pub python: PythonSettings,
+    /// Extra agents for the app's panel (`[[acp]] name = "…", command = "…"`).
+    #[serde(default)]
+    pub acp: Vec<crate::agents::AcpAgent>,
 }
 
 /// Which Python runs the workspace's Python cells.

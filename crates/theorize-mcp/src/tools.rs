@@ -279,7 +279,38 @@ pub fn catalogue() -> Vec<Json> {
 
 // ── dispatch ─────────────────────────────────────────────────────────────────
 
-pub fn call(e: &mut Engine, sid: &AgentSessionId, name: &str, a: &Json) -> R<ToolOut> {
+/// Tools that may run Python the agent hasn't run before (when the doc has Python cells).
+pub fn may_run_python(name: &str) -> bool {
+    matches!(name, "run_document" | "run_cell")
+}
+
+/// Whether `doc` (an argument value) names a document with Python cells.
+pub fn doc_has_python(e: &mut Engine, a: &Json) -> Option<String> {
+    let doc = doc_arg(e, a).ok()?;
+    let d = e.document(&doc)?;
+    let n = d
+        .blocks
+        .iter()
+        .filter(|b| matches!(b, Block::Cell(c) if c.lang == theorize_schema::document::CellLang::Python))
+        .count();
+    (n > 0).then(|| {
+        format!(
+            "{n} Python cell{} in {}",
+            if n == 1 { "" } else { "s" },
+            d.path
+        )
+    })
+}
+
+/// [`call`], optionally allowing new Python code for this one call (the user said
+/// "allow once").
+pub fn call_with(
+    e: &mut Engine,
+    sid: &AgentSessionId,
+    name: &str,
+    a: &Json,
+    run_once: bool,
+) -> R<ToolOut> {
     let need = match name {
         "workspace_info" | "list_documents" | "read_document" | "list_objects"
         | "inspect_object" | "list_checks" | "list_runs" | "list_proposals" => Need::Read,
@@ -295,7 +326,7 @@ pub fn call(e: &mut Engine, sid: &AgentSessionId, name: &str, a: &Json) -> R<Too
     let may_run = e
         .session(sid)
         .is_some_and(|s| s.permissions.run == theorize_schema::agents::RunPermission::Allowed);
-    e.allow_new_python(may_run);
+    e.allow_new_python(may_run || run_once);
     e.set_actor(actor.clone(), theorize_schema::records::Via::Mcp);
     let out = match name {
         "workspace_info" => workspace_info(e, sid),

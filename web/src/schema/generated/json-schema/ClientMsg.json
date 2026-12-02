@@ -192,6 +192,130 @@
       ]
     },
     {
+      "description": "Agents the app can start in its panel (ACP).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "agent.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Start an agent in the panel: a new ACP session with Theorize's tools.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.start"
+        }
+      },
+      "required": [
+        "type",
+        "agent"
+      ]
+    },
+    {
+      "description": "Send a prompt (ACP content blocks: text, resource links, embedded resources).",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "array",
+          "items": true
+        },
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.prompt"
+        }
+      },
+      "required": [
+        "type",
+        "session",
+        "prompt"
+      ]
+    },
+    {
+      "description": "Stop the agent's current turn.",
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.cancel"
+        }
+      },
+      "required": [
+        "type",
+        "session"
+      ]
+    },
+    {
+      "description": "End the session (the agent process exits).",
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.stop"
+        }
+      },
+      "required": [
+        "type",
+        "session"
+      ]
+    },
+    {
+      "description": "The session's transcript so far (for a reloaded UI).",
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.transcript"
+        }
+      },
+      "required": [
+        "type",
+        "session"
+      ]
+    },
+    {
+      "description": "Answer a permission request with one of its option ids.",
+      "type": "object",
+      "properties": {
+        "option": {
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.permission.reply"
+        }
+      },
+      "required": [
+        "type",
+        "request",
+        "option"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "doc": {

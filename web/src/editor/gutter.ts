@@ -13,17 +13,34 @@ const SVG = {
   stop: '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"/></svg>',
   check: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>',
   cross: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  agent: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5l1.8 4.7 4.7 1.8-4.7 1.8L8 14.5l-1.8-4.7L1.5 8l4.7-1.8z"/></svg>',
   warn: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3M8 11.6v.1"/></svg>',
 };
 
 class RunMarker extends GutterMarker {
-  constructor(readonly running: boolean) {
+  constructor(
+    readonly running: boolean,
+    readonly by: string | null,
+  ) {
     super();
   }
   eq(o: RunMarker) {
-    return o.running === this.running;
+    return o.running === this.running && o.by === this.by;
   }
   toDOM() {
+    const b = this.button();
+    if (!this.by) return b;
+    const wrap = document.createElement("span");
+    wrap.className = "cm-run-wrap";
+    const mark = document.createElement("span");
+    mark.className = "cm-agent-mark";
+    mark.title = `Written by ${this.by.replace(/^agent:/, "")}; the mark goes when you edit the cell`;
+    mark.setAttribute("aria-label", mark.title);
+    mark.innerHTML = SVG.agent;
+    wrap.append(mark, b);
+    return wrap;
+  }
+  button() {
     const b = document.createElement("button");
     b.type = "button";
     b.className = `cm-run-btn ${this.running ? "running" : ""}`;
@@ -116,7 +133,7 @@ function markers(state: EditorState): RangeSet<GutterMarker> {
     if (!c.runnable) continue;
     const cs = c.id ? live.cells[c.id] : undefined;
     const running = cs?.status === "running" || cs?.status === "queued";
-    out.push(new RunMarker(running).range(doc.line(c.open).from));
+    out.push(new RunMarker(running, c.by).range(doc.line(c.open).from));
     const firstSrc = c.open + 1;
     const hasSrc = firstSrc <= doc.lines && (c.close === null || firstSrc < c.close);
     // Claims: find each claim's line in the source.

@@ -77,7 +77,11 @@ pub fn create_workspace(dir: String, name: Option<String>) -> Result<String, Str
 }
 
 /// A bundled example: id, title, and (workspace path, text) files.
-type Example = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
+type Example = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
 
 const EXAMPLES: &[Example] = &[
     (
@@ -162,7 +166,10 @@ mod tests {
     fn examples_get_fresh_ids() {
         let t = "---\nid: doc_01X\ntheorize: 1\n---\n# T\n\n```th {#c_01Y name=\"s\"}\nx = 1\n```\n\n::: view {#v_01Z of=\"F\" kind=\"phase\"}\n:::\n";
         let s = super::strip_ids(t);
-        assert!(!s.contains("doc_01X") && !s.contains("#c_") && !s.contains("#v_"), "{s}");
+        assert!(
+            !s.contains("doc_01X") && !s.contains("#c_") && !s.contains("#v_"),
+            "{s}"
+        );
         assert!(s.contains("```th {name=\"s\"}"), "{s}");
         assert!(s.contains("::: view {of=\"F\" kind=\"phase\"}"), "{s}");
         for (_, _, files) in super::EXAMPLES {

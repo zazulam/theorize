@@ -89,7 +89,8 @@ function build(state: EditorState): DecorationSet {
     if (!src && !active.has(c.open)) {
       out.push(hidden.range(c.fence.from, c.fence.to));
       if (c.attrs) {
-        if (c.name) out.push(Decoration.replace({ widget: new LabelWidget(`· ${c.name}`, "cm-cell-name") }).range(c.attrs.from, c.attrs.to));
+        const label = [c.name, c.by ? `by ${c.by.replace(/^agent:/, "")}` : null].filter(Boolean).join(" · ");
+        if (label) out.push(Decoration.replace({ widget: new LabelWidget(`· ${label}`, c.by ? "cm-cell-name cm-cell-agent" : "cm-cell-name") }).range(c.attrs.from, c.attrs.to));
         else out.push(hidden.range(c.attrs.from, c.attrs.to));
       }
     }

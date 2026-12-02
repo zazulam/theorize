@@ -106,7 +106,7 @@ pub async fn serve(engine: Engine) -> Result<()> {
 
 /// Serve an engine that is also used elsewhere in this process (e.g. by the MCP server).
 pub async fn serve_shared(engine: Arc<Mutex<Engine>>) -> Result<()> {
-    serve_all(engine, None).await
+    serve_all(engine, None, None).await
 }
 
 /// Serve on the workspace socket and, for development, also as WebSocket on a local TCP
@@ -115,6 +115,7 @@ pub async fn serve_shared(engine: Arc<Mutex<Engine>>) -> Result<()> {
 pub async fn serve_all(
     engine: Arc<Mutex<Engine>>,
     http: Option<std::net::SocketAddr>,
+    ext: Option<Arc<dyn crate::Extension>>,
 ) -> Result<()> {
     if let Some(addr) = http
         && !addr.ip().is_loopback()
@@ -140,12 +141,14 @@ pub async fn serve_all(
         tracing::info!(%addr, "engine listening (WebSocket over TCP)");
         let engine = engine.clone();
         let token = token.clone();
+        let ext = ext.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = tcp.accept().await {
                 let engine = engine.clone();
                 let token = token.clone();
+                let ext = ext.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = connection(stream, engine, token).await {
+                    if let Err(e) = connection(stream, engine, token, ext).await {
                         tracing::debug!("connection ended: {e}");
                     }
                 });
@@ -156,15 +159,21 @@ pub async fn serve_all(
         let (stream, _) = listener.accept().await?;
         let engine = engine.clone();
         let token = token.clone();
+        let ext = ext.clone();
         tokio::spawn(async move {
-            if let Err(e) = connection(stream, engine, token).await {
+            if let Err(e) = connection(stream, engine, token, ext).await {
                 tracing::debug!("connection ended: {e}");
             }
         });
     }
 }
 
-async fn connection<S>(stream: S, engine: Arc<Mutex<Engine>>, token: String) -> Result<()>
+async fn connection<S>(
+    stream: S,
+    engine: Arc<Mutex<Engine>>,
+    token: String,
+    ext: Option<Arc<dyn crate::Extension>>,
+) -> Result<()>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
@@ -220,9 +229,16 @@ where
                 }
                 let reply = {
                     let engine = engine.clone();
+                    let ext = ext.clone();
                     let m = env.msg;
-                    tokio::task::spawn_blocking(move || engine.lock().expect("engine lock").handle(m)).await
-                        .map_err(|e| Error::Protocol(e.to_string()))?
+                    tokio::task::spawn_blocking(move || {
+                        if let Some(r) = ext.as_ref().and_then(|x| x.handle(&m)) {
+                            return r;
+                        }
+                        engine.lock().expect("engine lock").handle(m)
+                    })
+                    .await
+                    .map_err(|e| Error::Protocol(e.to_string()))?
                 };
                 // Events caused by this request go out before its reply.
                 loop {

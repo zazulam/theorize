@@ -31,6 +31,13 @@ mod agents;
 mod python;
 pub use agents::Need;
 
+/// Handles client messages the engine itself doesn't (the agent panel's `agent.*`),
+/// called by transports before they take the engine lock.
+pub trait Extension: Send + Sync {
+    /// `Some(reply)` if this extension handles `msg`.
+    fn handle(&self, msg: &ClientMsg) -> Option<Result<Outgoing>>;
+}
+
 /// A message for clients plus its binary frames (query buffers).
 #[derive(Debug, Clone)]
 pub struct Outgoing {
@@ -222,6 +229,11 @@ impl Engine {
         self.events.subscribe()
     }
 
+    /// A handle for emitting events without holding the engine (e.g. from an agent hub).
+    pub fn event_sender(&self) -> broadcast::Sender<Outgoing> {
+        self.events.clone()
+    }
+
     fn emit(&self, msg: impl Into<Outgoing>) {
         let _ = self.events.send(msg.into());
     }
@@ -353,6 +365,17 @@ impl Engine {
             ClientMsg::HostRestart { doc } => {
                 self.stop_host(&doc);
                 EngineMsg::Ok {}.into()
+            }
+            ClientMsg::AgentList {}
+            | ClientMsg::AgentStart { .. }
+            | ClientMsg::AgentPrompt { .. }
+            | ClientMsg::AgentCancel { .. }
+            | ClientMsg::AgentStop { .. }
+            | ClientMsg::AgentTranscript { .. }
+            | ClientMsg::AgentPermissionReply { .. } => {
+                return Err(Error::Protocol(
+                    "the agent panel needs the app or `theorize serve` (no agent hub here)".into(),
+                ));
             }
             ClientMsg::ActivityList { session, limit } => EngineMsg::ActivityListMsg {
                 activity: self.records.activity(session.as_ref(), limit)?,

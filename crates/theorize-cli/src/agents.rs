@@ -28,6 +28,10 @@ pub struct McpArgs {
     /// Don't serve the workspace socket (the app and `theorize proposals` attach through it).
     #[arg(long)]
     pub no_socket: bool,
+    /// Relay MCP over stdio to the app's MCP endpoint at this URL (token from
+    /// THEORIZE_MCP_TOKEN); the app uses this for agents without HTTP MCP.
+    #[arg(long, value_name = "URL")]
+    pub proxy: Option<String>,
 }
 
 #[derive(Subcommand)]

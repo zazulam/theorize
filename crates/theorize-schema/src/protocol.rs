@@ -75,6 +75,30 @@ pub enum ClientMsg {
     /// The document's Python host, if running.
     #[serde(rename = "host.info")]
     HostInfo { doc: DocId },
+    /// Agents the app can start in its panel (ACP).
+    #[serde(rename = "agent.list")]
+    AgentList {},
+    /// Start an agent in the panel: a new ACP session with Theorize's tools.
+    #[serde(rename = "agent.start")]
+    AgentStart { agent: String },
+    /// Send a prompt (ACP content blocks: text, resource links, embedded resources).
+    #[serde(rename = "agent.prompt")]
+    AgentPrompt {
+        session: AgentSessionId,
+        prompt: Vec<serde_json::Value>,
+    },
+    /// Stop the agent's current turn.
+    #[serde(rename = "agent.cancel")]
+    AgentCancel { session: AgentSessionId },
+    /// End the session (the agent process exits).
+    #[serde(rename = "agent.stop")]
+    AgentStop { session: AgentSessionId },
+    /// The session's transcript so far (for a reloaded UI).
+    #[serde(rename = "agent.transcript")]
+    AgentTranscript { session: AgentSessionId },
+    /// Answer a permission request with one of its option ids.
+    #[serde(rename = "agent.permission.reply")]
+    AgentPermissionReply { request: String, option: String },
     #[serde(rename = "doc.save")]
     DocSave { doc: DocId },
     #[serde(rename = "doc.run")]
@@ -255,6 +279,36 @@ pub enum EngineMsg {
     },
     #[serde(rename = "check.history")]
     CheckHistoryMsg { history: Vec<Check> },
+    #[serde(rename = "agent.available")]
+    AgentAvailable {
+        agents: Vec<crate::agents::AgentInfo>,
+    },
+    /// One transcript entry: an ACP `SessionUpdate` (`sessionUpdate`: agent_message_chunk,
+    /// tool_call, plan, …) or Theorize's own (`user_message`, `turn_start`, `turn_end`,
+    /// `proposal`, `error`).
+    #[serde(rename = "agent.update")]
+    AgentUpdate {
+        session: AgentSessionId,
+        update: serde_json::Value,
+    },
+    #[serde(rename = "agent.permission")]
+    AgentPermission {
+        session: AgentSessionId,
+        request: crate::agents::PermissionAsk,
+    },
+    /// A permission request was answered or withdrawn.
+    #[serde(rename = "agent.permission.closed")]
+    AgentPermissionClosed { request: String },
+    #[serde(rename = "agent.ended")]
+    AgentEnded {
+        session: AgentSessionId,
+        message: Option<String>,
+    },
+    #[serde(rename = "agent.transcript")]
+    AgentTranscriptMsg {
+        session: AgentSessionId,
+        entries: Vec<serde_json::Value>,
+    },
     #[serde(rename = "host.info")]
     HostInfoMsg {
         doc: DocId,

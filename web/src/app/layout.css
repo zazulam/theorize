@@ -334,3 +334,21 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+/* agent column */
+.agent-rail {
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  gap: 6px;
+  min-width: 0;
+}
+.agent-panel {
+  background: var(--panel);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}

@@ -572,6 +572,124 @@
     {
       "type": "object",
       "properties": {
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentInfo"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.available"
+        }
+      },
+      "required": [
+        "type",
+        "agents"
+      ]
+    },
+    {
+      "description": "One transcript entry: an ACP `SessionUpdate` (`sessionUpdate`: agent_message_chunk,\ntool_call, plan, …) or Theorize's own (`user_message`, `turn_start`, `turn_end`,\n`proposal`, `error`).",
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.update"
+        },
+        "update": true
+      },
+      "required": [
+        "type",
+        "session",
+        "update"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/PermissionAsk"
+        },
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.permission"
+        }
+      },
+      "required": [
+        "type",
+        "session",
+        "request"
+      ]
+    },
+    {
+      "description": "A permission request was answered or withdrawn.",
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.permission.closed"
+        }
+      },
+      "required": [
+        "type",
+        "request"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.ended"
+        }
+      },
+      "required": [
+        "type",
+        "session"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": true
+        },
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.transcript"
+        }
+      },
+      "required": [
+        "type",
+        "session",
+        "entries"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "doc": {
           "$ref": "#/$defs/DocId"
         },
@@ -743,6 +861,38 @@
       "enum": [
         "mcp",
         "acp"
+      ]
+    },
+    "AgentInfo": {
+      "description": "An agent the app can start in its panel.",
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "command": {
+          "description": "The command line, for display.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "description": "Why it isn't available, or how it runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "command",
+        "available"
       ]
     },
     "AgentSession": {
@@ -2148,6 +2298,61 @@
         {
           "type": "string"
         }
+      ]
+    },
+    "PermissionAsk": {
+      "description": "A question for the user: may the agent do this?",
+      "type": "object",
+      "properties": {
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "\"run\", \"write\", \"execute\", …",
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionChoice"
+          }
+        },
+        "title": {
+          "description": "\"Claude Code wants to run 2 cells in hopf.md\"",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "options"
+      ]
+    },
+    "PermissionChoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "allow_once | allow_always | reject_once | reject_always",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind"
       ]
     },
     "Permissions": {

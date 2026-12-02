@@ -12,6 +12,8 @@ import { interrupt, registerEditor, useApp, type DocId, type DocState } from "..
 import { scanBlocks } from "./blocks";
 import { dropObjects, insertMenu, runCellAt, scratchpadKeymap, staleTracker } from "./commands";
 import { scratchpadDecorations } from "./decorations";
+import { placedField } from "./proposals";
+import { proposalKeymap, proposals } from "./proposals";
 import { cellGutter } from "./gutter";
 import { codeHighlight, scratchpadLanguage } from "./language";
 import { ensureShorthand } from "./math";
@@ -37,6 +39,7 @@ function createState(doc: DocId, text: string): EditorState {
       liveFor(doc),
       blocksField,
       Prec.high(scratchpadKeymap),
+      Prec.high(proposalKeymap),
       history(),
       drawSelection(),
       dropCursor(),
@@ -49,6 +52,7 @@ function createState(doc: DocId, text: string): EditorState {
       scratchpadLanguage(),
       codeHighlight,
       scratchpadDecorations,
+      proposals,
       cellGutter(
         (view, pos) => void runCellAt(view, pos, false),
         (view) => void interrupt(view.state.field(liveField).doc),
@@ -82,7 +86,11 @@ function pushLive(view: EditorView, d: DocState) {
     const pos = sync.toEditor(withRange.flatMap((x) => [x.range!.start, x.range!.end]));
     diagnostics = withRange.map((x, i) => ({ from: pos[2 * i], to: pos[2 * i + 1], severity: x.severity, message: x.message }));
   }
-  view.dispatch({ effects: setLive.of({ cells: d.cells, checks: d.checks, viewStates, diagnostics }) });
+  const proposals = useApp
+    .getState()
+    .proposals.filter((p) => p.doc === d.doc.id && (p.status === "open" || p.status === "stale"))
+    .sort((a, b) => a.created.localeCompare(b.created));
+  view.dispatch({ effects: setLive.of({ cells: d.cells, checks: d.checks, viewStates, diagnostics, proposals }) });
 }
 
 export function Editor() {
@@ -123,11 +131,14 @@ export function Editor() {
     const top = scrollPos.get(active);
     if (top !== undefined) requestAnimationFrame(() => (v.scrollDOM.scrollTop = top));
     let prev = useApp.getState().open[active];
+    let prevProposals = useApp.getState().proposals;
     const unsub = useApp.subscribe((s) => {
       const d = s.open[active];
-      if (!d || d === prev) return;
-      const changed = d.cells !== prev?.cells || d.checks !== prev?.checks || d.doc.blocks !== prev?.doc.blocks || d.diagnostics !== prev?.diagnostics;
+      if (!d || (d === prev && s.proposals === prevProposals)) return;
+      const changed =
+        s.proposals !== prevProposals || d.cells !== prev?.cells || d.checks !== prev?.checks || d.doc.blocks !== prev?.doc.blocks || d.diagnostics !== prev?.diagnostics;
       prev = d;
+      prevProposals = s.proposals;
       if (changed && sync.view === v) pushLive(v, d);
     });
     return () => {
@@ -139,6 +150,26 @@ export function Editor() {
       }
     };
   }, [active, has]);
+
+  // "Review ›" on a proposal card: scroll to the proposal's first change.
+  useEffect(() => {
+    const onReveal = (ev: Event) => {
+      const { proposal } = (ev as CustomEvent<{ proposal: string; doc: string }>).detail;
+      let tries = 0;
+      const attempt = () => {
+        const v = viewRef.current;
+        const pp = v?.state.field(placedField, false)?.find((x) => x.p.id === proposal);
+        const at = pp?.hunks[0]?.from;
+        if (v && at !== undefined) {
+          v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
+          v.focus();
+        } else if (++tries < 20) setTimeout(attempt, 100);
+      };
+      attempt();
+    };
+    window.addEventListener("theorize:reveal-proposal", onReveal);
+    return () => window.removeEventListener("theorize:reveal-proposal", onReveal);
+  }, []);
 
   if (!active || !has) return <div className="editor-empty muted">Open a scratchpad from the explorer, or press ⌘N.</div>;
   return <div className="editor-host" ref={host} />;

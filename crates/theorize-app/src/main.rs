@@ -31,6 +31,8 @@ pub struct Session {
 
 struct Open {
     engine: Arc<Mutex<Engine>>,
+    /// The agent panel's hub (`agent.*` messages), once started.
+    agents: Option<Arc<theorize_agents::AgentHub>>,
     interrupter: theorize_engine::hosts::Interrupter,
     root: std::path::PathBuf,
     name: String,
@@ -57,7 +59,7 @@ async fn engine_open(
     let opened = tauri::async_runtime::spawn_blocking(move || open_workspace(&p))
         .await
         .map_err(err)??;
-    Ok(install(&session, &app, opened))
+    Ok(install(&session, &app, opened).await)
 }
 
 /// Open a workspace and its engine (blocking: takes the lock, opens records).
@@ -74,17 +76,28 @@ fn open_workspace(path: &std::path::Path) -> Result<Open, String> {
     let interrupter = engine.interrupter();
     Ok(Open {
         engine: Arc::new(Mutex::new(engine)),
+        agents: None,
         interrupter,
         root,
         name,
     })
 }
 
-/// Make `o` this window's workspace; serve its socket for CLI and agents.
-fn install(session: &Session, app: &tauri::AppHandle, o: Open) -> Opened {
+/// Make `o` this window's workspace; start the agent hub; serve the workspace socket
+/// for the CLI and agents.
+async fn install(session: &Session, app: &tauri::AppHandle, mut o: Open) -> Opened {
+    let hub = match theorize_agents::AgentHub::start(o.engine.clone()).await {
+        Ok(h) => Some(h),
+        Err(e) => {
+            tracing::warn!("agent panel unavailable: {e}");
+            None
+        }
+    };
+    let ext = hub.as_ref().map(|h| h.extension());
+    o.agents = hub;
     let shared = o.engine.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = theorize_engine::server::serve_shared(shared).await {
+        if let Err(e) = theorize_engine::server::serve_all(shared, None, ext).await {
             tracing::warn!("workspace socket: {e}");
         }
     });
@@ -94,17 +107,28 @@ fn install(session: &Session, app: &tauri::AppHandle, o: Open) -> Opened {
         root: o.root.display().to_string(),
     };
     if let Ok(mut slot) = session.inner.lock() {
+        if let Some(old) = slot.take().and_then(|x| x.agents) {
+            old.stop_all();
+        }
         *slot = Some(o);
     }
     opened
 }
 
-fn current(
-    session: &Session,
-) -> Result<(Arc<Mutex<Engine>>, theorize_engine::hosts::Interrupter), String> {
+type Current = (
+    Arc<Mutex<Engine>>,
+    theorize_engine::hosts::Interrupter,
+    Option<Arc<dyn theorize_engine::Extension>>,
+);
+
+fn current(session: &Session) -> Result<Current, String> {
     let slot = session.inner.lock().map_err(err)?;
     let o = slot.as_ref().ok_or("no workspace is open")?;
-    Ok((o.engine.clone(), o.interrupter.clone()))
+    Ok((
+        o.engine.clone(),
+        o.interrupter.clone(),
+        o.agents.as_ref().map(|h| h.extension()),
+    ))
 }
 
 /// The open workspace, if any (for reloads of the web UI).
@@ -123,7 +147,7 @@ async fn engine_request(
     session: State<'_, Session>,
     msg: serde_json::Value,
 ) -> Result<Response, String> {
-    let (engine, interrupter) = current(&session)?;
+    let (engine, interrupter, ext) = current(&session)?;
     let env: Envelope<ClientMsg> =
         serde_json::from_value(msg).map_err(|e| format!("bad message: {e}"))?;
     let id = env.id.clone();
@@ -137,8 +161,14 @@ async fn engine_request(
         )));
     }
     let out: Outgoing = tauri::async_runtime::spawn_blocking(move || {
-        let mut e = engine.lock().unwrap_or_else(|p| p.into_inner());
-        e.handle(env.msg).unwrap_or_else(|e| {
+        let reply = match ext.as_ref().and_then(|x| x.handle(&env.msg)) {
+            Some(r) => r,
+            None => engine
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .handle(env.msg),
+        };
+        reply.unwrap_or_else(|e| {
             EngineMsg::Error {
                 message: e.to_string(),
                 code: e.code().into(),
@@ -157,7 +187,7 @@ fn engine_subscribe(
     session: State<'_, Session>,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
-    let (engine, _) = current(&session)?;
+    let (engine, _, _) = current(&session)?;
     let mut rx = engine.lock().map_err(err)?.subscribe();
     tauri::async_runtime::spawn(async move {
         let mut seq: u64 = 0;
@@ -181,7 +211,7 @@ fn engine_subscribe(
 /// Interrupt a document's running cell (works while the engine is busy).
 #[tauri::command]
 fn engine_interrupt(session: State<'_, Session>, doc: String) -> Result<(), String> {
-    let (_, interrupter) = current(&session)?;
+    let (_, interrupter, _) = current(&session)?;
     let doc = theorize_schema::DocId::parse(&doc).map_err(err)?;
     interrupter.interrupt(&doc);
     Ok(())
@@ -191,7 +221,9 @@ fn engine_interrupt(session: State<'_, Session>, doc: String) -> Result<(), Stri
 #[tauri::command]
 fn engine_close(session: State<'_, Session>) -> Result<(), String> {
     let mut slot = session.inner.lock().map_err(err)?;
-    *slot = None;
+    if let Some(h) = slot.take().and_then(|o| o.agents) {
+        h.stop_all();
+    }
     Ok(())
 }
 
@@ -211,7 +243,7 @@ fn main() {
                 match open_workspace(std::path::Path::new(&path)) {
                     Ok(o) => {
                         let session = app.state::<Session>();
-                        install(&session, app.handle(), o);
+                        tauri::async_runtime::block_on(install(&session, app.handle(), o));
                     }
                     Err(e) => tracing::error!("can't open {path}: {e}"),
                 }

@@ -3,6 +3,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Editor } from "../editor/Editor";
+import { AgentPanel } from "../agents/AgentPanel";
+import { setPanelOpen, useAgents } from "../engine/agents";
 import { Explorer } from "../explorer/Explorer";
 import { createDoc, runDoc, toast, useApp } from "../engine/store";
 import { Explore, scratchpadFor } from "../explore/Explore";
@@ -79,6 +81,8 @@ function Shell() {
   useShortcuts(palette.open);
   const [explorerW, setExplorerW] = usePersisted("layout.explorer", 240);
   const [viewW, setViewW] = usePersisted("layout.views", 0.42);
+  const [agentW, setAgentW] = usePersisted("layout.agent", 360);
+  const agentOpen = useAgents((s) => s.panelOpen);
   const [bottomOpen, setBottomOpen] = useState(false);
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [viewsOpen, setViewsOpen] = useState(true);
@@ -89,6 +93,10 @@ function Shell() {
         e.preventDefault();
         setViewsOpen((v) => !v);
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        setPanelOpen(!useAgents.getState().panelOpen);
+      }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
@@ -96,7 +104,14 @@ function Shell() {
   return (
     <div className="shell">
       <TitleBar onPalette={palette.open} toggles={toggles} />
-      <div className="main" style={{ gridTemplateColumns: `${explorerOpen ? explorerW : 44}px 1px minmax(480px, 1fr) ${viewsOpen ? `1px ${Math.round(viewW * 100)}%` : "0 0"}` }}>
+      <div
+        className="main"
+        style={{
+          // The editor and views share what's left after the fixed columns, in the
+          // remembered ratio, so the agent panel never pushes the window wider.
+          gridTemplateColumns: `${explorerOpen ? explorerW : 44}px 1px minmax(360px, 1fr) ${viewsOpen ? `1px minmax(0, ${(viewW / (1 - viewW)).toFixed(3)}fr)` : "0 0"} 1px ${agentOpen ? agentW : 40}px`,
+        }}
+      >
         <Explorer collapsed={!explorerOpen} onExpand={() => setExplorerOpen(true)} />
         <Splitter axis="x" onDrag={(dx) => setExplorerW((w) => Math.max(180, Math.min(420, w + dx)))} />
         <section className="editor-col" aria-label="Editor">
@@ -109,6 +124,14 @@ function Shell() {
             <ViewArea />
           </>
         )}
+        {!viewsOpen && (
+          <>
+            <span />
+            <span />
+          </>
+        )}
+        {agentOpen ? <Splitter axis="x" onDrag={(dx) => setAgentW((w) => Math.max(280, Math.min(600, w - dx)))} /> : <span className="splitter" />}
+        <AgentPanel />
       </div>
       <BottomPanel open={bottomOpen} setOpen={setBottomOpen} />
       <StatusBar />

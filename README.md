@@ -6,7 +6,7 @@ An Integrated Math Environment: a desktop app where you write mathematical ideas
 - **Hosts:** Python (PyTorch first, JAX optional, Sage for deep algebra) for values the engine can't hold itself.
 - **Clients:** the desktop app (Tauri + TypeScript), the `theorize` CLI, and agents via MCP; the app embeds agents via ACP.
 
-Status: **P3, the app.** A macOS desktop app over the engine: live scratchpads, views, params, claims, runs, Explore. The agent panel comes next.
+Status: **P4, the agent panel.** A macOS desktop app over the engine: live scratchpads, views, params, claims, runs, Explore, and your agent in a side panel with reviewable proposals.
 
 ## The app
 
@@ -26,6 +26,15 @@ The launcher opens a folder, makes a new workspace, or copies an example (Hopf b
 - **Parameters** as sliders: animate, sweep (claims across a range).
 - **Inspector** for the selection; **Claims** and **Runs** (open one, or ⇧-click two to compare).
 - **Explore:** the maths modules with a formula box and presets, computed in the page by WebAssembly. **Open as scratchpad** turns one into a scratchpad.
+
+**Agent panel** (⌘I): pick an agent found on this machine, ask it something, and watch it work in the transcript.
+- Agents: Claude Code, Codex, Gemini CLI, or any ACP command under `[[acp]]` in `theorize.toml`. Each runs with your own sign-in.
+- The transcript shows the agent's plan, one line per tool call, and snapshots.
+- The agent gets Theorize's tools automatically.
+- **Edits** arrive as proposals. They show as cards in the transcript and as inline diffs in the scratchpad; accept or reject each hunk.
+- **Running Python** it hasn't run before asks you first: allow once, for the session, or deny.
+- **File writes:** writes to scratchpads become proposals; writes to other workspace files ask you; nothing outside the workspace is allowed.
+- **History** shows each session's activity: reads, queries, runs, proposals, decisions.
 
 The engine runs inside the app and also serves the workspace socket, so `theorize proposals`, `theorize mcp` clients and agents attach to the same engine.
 
@@ -115,6 +124,7 @@ Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose
 | `theorize-cli` | the `theorize` binary |
 | `theorize-wasm` | WebAssembly bindings of the native runtime for the app |
 | `theorize-app` | the macOS app (Tauri 2): the engine in-process, launcher, Python setup |
+| `theorize-agents` | the agent panel's backend: an ACP client for agents, MCP over local HTTP for their tools, permission prompts |
 | `python/theorize` | the Python host and the `th` API (embedded in the engine; no install needed) |
 | `web/` | the app's UI (React 19, TypeScript, CodeMirror 6, KaTeX; Canvas2D/WebGL views), generated types in `web/src/schema/generated` |
 

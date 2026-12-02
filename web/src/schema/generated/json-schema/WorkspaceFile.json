@@ -4,6 +4,14 @@
   "description": "Contents of `theorize.toml`. Unknown keys are kept out of this struct on purpose:\nthe engine edits the file textually, so comments and extra keys survive.",
   "type": "object",
   "properties": {
+    "acp": {
+      "description": "Extra agents for the app's panel (`[[acp]] name = \"…\", command = \"…\"`).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AcpAgent"
+      }
+    },
     "agents": {
       "description": "Default permissions for agent sessions (`[agents]`).",
       "$ref": "#/$defs/Permissions",
@@ -62,6 +70,36 @@
     "workspace"
   ],
   "$defs": {
+    "AcpAgent": {
+      "description": "An ACP agent configured in `theorize.toml` (`[[acp]]`).",
+      "type": "object",
+      "properties": {
+        "args": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "command": {
+          "type": "string"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "command"
+      ]
+    },
     "DType": {
       "type": "string",
       "enum": [

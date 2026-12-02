@@ -11,6 +11,8 @@ export interface CellInfo {
   lang: string;
   runnable: boolean;
   name: string | null;
+  /** `by="agent:…"`: written by an agent and not yet edited. */
+  by: string | null;
   /** Whole block, fences included: start of the opening line to end of the closing line (no newline). */
   from: number;
   to: number;
@@ -147,6 +149,7 @@ export function scanBlocks(doc: Text): Blocks {
         lang: open.lang,
         runnable,
         name: attrs.pairs.name ?? null,
+        by: attrs.pairs.by ?? null,
         from: line.from,
         to: closeLine ? closeLine.to : doc.length,
         open: n,

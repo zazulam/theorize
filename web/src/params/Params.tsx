@@ -61,6 +61,8 @@ function ParamRow({ p, onSweep }: { p: Param; onSweep(): void }) {
     return () => cancelAnimationFrame(raf);
   }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
   const [text, setText] = useState<string | null>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
+  const closeMenu = () => menu.current?.removeAttribute("open");
   return (
     <div className="param" data-param={p.name}>
       <span className="param-name math" title={p.name}>
@@ -93,13 +95,13 @@ function ParamRow({ p, onSweep }: { p: Param; onSweep(): void }) {
       <button className="icon-btn" title={playing ? "Pause" : "Animate"} onClick={() => setPlaying((x) => !x)}>
         {playing ? <Pause size={13} /> : <Play size={13} />}
       </button>
-      <details className="param-menu">
+      <details className="param-menu" ref={menu}>
         <summary className="icon-btn" title="More">
           ⋯
         </summary>
         <div className="menu card">
-          <button onClick={() => setParam(p.id, p.default)}>Reset to {fmtParam(p.default)}</button>
-          <button onClick={onSweep}>Sweep…</button>
+          <button onClick={() => { closeMenu(); setParam(p.id, p.default); }}>Reset to {fmtParam(p.default)}</button>
+          <button onClick={() => { closeMenu(); onSweep(); }}>Sweep…</button>
           <div className="faint small">
             range [{lo}, {hi}]
             {log ? " · log" : ""}
