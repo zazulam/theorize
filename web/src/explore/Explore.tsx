@@ -120,8 +120,11 @@ export function Explore({ onBack, onOpenAsScratchpad }: ExploreProps) {
   const [state, setState] = useState<Record<string, unknown>>({});
   const [sel, setSel] = useState<SelectedItem | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
-    void NativeSession.create().then(setSess);
+    NativeSession.create()
+      .then(setSess)
+      .catch((e: Error) => setLoadError(`The maths engine for Explore didn't load (${e.message}).`));
   }, []);
   useEffect(() => {
     if (!sess) return;
@@ -175,7 +178,7 @@ export function Explore({ onBack, onOpenAsScratchpad }: ExploreProps) {
         <section className="explore-work">
           <div className="explore-formula card">
             <textarea className="mono" spellCheck={false} value={src} onChange={(e) => setSrc(e.target.value)} aria-label="Formula" rows={Math.max(2, src.split("\n").length)} />
-            {run?.error ? <div className="fail small">{run.error.message}</div> : <div className="faint small">{obj ? obj.summary : "Define something, e.g. f(z) = z^2 - 1"}</div>}
+            {loadError ? <div className="fail small">{loadError}</div> : !sess ? <div className="faint small">Loading the maths engine…</div> : run?.error ? <div className="fail small">{run.error.message}</div> : <div className="faint small">{obj ? obj.summary : "Define something, e.g. f(z) = z^2 - 1"}</div>}
           </div>
           {run && run.params.length > 0 && (
             <div className="explore-params">

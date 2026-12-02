@@ -154,3 +154,22 @@ test("F10: an agent in the panel proposes; one hunk is accepted; its run is reco
   }
   expect(found).toBe(true);
 });
+
+test("the app's Content-Security-Policy lets Explore load its WebAssembly", async ({ page }) => {
+  const fs = await import("node:fs");
+  const conf = JSON.parse(fs.readFileSync(new URL("../../crates/theorize-app/tauri.conf.json", import.meta.url), "utf8"));
+  const csp: string = conf.app.security.csp;
+  // Serve the page with the app's policy (Vite's dev server needs inline/eval for HMR,
+  // so allow just that on top), and check the engine-in-the-page runs.
+  const devCsp = csp.replace("script-src 'self'", "script-src 'self' 'unsafe-inline' 'unsafe-eval'").replace("connect-src", "connect-src ws:");
+  await page.route("**/*", async (route) => {
+    const r = await route.fetch();
+    const headers = { ...r.headers() };
+    if (route.request().resourceType() === "document") headers["content-security-policy"] = devCsp;
+    await route.fulfill({ response: r, headers });
+  });
+  await page.goto("/?explore");
+  await expect(page.locator('.explore [data-view-kind="phase"] canvas').first()).toBeVisible({ timeout: 20_000 });
+  await page.locator(".explore-formula textarea").fill("G = S(7)");
+  await expect(page.locator(".explore-formula .fail")).toContainText("order 5040");
+});
