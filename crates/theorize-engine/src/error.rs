@@ -32,6 +32,8 @@ pub enum Error {
     Denied(String),
     #[error("proposal: {0}")]
     Proposal(String),
+    #[error("python: {0}")]
+    Host(String),
 }
 
 impl Error {
@@ -52,6 +54,7 @@ impl Error {
             Error::Protocol(_) => "protocol",
             Error::Denied(_) => "denied",
             Error::Proposal(_) => "proposal",
+            Error::Host(_) => "host",
         }
     }
 }

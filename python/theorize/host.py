@@ -1,0 +1,413 @@
+"""The host process: ``python -m theorize.host``.
+
+The engine starts one host per document and speaks to it over the process's stdin and
+stdout (see ``_wire``). Inside, user output goes to captured streams; anything written
+straight to file descriptor 1 by C code lands on stderr, so it can't corrupt the channel.
+
+Messages (engine → host): ``init``, ``param.values``, ``exec``, ``eval``, ``bind``,
+``drop``, ``shutdown``. Replies and requests (host → engine): ``hello``, ``exec.output``,
+``exec.done``, ``eval.result``, and, while a cell runs, ``param.declare`` and ``query``
+(the engine answers each before the cell continues; it may call back with ``eval``).
+"""
+
+from __future__ import annotations
+
+import ast
+import builtins
+import itertools
+import linecache
+import os
+import platform
+import sys
+import traceback
+import types
+
+from . import _host_api, _params
+from ._wire import Wire
+
+PROTOCOL = 1
+_INTERNAL = os.path.dirname(os.path.abspath(__file__))
+
+
+class _Stream:
+    """A text stream that forwards writes to the engine as cell output."""
+
+    def __init__(self, host, name):
+        self.host = host
+        self.name = name
+
+    def write(self, s):
+        if s:
+            self.host.output({"kind": "text", "stream": self.name, "text": s})
+        return len(s)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+    @property
+    def encoding(self):
+        return "utf-8"
+
+
+class Host:
+    def __init__(self, wire: Wire):
+        self.wire = wire
+        import theorize
+
+        self.ns = {"__name__": "__theorize__", "__builtins__": builtins, "th": theorize}
+        self.cell = None
+        self.checks = []
+        self.temps = {}
+        self._temp_ids = itertools.count(1)
+        self.doc = None
+        self.out_buffer = []
+
+    # ── sending ──────────────────────────────────────────────────────────────
+
+    def send(self, header, frames=()):
+        self.wire.send(header, frames)
+
+    def output(self, out):
+        self.send({"type": "exec.output", "cell": self.cell, "output": out})
+
+    def request(self, header):
+        reply, _ = self.request_with_frames(header)
+        return reply
+
+    def request_with_frames(self, header):
+        """Send a request and wait for its reply, serving engine callbacks meanwhile."""
+        self.send(header)
+        want = header["type"] + ".reply"
+        while True:
+            msg, frames = self.wire.recv()
+            t = msg.get("type")
+            if t == want:
+                return msg, frames
+            self.dispatch(msg, frames)
+
+    def target(self, obj):
+        """How to name ``obj`` to the engine in a query."""
+        if isinstance(obj, str):
+            return {"name": obj}
+        from .objects import describe
+
+        name = f"__q{next(self._temp_ids)}"
+        self.temps[name] = obj
+        with _params.scope() as sc:
+            d = describe(name, obj, private=True)
+        if d is None:
+            raise TypeError(f"can't query a {type(obj).__name__}")
+        d["paramReads"] = sorted(sc.reads)
+        return {"inline": d}
+
+    # ── main loop ────────────────────────────────────────────────────────────
+
+    def serve(self):
+        self.send(
+            {
+                "type": "hello",
+                "protocol": PROTOCOL,
+                "language": "python",
+                "version": platform.python_version(),
+                "executable": sys.executable,
+                "capabilities": {"backends": backends()},
+            }
+        )
+        while True:
+            try:
+                msg, frames = self.wire.recv()
+            except EOFError:
+                return
+            except KeyboardInterrupt:
+                continue  # an interrupt that arrived between cells
+            if msg.get("type") == "shutdown":
+                return
+            try:
+                self.dispatch(msg, frames)
+            except KeyboardInterrupt:
+                continue
+
+    def dispatch(self, msg, frames):
+        t = msg.get("type")
+        if t == "init":
+            self.doc = msg.get("doc")
+            root = msg.get("root")
+            if root:
+                os.chdir(root)
+                if root not in sys.path:
+                    sys.path.insert(0, root)
+            self.wire.shm_dir = msg.get("shm")
+            _params.set_values(msg.get("params") or {})
+        elif t == "param.values":
+            _params.set_values(msg.get("values") or {})
+        elif t == "exec":
+            self.exec_cell(msg)
+        elif t == "eval":
+            self.eval(msg, frames)
+        elif t == "bind":
+            self.bind(msg.get("values") or {}, frames)
+        elif t == "drop":
+            for n in msg.get("names") or []:
+                self.ns.pop(n, None)
+        else:
+            self.send({"type": "error", "message": f"unknown message type {t!r}"})
+
+    # ── exec ─────────────────────────────────────────────────────────────────
+
+    def exec_cell(self, msg):
+        from .objects import describe
+
+        cell = msg["cell"]
+        src = msg["source"]
+        filename = f"<cell {cell}>"
+        linecache.cache[filename] = (len(src), None, src.splitlines(True), filename)
+        self.cell = cell
+        self.checks = []
+        self.temps = {}
+        _host_api.conn = self
+        before = dict(self.ns)
+        status, error, value = "ok", None, None
+        old = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = _Stream(self, "stdout"), _Stream(self, "stderr")
+        top = _params.scope()
+        try:
+            with top:
+                tree = ast.parse(src, filename=filename)
+                last = None
+                if tree.body and isinstance(tree.body[-1], ast.Expr):
+                    last = ast.Expression(tree.body.pop().value)
+                exec(compile(tree, filename, "exec"), self.ns)
+                if last is not None:
+                    v = eval(compile(last, filename, "eval"), self.ns)
+                    if v is not None and not isinstance(v, _host_api.ClaimResult):
+                        value = self.show(v)
+        except BaseException as e:  # noqa: BLE001 — user code may raise anything, incl. KeyboardInterrupt
+            if isinstance(e, SystemExit):
+                e = RuntimeError("the cell called exit(); the host keeps running")
+            status, error = "error", error_info(e, filename)
+        finally:
+            sys.stdout, sys.stderr = old
+
+        # Objects: the names the cell defines (static analysis), plus anything it rebound.
+        names = list(msg.get("defines") or [])
+        for k, v in self.ns.items():
+            if k not in before or before[k] is not v:
+                if k not in names and not isinstance(v, types.ModuleType):
+                    names.append(k)
+        objects = []
+        for n in names:
+            if n not in self.ns or n in ("th", "__builtins__", "__name__"):
+                continue
+            try:
+                with _params.scope() as sc:
+                    d = describe(n, self.ns[n])
+            except Exception as e:  # describing must never fail the cell
+                d = {"name": n, "type": {"name": "PythonObject", "params": {}}, "summary": f"(describe failed: {e})", "facts": [], "backend": "python"}
+                sc = _params.scope()
+            if d is not None:
+                d["paramReads"] = sorted(sc.reads)
+                objects.append(d)
+        params = sorted(k for k, v in self.ns.items() if isinstance(v, _params.Param) and (k not in before or before[k] is not v))
+        self.send(
+            {
+                "type": "exec.done",
+                "cell": cell,
+                "status": status,
+                "error": error,
+                "value": value,
+                "objects": objects,
+                "checks": self.checks,
+                "paramReads": sorted(top.reads),
+                "params": params,
+            }
+        )
+        self.cell = None
+
+    def show(self, v):
+        r = repr(v)
+        if len(r) > 2000:
+            r = r[:2000] + "…"
+        latex = None
+        mod = type(v).__module__ or ""
+        if mod.startswith("sympy"):
+            try:
+                import sympy
+
+                latex = sympy.latex(v)
+            except Exception:
+                pass
+        elif hasattr(v, "_latex_"):
+            try:
+                latex = v._latex_()
+            except Exception:
+                pass
+        return {"repr": r, "latex": latex}
+
+    # ── eval (the host half of a query) ──────────────────────────────────────
+
+    def lookup(self, name):
+        if name in self.temps:
+            return self.temps[name]
+        if name in self.ns:
+            return self.ns[name]
+        raise KeyError(f"`{name}` is not defined in the host")
+
+    def eval(self, msg, frames):
+        import numpy as np
+
+        from . import numeric
+        from .objects import HostFunction, describe, _guess_function
+
+        rid = msg.get("id")
+        with _params.scope() as sc:
+            try:
+                obj = self.lookup(msg["name"])
+                kind = msg.get("kind")
+                if kind == "call":
+                    fn = obj
+                    if not isinstance(fn, HostFunction):
+                        fn = _guess_function(obj) or describe_callable(obj, msg)
+                    n = int(msg["n"])
+                    data = np.frombuffer(frames[0], dtype=np.float64)
+                    if fn.kind == "complex":
+                        pts = data.reshape(n, 2)
+                        pts = pts[:, 0] + 1j * pts[:, 1]
+                    else:
+                        pts = data.reshape(n, fn.nvars)
+                    out, strategy = numeric.evaluate(fn, pts)
+                    if fn.kind == "complex":
+                        out = np.stack([out[:, 0].real, out[:, 0].imag], axis=1)
+                    out = np.ascontiguousarray(out, dtype=np.float64)
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "shape": list(out.shape), "strategy": strategy}
+                    frames_out = [out.tobytes()]
+                elif kind == "model.summary":
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "payload": model_summary(obj)}
+                    frames_out = []
+                elif kind == "describe":
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "payload": describe(msg["name"], obj)}
+                    frames_out = []
+                elif kind == "repr":
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "payload": {"repr": repr(obj)}}
+                    frames_out = []
+                else:
+                    raise ValueError(f"the host can't answer `{kind}` for {type(obj).__name__}")
+            except Exception as e:
+                reply = {"type": "eval.result", "id": rid, "ok": False, "error": f"{type(e).__name__}: {e}"}
+                frames_out = []
+        reply["paramReads"] = sorted(sc.reads)
+        self.send(reply, frames_out)
+
+    def bind(self, values, frames):
+        """Native values pushed by the engine for names a Python cell reads."""
+        import numpy as np
+
+        for name, v in values.items():
+            self.ns[name] = from_native(v, frames, np)
+
+
+def describe_callable(obj, msg):
+    from .objects import ComplexFunction, Function, VectorField
+
+    kind = msg.get("fkind", "real")
+    if kind == "complex":
+        return ComplexFunction(obj)
+    cls = VectorField if kind == "field" else Function
+    return cls(obj, nvars=int(msg.get("nvars", 1)))
+
+
+def from_native(v, frames, np):
+    if not isinstance(v, dict):
+        return v
+    k = v.get("kind")
+    if k == "complex":
+        return complex(v["re"], v["im"])
+    if k == "tuple":
+        return tuple(from_native(x, frames, np) for x in v["items"])
+    if k == "matrix":
+        return np.array(v["rows"], dtype=float)
+    if k == "opaque":
+        return NativeObject(v["name"], v.get("summary", ""))
+    return v
+
+
+class NativeObject:
+    """A native engine object seen from Python: ``th.query(obj, kind)`` works on it."""
+
+    def __init__(self, name, summary):
+        self.name = name
+        self.summary = summary
+
+    def __repr__(self):
+        return f"<native {self.name}: {self.summary}>"
+
+
+def model_summary(m):
+    rows = []
+    for n, p in m.named_parameters():
+        rows.append({"name": n, "shape": list(p.shape), "numel": p.numel(), "requires_grad": p.requires_grad})
+    return {"class": type(m).__name__, "parameters": rows, "repr": repr(m)[:4000]}
+
+
+def error_info(e, filename):
+    tb = traceback.extract_tb(e.__traceback__)
+    frames = [
+        {"file": fr.filename, "line": fr.lineno or 0, "function": fr.name}
+        for fr in tb
+        if not os.path.abspath(fr.filename).startswith(_INTERNAL) or fr.filename == filename
+    ]
+    line = None
+    for fr in tb:
+        if fr.filename == filename:
+            line = fr.lineno
+    if isinstance(e, SyntaxError) and e.filename == filename:
+        line = e.lineno
+    hint = None
+    if isinstance(e, NameError):
+        hint = "names come from cells above; is the defining cell run, and is the name spelled the same?"
+    elif isinstance(e, KeyboardInterrupt):
+        hint = "interrupted"
+    return {
+        "name": type(e).__name__,
+        "message": str(e) if not isinstance(e, SyntaxError) else e.msg,
+        "traceback": frames,
+        "cell": None,
+        "line": line,
+        "hint": hint,
+    }
+
+
+def backends():
+    """What's installed, without importing it (torch alone takes a second to import)."""
+    import importlib.metadata as md
+    import importlib.util
+
+    out = []
+    for name, dist in (("numpy", "numpy"), ("torch", "torch"), ("jax", "jax"), ("sympy", "sympy"), ("sage", "passagemath-categories")):
+        mod = name
+        ok = importlib.util.find_spec(mod) is not None
+        ver = None
+        if ok:
+            try:
+                ver = md.version(dist)
+            except md.PackageNotFoundError:
+                pass
+        out.append({"name": name, "available": ok, "version": ver, "devices": None, "reason": None if ok else "not installed"})
+    return out
+
+
+def main():
+    rfile = os.fdopen(os.dup(0), "rb")
+    wfile = os.fdopen(os.dup(1), "wb")
+    # Keep the channel private: stray reads see EOF, stray writes go to stderr.
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull, 0)
+    os.dup2(2, 1)
+    sys.stdin = open(os.devnull)
+    Host(Wire(rfile, wfile)).serve()
+
+
+if __name__ == "__main__":
+    main()

@@ -376,10 +376,28 @@ impl Engine {
                     .collect()
             })
             .unwrap_or_default();
+        // Names the previewed native cells don't define resolve to the live document
+        // (e.g. objects from Python cells, which previews never run).
+        let live: BTreeMap<String, Value> = self
+            .docs
+            .get(doc)
+            .map(|d| {
+                d.objects
+                    .iter()
+                    .filter_map(|(n, e)| e.native().map(|v| (n.clone(), v)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if st.cells().any(|c| c.lang == CellLang::Python) {
+            out.diagnostics.push(
+                "Python cells are not run in previews; claims that use their objects see the current values".into(),
+            );
+        }
         let mut env = Sandbox {
             objects: BTreeMap::new(),
             params: BTreeMap::new(),
             current,
+            live,
         };
         for (n, cell_id) in order.iter().enumerate() {
             let Some(cell) = st.cell(cell_id) else {
@@ -466,14 +484,22 @@ struct Sandbox {
     objects: BTreeMap<String, Value>,
     params: BTreeMap<String, ParamValue>,
     current: BTreeMap<String, ParamValue>,
+    live: BTreeMap<String, Value>,
 }
 
 impl Env for Sandbox {
     fn param(&self, name: &str) -> Option<ParamValue> {
-        self.params.get(name).cloned()
+        // Params declared by Python cells keep their live values.
+        self.params
+            .get(name)
+            .or_else(|| self.current.get(name))
+            .cloned()
     }
     fn object(&self, name: &str) -> Option<Value> {
-        self.objects.get(name).cloned()
+        self.objects
+            .get(name)
+            .or_else(|| self.live.get(name))
+            .cloned()
     }
 }
 

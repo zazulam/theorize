@@ -77,6 +77,12 @@ pub enum ClientMsg {
         #[serde(default)]
         hunks: Option<Vec<usize>>,
     },
+    /// Interrupt the running cell of a document's host (KeyboardInterrupt in Python).
+    #[serde(rename = "host.interrupt")]
+    HostInterrupt { doc: DocId },
+    /// Stop a document's host; the next Python run starts a fresh one.
+    #[serde(rename = "host.restart")]
+    HostRestart { doc: DocId },
     #[serde(rename = "activity.list")]
     ActivityList {
         #[serde(default)]
@@ -195,6 +201,8 @@ pub enum EngineMsg {
     ActivityMsg { activity: Activity },
     #[serde(rename = "activity.list")]
     ActivityListMsg { activity: Vec<Activity> },
+    #[serde(rename = "host.state")]
+    HostStateMsg { host: crate::session::HostInfo },
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ An Integrated Math Environment: a desktop app where you write mathematical ideas
 - **Hosts:** Python (PyTorch first, JAX optional, Sage for deep algebra) for values the engine can't hold itself.
 - **Clients:** the desktop app (Tauri + TypeScript), the `theorize` CLI, and agents via MCP; the app embeds agents via ACP.
 
-Status: **P1, agents.** The engine runs native scratchpads headlessly and serves them to any MCP agent; the Python host and the desktop app come next.
+Status: **P2, Python host.** The engine runs native and Python scratchpads headlessly and serves them to any MCP agent; the desktop app comes next.
 
 ## Try it
 
@@ -27,6 +27,37 @@ check G / subgroup(G, r^2) == Z(2) × Z(2)
 
 `theorize run` prints the objects, params and claims; `theorize check` fails when a claim fails; `theorize serve` holds the workspace for clients on `.theorize/engine.sock`.
 
+## Python cells
+
+````markdown
+```python
+mu = th.param("mu", 0.3, -1, 1)
+F = th.VectorField(lambda x, y: (mu*x - y - x*(x**2 + y**2),
+                                 x + mu*y - y*(x**2 + y**2)))
+```
+
+```python
+cyc = th.limit_cycle(F, near=(0.5, 0))
+th.check.approx(cyc.radius(), mu**0.5, tol=1e-3, label="radius = sqrt(mu)")
+```
+````
+
+Each scratchpad gets its own Python process, started on its first Python cell. `th` is pre-imported:
+- `th.param` gives a slider;
+- `th.VectorField`, `th.Function`, `th.ComplexFunction`, `th.Curve` and `th.Map` declare what a callable is;
+- `th.grad`, `th.jacobian`, `th.hessian` and `th.hvp` take derivatives;
+- `th.query`, `th.fixed_points` and `th.limit_cycle` ask the engine's analyses;
+- `th.check` records claims.
+
+Functions written with arithmetic, NumPy or torch maths are **traced into native formulas**. The engine then analyses them exactly, and moving `mu` re-evaluates `F` without re-running its cell. Other functions (`math.*`, branches, neural networks) are evaluated in Python, in batches. Tensors, models, SymPy and Sage values become objects too.
+
+The engine looks for Python in this order:
+- `THEORIZE_PYTHON`, then `[python] executable` in `theorize.toml`, for example an existing torch environment.
+- Otherwise it creates an environment with [uv](https://docs.astral.sh/uv/) from `[python] packs`. The default is `core` (numpy, sympy, python-flint); you can add `torch`, `jax` or `sage` (passagemath), or any PyPI requirement.
+- The environment is shared by every workspace with the same packs.
+
+`theorize env` shows what a workspace uses, and `theorize env install` sets it up ahead of time.
+
 ## Use it with an agent
 
 ```sh
@@ -44,7 +75,7 @@ theorize proposals accept pr_…     # or reject; --hunks 0,2 for part of one
 theorize activity                  # everything agents did
 ```
 
-Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose" | "direct"`, `run = "never" | "ask" | "allowed"`), or per server with `theorize mcp --edit direct`. Native cells always run; `run` governs host code.
+Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose" | "direct"`, `run = "never" | "ask" | "allowed"`), or per server with `theorize mcp --edit direct`. Native cells always run. `run` governs Python: without it, an agent can re-run unchanged code that already ran (for example by moving a param) but not new code, and previews never run Python.
 
 ## Layout
 
@@ -54,13 +85,15 @@ Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose
 | `theorize-math` | native maths: groups, rings and number theory, linear algebra, ODEs, complex analysis |
 | `theorize-expr` | the expression language: parser, `th` cells, evaluation, symbolic derivatives, LaTeX, GLSL |
 | `theorize-native` | evaluates `th` cells into native objects and answers queries on them |
-| `theorize-engine` | workspaces, documents, the cell graph, params, runs and claims (SQLite), agent sessions, proposals and activity, the socket server |
+| `theorize-engine` | workspaces, documents, the cell graph, params, runs and claims (SQLite), Python hosts and environments, agent sessions, proposals and activity, the socket server |
+| `theorize-pyast` | static analysis of Python cells (names defined and read), for the cell graph |
 | `theorize-render` | headless views (phase planes, domain colouring, Cayley graphs, lattices…) as PNG plus a text description |
 | `theorize-mcp` | the MCP server: tools, resources, permissions |
 | `theorize-cli` | the `theorize` binary |
 | `theorize-wasm` | WebAssembly bindings of the native runtime for the app |
+| `python/theorize` | the Python host and the `th` API (embedded in the engine; no install needed) |
 
-`just test`, `just check` and `just example` run the usual tasks.
+`just test`, `just check` and `just example` run the usual tasks. The Python tests make `target/test-python` with uv the first time; `just test-torch` adds torch to it.
 
 ## Design documents
 The design documents (decision log, product design, technical design, data model) are kept locally in `docs/` and are not committed.

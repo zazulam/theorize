@@ -26,7 +26,19 @@ check normal(H)                        # also order, index, abelian, cyclic, sol
 ```
 One statement per line; `#` comments; `^` or `**` powers; implicit multiplication (`2x`, `x y`). A name may be defined in only one cell per scratchpad. Groups compare up to isomorphism (`check G / H == Z(2) × Z(2)`).
 
-Python cells (```python) need the Python host, which is not available yet; they are skipped.
+Python cells (```python) run on the document's Python host (one process per scratchpad; `th` is pre-imported):
+```python
+import torch
+mu = th.param("mu", 0.3, -1, 1)              # a slider; use it like a number
+F = th.VectorField(lambda x, y: (mu*x - y, x + mu*y))   # also th.Function, th.ComplexFunction, th.Curve, th.Map
+g = th.grad(lambda x, y: x**2 * y)           # th.jacobian(F, at), th.hessian(f, at), th.hvp(loss, params, v)
+fp = th.fixed_points(F); cyc = th.limit_cycle(F, near=(0.5, 0))   # th.query(obj, kind, **args) for any query
+th.check.approx(cyc.radius(), mu**0.5, tol=1e-3, label="radius")  # th.check(cond, label), th.check.equal(a, b)
+```
+- Functions written with arithmetic, numpy or torch maths are traced into native formulas: the engine analyses them exactly, and moving a param bumps them without re-running the cell. Others (math.*, branches, neural nets) are evaluated through Python; they still work, more slowly. `inspect_object` says which.
+- Params read at a cell's top level re-run that cell when they move; params read inside functions don't.
+- Native cells can use Python objects that have a native form (numbers, small arrays, traced functions); Python cells see native numbers, tuples and matrices as Python values.
+- Running Python that hasn't run yet needs the `run` permission; without it those cells are skipped (re-running unchanged code, e.g. when you move a param, is fine). Previews never run Python.
 
 Queries by object type
 - VectorField (2-D): sample.grid2d, trajectory {start: [x, y], t}, analysis.fixedPoints, analysis.limitCycles {origin, direction}, nullclines, streamlines

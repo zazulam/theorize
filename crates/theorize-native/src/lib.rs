@@ -42,19 +42,95 @@ pub enum FuncKind {
 pub struct FuncDef {
     pub name: String,
     pub vars: Vec<String>,
-    /// Body with user functions inlined; params remain as free names.
+    /// Body with user functions inlined; params remain as free names. For a host
+    /// function this is just the function's name.
     pub body: Node,
     pub kind: FuncKind,
     /// Param and numeric-object values captured at definition time, by name.
     pub env: BTreeMap<String, f64>,
+    /// Set when the function's values come from a host (Python code with no native form).
+    pub host: Option<HostFn>,
+}
+
+/// Evaluates a function that lives in a host, many points per call.
+pub trait HostEval: Send + Sync {
+    /// `points` is row-major `n × nvars` (complex functions: `n × 2`, re and im). Returns
+    /// `n × dim` values (complex: `n × 2`), NaN where the function failed.
+    fn eval_batch(&self, points: &[f64], n: usize) -> Result<Vec<f64>, String>;
+}
+
+/// A host function: how to evaluate it, and its output dimension.
+#[derive(Clone)]
+pub struct HostFn {
+    pub eval: Arc<dyn HostEval>,
+    pub dim: usize,
+}
+
+impl fmt::Debug for HostFn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "HostFn(dim={})", self.dim)
+    }
 }
 
 impl FuncDef {
+    /// A function whose values come from a host.
+    pub fn hosted(name: &str, vars: Vec<String>, kind: FuncKind, host: HostFn) -> FuncDef {
+        FuncDef {
+            name: name.to_owned(),
+            body: Node::new(Expr::Ident(name.to_owned()), 0..0),
+            vars,
+            kind,
+            env: BTreeMap::new(),
+            host: Some(host),
+        }
+    }
+
+    /// Values at many points at once (one host call for host functions): `points` is
+    /// row-major `n × nvars`, the result `n × dim` (complex: re, im pairs).
+    pub fn sample(&self, points: &[f64], n: usize) -> Result<Vec<f64>, String> {
+        if let Some(h) = &self.host {
+            return h.eval.eval_batch(points, n);
+        }
+        let k = if self.kind == FuncKind::Complex {
+            2
+        } else {
+            self.vars.len()
+        };
+        match self.kind {
+            FuncKind::Complex => {
+                let g = self.complex()?;
+                Ok(points
+                    .chunks(2)
+                    .flat_map(|p| {
+                        let z = g.eval(C::new(p[0], p[1]));
+                        [z.re, z.im]
+                    })
+                    .collect())
+            }
+            FuncKind::Real => {
+                let g = self.real()?;
+                Ok(points.chunks(k).map(|p| g.eval(p)).collect())
+            }
+            _ => {
+                let g = self.vector()?;
+                Ok(points.chunks(k).flat_map(|p| g.eval(p)).collect())
+            }
+        }
+    }
     fn lookup(&self) -> impl Fn(&str) -> Option<f64> + '_ {
         |n| self.env.get(n).copied()
     }
 
     pub fn real(&self) -> Result<theorize_expr::RealFn, String> {
+        if let Some(h) = &self.host {
+            let e = h.eval.clone();
+            return Ok(theorize_expr::RealFn::external(self.vars.len(), move |x| {
+                e.eval_batch(x, 1)
+                    .ok()
+                    .and_then(|v| v.first().copied())
+                    .unwrap_or(f64::NAN)
+            }));
+        }
         let vars: Vec<&str> = self.vars.iter().map(String::as_str).collect();
         let mut f = theorize_expr::compile_real(&self.body, &vars).map_err(|e| e.to_string())?;
         f.bind_env(&self.lookup());
@@ -62,6 +138,21 @@ impl FuncDef {
     }
 
     pub fn vector(&self) -> Result<theorize_expr::RealVecFn, String> {
+        if let Some(h) = &self.host {
+            let e = h.eval.clone();
+            return Ok(theorize_expr::RealVecFn::external(
+                self.vars.len(),
+                h.dim,
+                move |x, out| match e.eval_batch(x, 1) {
+                    Ok(v) => {
+                        for (o, y) in out.iter_mut().zip(v) {
+                            *o = y;
+                        }
+                    }
+                    Err(_) => out.fill(f64::NAN),
+                },
+            ));
+        }
         let vars: Vec<&str> = self.vars.iter().map(String::as_str).collect();
         let mut f =
             theorize_expr::compile_real_vec(&self.body, &vars).map_err(|e| e.to_string())?;
@@ -75,6 +166,15 @@ impl FuncDef {
     }
 
     pub fn complex(&self) -> Result<theorize_expr::ComplexFn, String> {
+        if let Some(h) = &self.host {
+            let e = h.eval.clone();
+            return Ok(theorize_expr::ComplexFn::external(move |z| {
+                match e.eval_batch(&[z.re, z.im], 1) {
+                    Ok(v) if v.len() >= 2 => C::new(v[0], v[1]),
+                    _ => C::new(f64::NAN, f64::NAN),
+                }
+            }));
+        }
         let mut f =
             theorize_expr::compile_complex(&self.body, &self.vars[0]).map_err(|e| e.to_string())?;
         f.bind_env(&self.lookup());
@@ -542,6 +642,7 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
                 env: cx.capture(&body, &vars),
                 body,
                 kind,
+                host: None,
             };
             // Compile once now so errors show at definition.
             let compiled = match kind {
@@ -696,6 +797,14 @@ fn inline(cx: &Cx<'_>, node: &Node, bound: &[String]) -> R<Node> {
             if !bound.contains(func)
                 && let Some(Value::Func(f)) = cx.lookup(func)
             {
+                if f.host.is_some() {
+                    return err(
+                        &node.span,
+                        format!(
+                            "`{func}` is Python code with no formula, so it can't be used inside another formula; call it on numbers instead"
+                        ),
+                    );
+                }
                 if args.len() != f.vars.len() {
                     return err(
                         &node.span,
@@ -1746,6 +1855,9 @@ fn calculus(
         );
     };
     let vars: Vec<&str> = f.vars.iter().map(String::as_str).collect();
+    if f.host.is_some() {
+        return host_calculus(f, func, vals, sp);
+    }
     let point = |i: usize| -> R<Vec<f64>> {
         match vals.get(i) {
             Some(Value::Tuple(xs)) => xs
@@ -1765,6 +1877,7 @@ fn calculus(
             env: f.env.clone(),
             body: theorize_expr::simplify(&body),
             kind,
+            host: None,
         }))
     };
     match func {
@@ -1841,6 +1954,83 @@ fn calculus(
     }
 }
 
+/// Derivatives of a host function: central differences at a point (no formula to
+/// differentiate symbolically).
+fn host_calculus(f: &FuncDef, func: &str, vals: &[Value], sp: &Range<usize>) -> R<Value> {
+    let p: Vec<f64> = match vals.get(1) {
+        Some(Value::Tuple(xs)) => xs.iter().filter_map(|v| v.as_f64()).collect(),
+        Some(v) if v.as_f64().is_some() => vec![v.as_f64().expect("checked")],
+        _ => {
+            return err(
+                sp,
+                format!(
+                    "`{}` is Python code with no formula: {func}({}, point) works at a point (numerically); for a symbolic {func}, use th.{func} in Python or write the function with arithmetic and numpy",
+                    f.name, f.name
+                ),
+            );
+        }
+    };
+    if p.len() != f.vars.len() {
+        return err(sp, format!("the point needs {} coordinates", f.vars.len()));
+    }
+    let n = p.len();
+    // value(x) as a vector (real functions: length 1)
+    let val = |x: &[f64]| -> R<Vec<f64>> { f.sample(x, 1).or_else(|e| err(sp, e)) };
+    let h = |x: f64| 1e-5 * x.abs().max(1.0);
+    let jac = |x: &[f64]| -> R<Vec<Vec<f64>>> {
+        let mut cols = Vec::with_capacity(n);
+        for k in 0..n {
+            let (mut a, mut b) = (x.to_vec(), x.to_vec());
+            a[k] += h(x[k]);
+            b[k] -= h(x[k]);
+            let (fa, fb) = (val(&a)?, val(&b)?);
+            cols.push(
+                fa.iter()
+                    .zip(&fb)
+                    .map(|(u, v)| (u - v) / (2.0 * h(x[k])))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        // rows = output components
+        let m = cols.first().map_or(0, Vec::len);
+        Ok((0..m)
+            .map(|i| cols.iter().map(|c| c[i]).collect())
+            .collect())
+    };
+    let rows = match func {
+        "jacobian" => jac(&p)?,
+        "grad" if f.kind == FuncKind::Real => {
+            let g = jac(&p)?;
+            return Ok(Value::Tuple(Arc::new(
+                g.first()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(Value::Real)
+                    .collect(),
+            )));
+        }
+        "hessian" if f.kind == FuncKind::Real => {
+            let mut hm = vec![vec![0.0; n]; n];
+            for (i, row) in hm.iter_mut().enumerate() {
+                let (mut a, mut b) = (p.clone(), p.clone());
+                let s = 1e-4 * p[i].abs().max(1.0);
+                a[i] += s;
+                b[i] -= s;
+                let (ga, gb) = (jac(&a)?, jac(&b)?);
+                for (j, x) in row.iter_mut().enumerate() {
+                    *x = (ga[0][j] - gb[0][j]) / (2.0 * s);
+                }
+            }
+            hm
+        }
+        _ => return err(sp, format!("{func} doesn't apply to `{}`", f.name)),
+    };
+    Matrix::from_rows(&rows)
+        .map(|m| Value::Matrix(Arc::new(m)))
+        .or_else(|e| err(sp, e.to_string()))
+}
+
 fn scalar_call(func: &str, vals: &[Value], sp: &Range<usize>) -> R<Value> {
     use theorize_expr::functions as fx;
     let all_real = vals.iter().all(|v| v.as_f64().is_some());
@@ -1893,6 +2083,11 @@ fn scalar_call(func: &str, vals: &[Value], sp: &Range<usize>) -> R<Value> {
 }
 
 // ── describing objects ───────────────────────────────────────────────────────
+
+/// Type, summary, facts, views and queries for a value (as native cells report them).
+pub fn describe_value(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
+    describe(name, v, reads)
+}
 
 fn describe(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
     let mut facts = Vec::new();
@@ -1952,7 +2147,11 @@ fn describe(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
         }
         Value::Func(f) => {
             ty = ty.with("dim", f.vars.len());
-            let latex = theorize_expr::to_latex(&f.body);
+            let latex = if f.host.is_some() {
+                format!("\\text{{{} (Python)}}", f.name)
+            } else {
+                theorize_expr::to_latex(&f.body)
+            };
             let what = match f.kind {
                 FuncKind::Real => "Real function",
                 FuncKind::Complex => "Complex function",
@@ -2056,7 +2255,7 @@ fn describe(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
     ObjectInfo {
         ty,
         latex: match v {
-            Value::Func(f) => Some(theorize_expr::to_latex(&f.body)),
+            Value::Func(f) if f.host.is_none() => Some(theorize_expr::to_latex(&f.body)),
             _ => None,
         },
         summary,
@@ -2213,11 +2412,10 @@ pub fn query(
             (FuncKind::Real, "sample.grid1d") => {
                 let (n, _) = res(512);
                 let (lo, hi) = region.map(|r| (r.lo[0], r.hi[0])).unwrap_or((-5.0, 5.0));
-                let g = f.real()?;
                 let xs: Vec<f64> = (0..n)
                     .map(|i| lo + (hi - lo) * i as f64 / (n - 1) as f64)
                     .collect();
-                let ys: Vec<f64> = xs.iter().map(|x| g.eval(&[*x])).collect();
+                let ys = f.sample(&xs, n)?;
                 let mut a = Answer::json(Json::Null);
                 let bx = a.push_f64(&xs, &[n as u64]);
                 let by = a.push_f64(&ys, &[n as u64]);
@@ -2230,41 +2428,21 @@ pub fn query(
                 let xs = |i: usize| r.x_min + (r.x_max - r.x_min) * i as f64 / (nx - 1) as f64;
                 let ys = |j: usize| r.y_min + (r.y_max - r.y_min) * j as f64 / (ny - 1) as f64;
                 let mut a = Answer::json(Json::Null);
-                let (data, k): (Vec<f64>, u64) = match f.kind {
-                    FuncKind::Real if f.vars.len() == 2 => {
-                        let g = f.real()?;
-                        (
-                            (0..ny)
-                                .flat_map(|j| (0..nx).map(move |i| (i, j)))
-                                .map(|(i, j)| g.eval(&[xs(i), ys(j)]))
-                                .collect(),
-                            1,
-                        )
-                    }
-                    FuncKind::Field if f.vars.len() == 2 => {
-                        let g = f.vector()?;
-                        let mut out = Vec::with_capacity(nx * ny * 2);
-                        for j in 0..ny {
-                            for i in 0..nx {
-                                out.extend(g.eval(&[xs(i), ys(j)]));
-                            }
-                        }
-                        (out, 2)
-                    }
-                    FuncKind::Complex => {
-                        let g = f.complex()?;
-                        let mut out = Vec::with_capacity(nx * ny * 2);
-                        for j in 0..ny {
-                            for i in 0..nx {
-                                let z = g.eval(C::new(xs(i), ys(j)));
-                                out.push(z.re);
-                                out.push(z.im);
-                            }
-                        }
-                        (out, 2)
-                    }
+                let k: u64 = match f.kind {
+                    FuncKind::Real if f.vars.len() == 2 => 1,
+                    FuncKind::Field if f.vars.len() == 2 => 2,
+                    FuncKind::Complex => 2,
                     _ => return unsupported(),
                 };
+                // One batch: a single host call for host functions.
+                let mut pts = Vec::with_capacity(nx * ny * 2);
+                for j in 0..ny {
+                    for i in 0..nx {
+                        pts.push(xs(i));
+                        pts.push(ys(j));
+                    }
+                }
+                let data = f.sample(&pts, nx * ny)?;
                 let shape: Vec<u64> = if k == 1 {
                     vec![ny as u64, nx as u64]
                 } else {
@@ -2374,7 +2552,7 @@ pub fn query(
                     json!({ "method": "log-modulus+newton", "items": to_json(&s) }),
                 ))
             }
-            (FuncKind::Complex, "expr.compile") => {
+            (FuncKind::Complex, "expr.compile") if f.host.is_none() => {
                 let params: Vec<String> = f.env.keys().cloned().collect();
                 let glsl = theorize_expr::to_glsl(
                     &f.body,

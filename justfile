@@ -2,9 +2,14 @@
 
 target := "target"
 
-# Run every test.
+# Run every test (the Python host tests create target/test-python with uv once).
 test:
     cargo test --workspace
+    target/test-python/bin/python -m unittest discover -s python/tests
+
+# Add torch to the test Python, so the torch tests run too.
+test-torch:
+    uv pip install --python target/test-python/bin/python torch
 
 # Lints and formatting, as CI runs them.
 check:

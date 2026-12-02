@@ -62,6 +62,66 @@ enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    /// The Python environment that runs Python cells (`status` by default).
+    Env {
+        #[command(subcommand)]
+        action: Option<EnvAction>,
+    },
+}
+
+#[derive(clap::Subcommand)]
+enum EnvAction {
+    /// Which interpreter Python cells use, and what it has installed.
+    Status,
+    /// Create the managed environment for the workspace's `[python] packs` now.
+    Install,
+}
+
+fn env_command(ws: Workspace, action: Option<EnvAction>) -> Result<ExitCode> {
+    use theorize_engine::pyenv;
+    let cfg = &ws.config.python;
+    let env = match action.unwrap_or(EnvAction::Status) {
+        EnvAction::Install => pyenv::ensure(&ws, &mut |m| eprintln!("{m}"))?,
+        EnvAction::Status => match pyenv::find(&ws) {
+            Some(e) => e,
+            None => {
+                let (reqs, dir) = pyenv::managed_spec(&cfg.version, &cfg.packs);
+                println!("Python: not set up yet (it is created on the first Python run)");
+                println!("  packs      {}", cfg.packs.join(", "));
+                println!("  installs   {}", reqs.join(" "));
+                println!("  into       {}", dir.display());
+                println!(
+                    "Run `theorize env install` to create it now, or set `[python] executable` in theorize.toml."
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+        },
+    };
+    println!("Python: {} (from {})", env.python.display(), env.source);
+    if !env.requirements.is_empty() {
+        println!("  packs      {}", cfg.packs.join(", "));
+    }
+    let pkg = pyenv::host_package(&ws.ensure_state_dir()?)?;
+    let doc = theorize_schema::DocId::new();
+    match theorize_engine::hosts::HostProc::spawn(&env, &pkg, &ws.root, &doc) {
+        Ok(mut h) => {
+            println!("  version    {}", h.info.version);
+            for b in &h.info.backends {
+                let v = b.version.as_deref().unwrap_or("");
+                if b.available {
+                    println!("  ✓ {:<8} {v}", b.name);
+                } else {
+                    println!("  · {:<8} not installed", b.name);
+                }
+            }
+            h.shutdown();
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(e) => {
+            println!("  ✗ the host does not start: {e}");
+            Ok(ExitCode::from(1))
+        }
+    }
 }
 
 fn workspace_for(w: Option<&Path>) -> Result<Workspace> {
@@ -91,6 +151,7 @@ fn main() -> ExitCode {
 fn real_main() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
+        Command::Env { action } => env_command(workspace_for(cli.workspace.as_deref())?, action),
         Command::Init { dir, name } => {
             let ws = Workspace::init(&dir, name.as_deref())?;
             println!(

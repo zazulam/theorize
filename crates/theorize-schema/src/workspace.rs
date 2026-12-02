@@ -21,6 +21,45 @@ pub struct WorkspaceFile {
     /// Default permissions for agent sessions (`[agents]`).
     #[serde(default)]
     pub agents: crate::agents::Permissions,
+    /// The Python environment for hosts (`[python]`).
+    #[serde(default)]
+    pub python: PythonSettings,
+}
+
+/// Which Python runs the workspace's Python cells.
+///
+/// By default the engine manages an environment with `uv` (shared between workspaces
+/// with the same packs). `executable` uses an existing interpreter instead, e.g. a conda
+/// env that already has torch; it needs `numpy` installed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct PythonSettings {
+    #[serde(default)]
+    pub executable: Option<String>,
+    /// Python version for the managed environment.
+    #[serde(default = "default_python")]
+    pub version: String,
+    /// Packs for the managed environment: `core` (numpy, sympy, python-flint), `torch`,
+    /// `jax`, `sage` (passagemath), or extra PyPI requirements such as `"scipy>=1.13"`.
+    #[serde(default = "default_packs")]
+    pub packs: Vec<String>,
+}
+
+impl Default for PythonSettings {
+    fn default() -> Self {
+        Self {
+            executable: None,
+            version: default_python(),
+            packs: default_packs(),
+        }
+    }
+}
+
+fn default_python() -> String {
+    "3.12".into()
+}
+
+fn default_packs() -> Vec<String> {
+    vec!["core".into()]
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]

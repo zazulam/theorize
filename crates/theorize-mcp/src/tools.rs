@@ -290,6 +290,12 @@ pub fn call(e: &mut Engine, sid: &AgentSessionId, name: &str, a: &Json) -> R<Too
     };
     e.allow(sid, need, name)?;
     let actor = e.session(sid).map(|s| s.actor()).expect("session exists");
+    // Python that hasn't run yet needs the `run` permission (D32); native cells and
+    // re-runs of unchanged Python code don't.
+    let may_run = e
+        .session(sid)
+        .is_some_and(|s| s.permissions.run == theorize_schema::agents::RunPermission::Allowed);
+    e.allow_new_python(may_run);
     e.set_actor(actor.clone(), theorize_schema::records::Via::Mcp);
     let out = match name {
         "workspace_info" => workspace_info(e, sid),
@@ -319,6 +325,7 @@ pub fn call(e: &mut Engine, sid: &AgentSessionId, name: &str, a: &Json) -> R<Too
         theorize_schema::records::Actor::User,
         theorize_schema::records::Via::App,
     );
+    e.allow_new_python(true);
     let action = match need {
         Need::Read => ActivityAction::Read,
         Need::Query if name.starts_with("run") => ActivityAction::Run,

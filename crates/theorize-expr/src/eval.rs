@@ -327,6 +327,19 @@ impl RealFn {
     }
 }
 
+impl RealFn {
+    /// A real function computed by Rust code instead of an expression (e.g. a function
+    /// that lives in a Python host). It has no parameters.
+    pub fn external(nvars: usize, f: impl Fn(&[f64]) -> f64 + Send + Sync + 'static) -> RealFn {
+        RealFn {
+            f: R::D(Box::new(move |v, _| f(v))),
+            nvars,
+            params: vec![],
+            values: vec![],
+        }
+    }
+}
+
 /// Compile a real expression in the given variables.
 pub fn compile_real(node: &Node, vars: &[&str]) -> Result<RealFn, CompileError> {
     let mut c = RealCompiler {
@@ -392,6 +405,42 @@ impl RealVecFn {
     /// Evaluate into a new vector.
     pub fn eval(&self, x: &[f64]) -> Vec<f64> {
         self.comps.iter().map(|c| c.run(x, &self.values)).collect()
+    }
+}
+
+impl RealVecFn {
+    /// A vector-valued function computed by Rust code: `f(x, out)` fills `out` (length
+    /// `dim`). Components evaluated at the same point share one call.
+    pub fn external(
+        nvars: usize,
+        dim: usize,
+        f: impl Fn(&[f64], &mut [f64]) + Send + Sync + 'static,
+    ) -> RealVecFn {
+        use std::sync::{Arc, Mutex};
+        let f = Arc::new(f);
+        // Last point and value: evaluating component k at the same x reuses the call.
+        let memo: Arc<Mutex<(Vec<f64>, Vec<f64>)>> = Arc::new(Mutex::new((vec![], vec![])));
+        let comps = (0..dim)
+            .map(|k| {
+                let f = f.clone();
+                let memo = memo.clone();
+                R::D(Box::new(move |x: &[f64], _: &[f64]| {
+                    let mut m = memo.lock().unwrap_or_else(|e| e.into_inner());
+                    if m.0.as_slice() != x || m.1.len() != dim {
+                        let mut out = vec![f64::NAN; dim];
+                        f(x, &mut out);
+                        *m = (x.to_vec(), out);
+                    }
+                    m.1[k]
+                }))
+            })
+            .collect();
+        RealVecFn {
+            comps,
+            nvars,
+            params: vec![],
+            values: vec![],
+        }
     }
 }
 
@@ -600,6 +649,17 @@ impl ComplexFn {
     /// Evaluate with explicit parameter values (slot order).
     pub fn eval_with(&self, z: Complex64, params: &[Complex64]) -> Complex64 {
         self.f.run(z, params)
+    }
+}
+
+impl ComplexFn {
+    /// A complex function computed by Rust code instead of an expression.
+    pub fn external(f: impl Fn(Complex64) -> Complex64 + Send + Sync + 'static) -> ComplexFn {
+        ComplexFn {
+            f: Cx::D(Box::new(move |z, _| f(z))),
+            params: vec![],
+            values: vec![],
+        }
     }
 }
 

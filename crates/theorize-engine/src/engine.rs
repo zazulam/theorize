@@ -7,7 +7,7 @@
 
 use crate::docs::{self, Indexed};
 use crate::error::{Error, Result};
-use crate::native::{self, Env, NativeObject, Value};
+use crate::native::{self, Env, Value};
 use crate::records::Records;
 use crate::workspace::{EngineLock, Workspace};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -28,6 +28,7 @@ use theorize_schema::{CellId, CheckId, DocId, ObjectId, PROTOCOL_VERSION, ParamI
 use tokio::sync::broadcast;
 
 mod agents;
+mod python;
 pub use agents::Need;
 
 /// A message for clients plus its binary frames (query buffers).
@@ -50,6 +51,18 @@ impl From<EngineMsg> for Outgoing {
 struct ObjectEntry {
     record: ObjectRecord,
     value: Value,
+    /// Set for objects defined by Python cells.
+    host: Option<python::HostBinding>,
+}
+
+impl ObjectEntry {
+    /// The value native code may use (`None` for Python objects with no native form).
+    fn native(&self) -> Option<Value> {
+        match &self.host {
+            Some(h) if h.opaque => None,
+            _ => Some(self.value.clone()),
+        }
+    }
 }
 
 /// Per-param state.
@@ -76,6 +89,10 @@ struct DocState {
     checks: BTreeMap<CheckId, Check>,
     /// Source hash each cell last ran with.
     last_run_hash: HashMap<CellId, String>,
+    /// Python cells: params read by top-level code in their last run.
+    py_reads: HashMap<CellId, BTreeSet<String>>,
+    /// Python cells that have run in the current host process.
+    host_ran: BTreeSet<CellId>,
     dirty: bool,
 }
 
@@ -101,6 +118,8 @@ impl DocState {
             params: BTreeMap::new(),
             checks: BTreeMap::new(),
             last_run_hash: HashMap::new(),
+            py_reads: HashMap::new(),
+            host_ran: BTreeSet::new(),
             dirty: false,
         }
     }
@@ -138,6 +157,12 @@ pub struct Engine {
     actor: Actor,
     via: Via,
     sessions: HashMap<theorize_schema::AgentSessionId, theorize_schema::agents::AgentSession>,
+    /// One Python host per document, started on demand.
+    hosts: HashMap<DocId, crate::hosts::SharedHost>,
+    interrupter: crate::hosts::Interrupter,
+    /// Whether Python code that hasn't run yet may run (agents without `run` permission:
+    /// only re-runs of code that already ran, unchanged).
+    python_new_code: bool,
 }
 
 const CACHE_ENTRIES: usize = 256;
@@ -173,6 +198,9 @@ impl Engine {
             actor: Actor::User,
             via: Via::Cli,
             sessions: HashMap::new(),
+            hosts: HashMap::new(),
+            interrupter: Default::default(),
+            python_new_code: true,
         }
     }
 
@@ -280,6 +308,14 @@ impl Engine {
                     proposal: self.decide_proposal(&proposal, decision, hunks.as_deref(), by)?,
                 }
                 .into()
+            }
+            ClientMsg::HostInterrupt { doc } => {
+                self.interrupter.interrupt(&doc);
+                EngineMsg::Ok {}.into()
+            }
+            ClientMsg::HostRestart { doc } => {
+                self.stop_host(&doc);
+                EngineMsg::Ok {}.into()
             }
             ClientMsg::ActivityList { session, limit } => EngineMsg::ActivityListMsg {
                 activity: self.records.activity(session.as_ref(), limit)?,
@@ -454,16 +490,24 @@ impl Engine {
         cells: &[CellId],
         with_descendants: bool,
     ) -> Result<Run> {
-        let st = self
-            .docs
-            .get(id)
-            .ok_or_else(|| Error::NoDocument(id.to_string()))?;
+        if !self.docs.contains_key(id) {
+            return Err(Error::NoDocument(id.to_string()));
+        }
+        self.check_host(id);
+        let st = &self.docs[id];
         for c in cells {
             if st.cell(c).is_none() {
                 return Err(Error::NoCell(c.to_string()));
             }
         }
-        let order = plan(st, cells, with_descendants);
+        let mut order = plan(st, cells, with_descendants);
+        // A fresh host has an empty namespace: run the Python cells upstream first.
+        let upstream = python::unrun_python_ancestors(st, &order);
+        if !upstream.is_empty() {
+            let mut roots = cells.to_vec();
+            roots.extend(upstream);
+            order = plan(st, &roots, with_descendants);
+        }
         let mut run = Run {
             id: RunId::new(),
             doc: id.clone(),
@@ -502,20 +546,17 @@ impl Engine {
             } else {
                 match cell.lang {
                     CellLang::Th => self.exec_native(id, &cell, &run.id)?,
-                    CellLang::Python => (
-                        ExecStatus::Skipped,
-                        vec![text_out(
-                            "Python cells need the Python host (coming in P2); skipped",
-                        )],
-                        vec![],
-                    ),
+                    CellLang::Python => self.exec_python(id, &cell, &run.id)?,
                     CellLang::Other(_) => (ExecStatus::Skipped, vec![], vec![]),
                 }
             };
             if status == ExecStatus::Error {
                 any_error = true;
             }
-            if status == ExecStatus::Error || (status == ExecStatus::Skipped && upstream_failed) {
+            if status == ExecStatus::Error
+                || (status == ExecStatus::Skipped
+                    && (upstream_failed || cell.lang == CellLang::Python))
+            {
                 let st = &self.docs[id];
                 for n in st
                     .analysis
@@ -577,184 +618,45 @@ impl Engine {
     ) -> Result<(ExecStatus, Vec<CellOutput>, Vec<ObjectId>)> {
         let prov = self.provenance();
         let st = self.docs.get_mut(doc).expect("doc open");
-        let env = DocEnv { st };
-        let eval = native::run_cell(&cell.source, &env);
-
+        let eval = native::run_cell(&cell.source, &DocEnv { st });
         let mut outputs = eval.outputs;
         let mut defined = Vec::new();
 
         // Params first: objects may depend on them.
-        let doc_params = st.ix.doc.params.clone();
         for decl in eval.params {
-            let pid = st
-                .pids
-                .entry((cell.id.clone(), decl.name.clone()))
-                .or_default()
-                .clone();
-            let value = match st.params.get(&decl.name) {
-                // Keep the value the user moved it to, if it is still in range.
-                Some(p)
-                    if p.param.owner.cell == cell.id
-                        && native::param_in_domain(&p.param.value, &decl.domain) =>
-                {
-                    p.param.value.clone()
-                }
-                _ => doc_params
-                    .get(&decl.name)
-                    .and_then(|v| serde_json::from_value::<ParamValue>(v.clone()).ok())
-                    .filter(|v| native::param_in_domain(v, &decl.domain))
-                    .unwrap_or_else(|| decl.default.clone()),
-            };
-            let param = Param {
-                id: pid,
-                name: decl.name.clone(),
-                kind: decl.kind,
-                domain: decl.domain,
-                value,
-                default: decl.default,
-                owner: ParamOwner {
-                    doc: doc.clone(),
-                    cell: cell.id.clone(),
-                },
-            };
-            st.params.insert(
-                decl.name,
-                ParamEntry {
-                    param: param.clone(),
-                },
-            );
-            let _ = self.events.send(EngineMsg::ParamUpsert { param }.into());
+            upsert_param(st, &self.events, doc, &cell.id, decl);
         }
-
-        // Remove objects this cell defined before but no longer does.
         let names: BTreeSet<&str> = eval.objects.iter().map(|o| o.name.as_str()).collect();
-        let stale: Vec<String> = st
-            .objects
-            .iter()
-            .filter(|(n, e)| e.record.provenance.cell == cell.id && !names.contains(n.as_str()))
-            .map(|(n, _)| n.clone())
-            .collect();
-        for n in stale {
-            if let Some(e) = st.objects.remove(&n) {
-                let _ = self
-                    .events
-                    .send(EngineMsg::ObjectRemove { oid: e.record.id }.into());
-            }
-        }
-
+        remove_stale(st, &self.events, &cell.id, &names);
         for obj in eval.objects {
-            let NativeObject {
-                name,
-                line,
-                value,
-                info,
-            } = obj;
-            let oid = st
-                .oids
-                .entry((cell.id.clone(), name.clone()))
-                .or_default()
-                .clone();
-            let version = st.objects.get(&name).map_or(1, |e| e.record.version + 1);
-            let mut deps: Vec<Dep> = Vec::new();
-            for r in &info.reads {
-                if let Some(p) = st.params.get(r) {
-                    deps.push(Dep::Param(p.param.id.clone()));
-                } else if let Some(o) = st.objects.get(r) {
-                    deps.push(Dep::Object(o.record.id.clone()));
-                }
-            }
-            deps.sort();
-            deps.dedup();
-            let record = ObjectRecord {
-                id: oid.clone(),
-                names: vec![name.clone()],
-                home: ObjectHome::Engine(EngineHome::Engine),
-                ty: info.ty,
-                version,
-                summary: info.summary,
-                latex: info.latex,
-                backend: "native".into(),
-                provenance: ObjectProvenance {
-                    doc: doc.clone(),
-                    cell: cell.id.clone(),
-                    line,
-                    run: Some(run.clone()),
+            defined.push(upsert_object(
+                st,
+                &self.events,
+                NewObject {
+                    doc,
+                    cell: &cell.id,
+                    run,
+                    name: obj.name,
+                    line: obj.line,
+                    value: obj.value,
+                    info: obj.info,
+                    home: ObjectHome::Engine(EngineHome::Engine),
+                    backend: "native",
+                    host: None,
                 },
-                deps,
-                status: ObjectStatus::Ok,
-                error: None,
-                facts: info.facts,
-                views: info.views,
-                queries: info.queries,
-            };
-            let _ = self.events.send(
-                EngineMsg::ObjectUpsert {
-                    object: record.clone(),
-                }
-                .into(),
-            );
-            st.objects.insert(name, ObjectEntry { record, value });
-            defined.push(oid);
+            ));
         }
-
-        // Reuse IDs: the same claim text in the same cell keeps its ID (and history),
-        // otherwise the same position does; claims that disappeared are dropped.
-        let previous: Vec<(CheckId, String)> = st
-            .checks
-            .values()
-            .filter(|c| c.cell == cell.id)
-            .map(|c| (c.id.clone(), c.expr.clone()))
-            .collect();
-        let mut used: BTreeSet<CheckId> = BTreeSet::new();
-        let mut ids = Vec::with_capacity(eval.checks.len());
-        for (ordinal, chk) in eval.checks.iter().enumerate() {
-            let by_text = previous
-                .iter()
-                .find(|(id, e)| *e == chk.expr && !used.contains(id))
-                .map(|(id, _)| id.clone());
-            let by_pos = st
-                .check_ids
-                .get(&(cell.id.clone(), ordinal))
-                .filter(|id| {
-                    !used.contains(*id)
-                        && !previous
-                            .iter()
-                            .any(|(p, e)| p == *id && eval.checks.iter().any(|c| c.expr == *e))
-                })
-                .cloned();
-            let id = by_text.or(by_pos).unwrap_or_default();
-            used.insert(id.clone());
-            ids.push(id);
-        }
-        for (id, _) in &previous {
-            if !used.contains(id) {
-                st.checks.remove(id);
-            }
-        }
-        st.check_ids.retain(|(c, _), _| c != &cell.id);
-        for (ordinal, (chk, cid)) in eval.checks.into_iter().zip(ids).enumerate() {
-            st.check_ids.insert((cell.id.clone(), ordinal), cid.clone());
-            let check = Check {
-                id: cid.clone(),
-                doc: doc.clone(),
-                cell: cell.id.clone(),
-                label: chk.label,
-                expr: chk.expr,
-                status: chk.status,
-                lhs: chk.lhs,
-                rhs: chk.rhs,
-                err: chk.err,
-                tol: chk.tol,
-                run: Some(run.clone()),
-                message: chk.message,
-                provenance: prov.clone(),
-            };
-            self.records.put_check(&check)?;
-            st.checks.insert(cid.clone(), check.clone());
-            outputs.push(CellOutput::Check { check: cid });
-            let _ = self.events.send(EngineMsg::CheckUpdate { check }.into());
-        }
-
+        register_checks(
+            st,
+            &self.events,
+            &self.records,
+            &prov,
+            doc,
+            &cell.id,
+            run,
+            eval.checks,
+            &mut outputs,
+        )?;
         let status = match eval.error {
             Some(err) => {
                 outputs.push(CellOutput::Error {
@@ -772,7 +674,14 @@ impl Engine {
 
     // ── params ───────────────────────────────────────────────────────────────
 
-    /// Move a param: re-run the cells that read it (and their dependents).
+    /// Move a param.
+    ///
+    /// - Native cells that read it re-run (and the native cell declaring it: its
+    ///   functions capture the value).
+    /// - Python cells re-run only if their top-level code read it last time. Python
+    ///   objects that read it lazily (a traced field, a function evaluated by a view) just
+    ///   get a new version: views re-query, nothing re-runs.
+    /// - Cells that read a bumped object re-run, as dependents.
     pub fn set_param(&mut self, pid: &ParamId, value: ParamValue) -> Result<()> {
         let (doc, name) = self
             .docs
@@ -793,20 +702,50 @@ impl Engine {
         }
         entry.param.value = value;
         let param = entry.param.clone();
-        let readers: Vec<CellId> = st
+        let owner_lang = st.cell(&param.owner.cell).map(|c| c.lang.clone());
+        let static_read = |c: &CellBlock| {
+            st.analysis
+                .get(&c.id)
+                .is_some_and(|a| a.reads.contains(&name))
+        };
+        let mut readers: BTreeSet<CellId> = st
             .cells()
-            .filter(|c| {
-                // Readers, and the declaring cell itself (its functions capture the value).
-                c.id == param.owner.cell
-                    || st
-                        .analysis
-                        .get(&c.id)
-                        .is_some_and(|a| a.reads.contains(&name))
+            .filter(|c| match c.lang {
+                CellLang::Th => {
+                    (c.id == param.owner.cell && owner_lang == Some(CellLang::Th)) || static_read(c)
+                }
+                CellLang::Python => {
+                    st.py_reads.get(&c.id).is_some_and(|r| r.contains(&name))
+                        // a native param arrives in Python as a plain number
+                        || (owner_lang == Some(CellLang::Th) && static_read(c))
+                }
+                _ => false,
             })
             .map(|c| c.id.clone())
             .collect();
-        self.emit(EngineMsg::ParamUpsert { param });
+        self.emit(EngineMsg::ParamUpsert {
+            param: param.clone(),
+        });
+        self.push_param_values(&doc);
+        let bumped = self.bump_host_objects(&doc, &name, &readers);
+        if !bumped.is_empty() {
+            let st = &self.docs[&doc];
+            for c in st.cells() {
+                let reads_bumped = st
+                    .analysis
+                    .get(&c.id)
+                    .is_some_and(|a| a.reads.iter().any(|r| bumped.contains(r)));
+                let defines_bumped = st
+                    .analysis
+                    .get(&c.id)
+                    .is_some_and(|a| a.defines.iter().any(|d| bumped.contains(d)));
+                if reads_bumped && !defines_bumped {
+                    readers.insert(c.id.clone());
+                }
+            }
+        }
         if !readers.is_empty() {
+            let readers: Vec<CellId> = readers.into_iter().collect();
             self.run_cells(&doc, &readers, true)?;
         }
         Ok(())
@@ -916,16 +855,11 @@ impl Engine {
     /// Answer a query: from the cache, or natively.
     pub fn query(&mut self, q: &Query) -> Result<Outgoing> {
         let t0 = Instant::now();
-        let (st, entry) = self
-            .docs
-            .values()
-            .find_map(|st| {
-                st.objects
-                    .values()
-                    .find(|e| e.record.id == q.oid)
-                    .map(|e| (st, e))
-            })
+        let (doc, name) = self
+            .locate_object(&q.oid)
             .ok_or_else(|| Error::NoObject(q.oid.to_string()))?;
+        let st = &self.docs[&doc];
+        let entry = &st.objects[&name];
         let version = entry.record.version;
         if q.at_version != 0 && q.at_version != version {
             return Ok(EngineMsg::Result(QueryResult {
@@ -968,16 +902,27 @@ impl Engine {
                 frames: frames.clone(),
             });
         }
-        let env = DocEnvRef { st };
-        let ans = native::query(
-            &entry.value,
-            &q.kind,
-            &q.args,
-            q.region.as_ref(),
-            q.resolution.as_deref(),
-            &env,
-        )
-        .map_err(Error::Query)?;
+        let native_ans = entry.native().map(|v| {
+            native::query(
+                &v,
+                &q.kind,
+                &q.args,
+                q.region.as_ref(),
+                q.resolution.as_deref(),
+                &DocEnvRef { st },
+            )
+        });
+        let is_host = entry.host.is_some();
+        let ans = match native_ans {
+            Some(Ok(a)) => a,
+            // Questions only Python can answer (model probes, Sage) go to the host.
+            Some(Err(_)) | None if is_host => self.host_query(&doc, &name, &q.kind, &q.args)?,
+            Some(Err(e)) => return Err(Error::Query(e)),
+            None => return Err(Error::Query(format!("`{name}` has no value"))),
+        };
+        if is_host {
+            self.note_host_reads(&doc, &name);
+        }
         let frames: Vec<Arc<Vec<u8>>> = ans.frames.into_iter().map(Arc::new).collect();
         let bytes = frames.iter().map(|f| f.len() as u64).sum();
         self.cache.insert(
@@ -1011,6 +956,235 @@ impl Engine {
     }
 }
 
+/// What `upsert_object` needs to register an object.
+struct NewObject<'a> {
+    doc: &'a DocId,
+    cell: &'a CellId,
+    run: &'a RunId,
+    name: String,
+    line: u32,
+    value: Value,
+    info: native::ObjectInfo,
+    home: ObjectHome,
+    backend: &'a str,
+    host: Option<python::HostBinding>,
+}
+
+/// Register a param declared by a cell, keeping the value the user moved it to when it
+/// is still in the domain (else the document's front matter, else the default).
+fn upsert_param(
+    st: &mut DocState,
+    events: &broadcast::Sender<Outgoing>,
+    doc: &DocId,
+    cell: &CellId,
+    decl: native::ParamDecl,
+) -> Param {
+    let pid = st
+        .pids
+        .entry((cell.clone(), decl.name.clone()))
+        .or_default()
+        .clone();
+    let value = match st.params.get(&decl.name) {
+        Some(p)
+            if &p.param.owner.cell == cell
+                && native::param_in_domain(&p.param.value, &decl.domain) =>
+        {
+            p.param.value.clone()
+        }
+        _ => st
+            .ix
+            .doc
+            .params
+            .get(&decl.name)
+            .and_then(|v| serde_json::from_value::<ParamValue>(v.clone()).ok())
+            .filter(|v| native::param_in_domain(v, &decl.domain))
+            .unwrap_or_else(|| decl.default.clone()),
+    };
+    let param = Param {
+        id: pid,
+        name: decl.name.clone(),
+        kind: decl.kind,
+        domain: decl.domain,
+        value,
+        default: decl.default,
+        owner: ParamOwner {
+            doc: doc.clone(),
+            cell: cell.clone(),
+        },
+    };
+    st.params.insert(
+        decl.name,
+        ParamEntry {
+            param: param.clone(),
+        },
+    );
+    let _ = events.send(
+        EngineMsg::ParamUpsert {
+            param: param.clone(),
+        }
+        .into(),
+    );
+    param
+}
+
+/// Remove objects `cell` defined before but no longer does.
+fn remove_stale(
+    st: &mut DocState,
+    events: &broadcast::Sender<Outgoing>,
+    cell: &CellId,
+    keep: &BTreeSet<&str>,
+) {
+    let stale: Vec<String> = st
+        .objects
+        .iter()
+        .filter(|(n, e)| &e.record.provenance.cell == cell && !keep.contains(n.as_str()))
+        .map(|(n, _)| n.clone())
+        .collect();
+    for n in stale {
+        if let Some(e) = st.objects.remove(&n) {
+            let _ = events.send(EngineMsg::ObjectRemove { oid: e.record.id }.into());
+        }
+    }
+}
+
+/// Register (or update) an object; its ID is stable per (cell, name).
+fn upsert_object(
+    st: &mut DocState,
+    events: &broadcast::Sender<Outgoing>,
+    o: NewObject<'_>,
+) -> ObjectId {
+    let oid = st
+        .oids
+        .entry((o.cell.clone(), o.name.clone()))
+        .or_default()
+        .clone();
+    let version = st.objects.get(&o.name).map_or(1, |e| e.record.version + 1);
+    let mut deps: Vec<Dep> = Vec::new();
+    let extra = o
+        .host
+        .as_ref()
+        .map(|h| h.param_deps.clone())
+        .unwrap_or_default();
+    for r in o.info.reads.iter().chain(extra.iter()) {
+        if let Some(p) = st.params.get(r) {
+            deps.push(Dep::Param(p.param.id.clone()));
+        } else if let Some(x) = st.objects.get(r) {
+            deps.push(Dep::Object(x.record.id.clone()));
+        }
+    }
+    deps.sort();
+    deps.dedup();
+    let record = ObjectRecord {
+        id: oid.clone(),
+        names: vec![o.name.clone()],
+        home: o.home,
+        ty: o.info.ty,
+        version,
+        summary: o.info.summary,
+        latex: o.info.latex,
+        backend: o.backend.into(),
+        provenance: ObjectProvenance {
+            doc: o.doc.clone(),
+            cell: o.cell.clone(),
+            line: o.line,
+            run: Some(o.run.clone()),
+        },
+        deps,
+        status: ObjectStatus::Ok,
+        error: None,
+        facts: o.info.facts,
+        views: o.info.views,
+        queries: o.info.queries,
+    };
+    let _ = events.send(
+        EngineMsg::ObjectUpsert {
+            object: record.clone(),
+        }
+        .into(),
+    );
+    st.objects.insert(
+        o.name,
+        ObjectEntry {
+            record,
+            value: o.value,
+            host: o.host,
+        },
+    );
+    oid
+}
+
+/// Record a cell's claims. The same claim text in the same cell keeps its ID (and
+/// history), otherwise the same position does; claims that disappeared are dropped.
+#[allow(clippy::too_many_arguments)]
+fn register_checks(
+    st: &mut DocState,
+    events: &broadcast::Sender<Outgoing>,
+    records: &Records,
+    prov: &Provenance,
+    doc: &DocId,
+    cell: &CellId,
+    run: &RunId,
+    checks: Vec<native::CheckEval>,
+    outputs: &mut Vec<CellOutput>,
+) -> Result<()> {
+    let previous: Vec<(CheckId, String)> = st
+        .checks
+        .values()
+        .filter(|c| &c.cell == cell)
+        .map(|c| (c.id.clone(), c.expr.clone()))
+        .collect();
+    let mut used: BTreeSet<CheckId> = BTreeSet::new();
+    let mut ids = Vec::with_capacity(checks.len());
+    for (ordinal, chk) in checks.iter().enumerate() {
+        let by_text = previous
+            .iter()
+            .find(|(id, e)| *e == chk.expr && !used.contains(id))
+            .map(|(id, _)| id.clone());
+        let by_pos = st
+            .check_ids
+            .get(&(cell.clone(), ordinal))
+            .filter(|id| {
+                !used.contains(*id)
+                    && !previous
+                        .iter()
+                        .any(|(p, e)| p == *id && checks.iter().any(|c| c.expr == *e))
+            })
+            .cloned();
+        let id = by_text.or(by_pos).unwrap_or_default();
+        used.insert(id.clone());
+        ids.push(id);
+    }
+    for (id, _) in &previous {
+        if !used.contains(id) {
+            st.checks.remove(id);
+        }
+    }
+    st.check_ids.retain(|(c, _), _| c != cell);
+    for (ordinal, (chk, cid)) in checks.into_iter().zip(ids).enumerate() {
+        st.check_ids.insert((cell.clone(), ordinal), cid.clone());
+        let check = Check {
+            id: cid.clone(),
+            doc: doc.clone(),
+            cell: cell.clone(),
+            label: chk.label,
+            expr: chk.expr,
+            status: chk.status,
+            lhs: chk.lhs,
+            rhs: chk.rhs,
+            err: chk.err,
+            tol: chk.tol,
+            run: Some(run.clone()),
+            message: chk.message,
+            provenance: prov.clone(),
+        };
+        records.put_check(&check)?;
+        st.checks.insert(cid.clone(), check.clone());
+        outputs.push(CellOutput::Check { check: cid });
+        let _ = events.send(EngineMsg::CheckUpdate { check }.into());
+    }
+    Ok(())
+}
+
 fn text_out(s: &str) -> CellOutput {
     CellOutput::Text {
         stream: theorize_schema::records::Stream::Stderr,
@@ -1028,7 +1202,7 @@ impl Env for DocEnv<'_> {
         self.st.params.get(name).map(|p| p.param.value.clone())
     }
     fn object(&self, name: &str) -> Option<Value> {
-        self.st.objects.get(name).map(|e| e.value.clone())
+        self.st.objects.get(name).and_then(ObjectEntry::native)
     }
 }
 
@@ -1041,7 +1215,7 @@ impl Env for DocEnvRef<'_> {
         self.st.params.get(name).map(|p| p.param.value.clone())
     }
     fn object(&self, name: &str) -> Option<Value> {
-        self.st.objects.get(name).map(|e| e.value.clone())
+        self.st.objects.get(name).and_then(ObjectEntry::native)
     }
 }
 
@@ -1056,6 +1230,27 @@ fn analyse(st: &mut DocState) {
         let a = match c.lang {
             CellLang::Th => {
                 let s = native::analyse_cell(&c.source);
+                let diags = s
+                    .diagnostics
+                    .into_iter()
+                    .map(|(msg, range)| Diagnostic {
+                        severity: Severity::Error,
+                        message: msg,
+                        range: range.map(|r| theorize_schema::document::TextRange {
+                            start: c.source_range.start + r.start,
+                            end: c.source_range.start + r.end,
+                        }),
+                        cell: Some(c.id.clone()),
+                    })
+                    .collect();
+                CellAnalysis {
+                    defines: s.defines,
+                    reads: s.reads,
+                    diags,
+                }
+            }
+            CellLang::Python => {
+                let s = theorize_pyast::analyse(&c.source);
                 let diags = s
                     .diagnostics
                     .into_iter()
@@ -1105,10 +1300,9 @@ fn analyse(st: &mut DocState) {
             .count()
     {
         let placed: BTreeSet<&CellId> = order.iter().collect();
-        for c in cells
-            .iter()
-            .filter(|c| !placed.contains(&c.id) && c.lang == CellLang::Th)
-        {
+        for c in cells.iter().filter(|c| {
+            !placed.contains(&c.id) && matches!(c.lang, CellLang::Th | CellLang::Python)
+        }) {
             st.graph_diags.push(Diagnostic {
                 severity: Severity::Error,
                 message: "this cell is part of a dependency cycle".into(),

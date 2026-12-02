@@ -113,7 +113,10 @@ async fn connection(stream: UnixStream, engine: Arc<Mutex<Engine>>, token: Strin
         .await
         .map_err(|e| Error::Protocol(e.to_string()))?;
     let (mut tx, mut rx) = ws.split();
-    let mut events = engine.lock().expect("engine lock").subscribe();
+    let (mut events, interrupter) = {
+        let e = engine.lock().expect("engine lock");
+        (e.subscribe(), e.interrupter())
+    };
     let mut authed = false;
     let mut seq: u64 = 0;
     let mut next_id = move || {
@@ -149,6 +152,12 @@ async fn connection(stream: UnixStream, engine: Arc<Mutex<Engine>>, token: Strin
                             break;
                         }
                     }
+                }
+                // Interrupts can't wait for the engine: it is busy running the cell.
+                if let ClientMsg::HostInterrupt { doc } = &env.msg {
+                    interrupter.interrupt(doc);
+                    tx.send(encode(next_id(), Some(env.id), &EngineMsg::Ok {}.into())).await.map_err(|e| Error::Protocol(e.to_string()))?;
+                    continue;
                 }
                 let reply = {
                     let engine = engine.clone();

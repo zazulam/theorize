@@ -1,0 +1,11 @@
+[package]
+name = "theorize-pyast"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ruff_python_ast = "0.0.23"
+ruff_python_parser = { version = "0.0.23", features = ["stacker"] }
+ruff_text_size = "0.0.23"
+stacker = "0.1"

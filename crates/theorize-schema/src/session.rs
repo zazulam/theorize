@@ -360,3 +360,38 @@ pub struct Relation {
     pub from: ObjectId,
     pub to: ObjectId,
 }
+
+/// A host process holding object values (data model §4.7).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct HostInfo {
+    pub id: HostId,
+    pub language: String,
+    pub doc: Option<DocId>,
+    pub state: HostState,
+    /// Interpreter version, e.g. "3.12.7".
+    pub version: String,
+    pub executable: String,
+    pub pid: u32,
+    #[serde(default)]
+    pub backends: Vec<Backend>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum HostState {
+    Starting,
+    Idle,
+    Busy,
+    Restarting,
+    Dead,
+}
+
+/// A numeric or exact backend a host can use.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Backend {
+    pub name: String,
+    pub available: bool,
+    pub version: Option<String>,
+    pub devices: Option<Vec<String>>,
+    pub reason: Option<String>,
+}

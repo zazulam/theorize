@@ -1,0 +1,275 @@
+//! Python environments for hosts (technical design §10).
+//!
+//! The engine itself needs no Python. When a document first runs a Python cell, the
+//! engine finds an interpreter, in this order:
+//! 1. `THEORIZE_PYTHON` (an interpreter path), for development and tests;
+//! 2. `[python] executable` in `theorize.toml` (an existing environment, e.g. conda);
+//! 3. a **managed environment**: created with `uv` from the workspace's packs, stored in
+//!    the app data folder and keyed by a hash of what it contains, so workspaces with the
+//!    same packs share one install.
+//!
+//! The host package (`theorize`) is not installed into the environment: its sources are
+//! embedded in the engine, written to `.theorize/host/`, and put on `PYTHONPATH`, so any environment with NumPy works
+//! and the host always matches the engine.
+
+use crate::error::{Error, Result};
+use crate::workspace::Workspace;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The host package's sources, embedded at build time.
+pub const HOST_FILES: &[(&str, &str)] = &[
+    (
+        "theorize/__init__.py",
+        include_str!("../../../python/theorize/__init__.py"),
+    ),
+    (
+        "theorize/_wire.py",
+        include_str!("../../../python/theorize/_wire.py"),
+    ),
+    (
+        "theorize/_params.py",
+        include_str!("../../../python/theorize/_params.py"),
+    ),
+    (
+        "theorize/_trace.py",
+        include_str!("../../../python/theorize/_trace.py"),
+    ),
+    (
+        "theorize/_host_api.py",
+        include_str!("../../../python/theorize/_host_api.py"),
+    ),
+    (
+        "theorize/objects.py",
+        include_str!("../../../python/theorize/objects.py"),
+    ),
+    (
+        "theorize/numeric.py",
+        include_str!("../../../python/theorize/numeric.py"),
+    ),
+    (
+        "theorize/host.py",
+        include_str!("../../../python/theorize/host.py"),
+    ),
+];
+
+/// PyPI requirements for each pack.
+pub fn pack_requirements(pack: &str) -> Vec<String> {
+    let v: &[&str] = match pack {
+        "core" => &["numpy", "sympy", "python-flint"],
+        "torch" => &["torch"],
+        "jax" => &["jax"],
+        "sage" => SAGE_PACK,
+        "umap" => &["umap-learn"],
+        // Anything else is a PyPI requirement as written (`"scipy>=1.13"`).
+        other => return vec![other.to_owned()],
+    };
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+/// The `sage` pack: passagemath's modular distributions (the P2 spike's verdict: wheels
+/// for macOS arm64 that sit beside torch). Not `passagemath-standard`: its symbolics
+/// piece crashes Singular's Gröbner bases when loaded together.
+pub const SAGE_PACK: &[&str] = &[
+    "passagemath-gap",
+    "passagemath-pari",
+    "passagemath-flint",
+    "passagemath-singular",
+    "passagemath-repl",
+];
+
+/// A resolved interpreter for a workspace.
+#[derive(Debug, Clone)]
+pub struct PythonEnv {
+    pub python: PathBuf,
+    /// Where it came from: "THEORIZE_PYTHON", "theorize.toml", or "managed".
+    pub source: &'static str,
+    /// For managed environments, the requirements it was built from.
+    pub requirements: Vec<String>,
+    /// For managed environments, its folder.
+    pub dir: Option<PathBuf>,
+}
+
+/// The app data folder (`THEORIZE_DATA_DIR` overrides).
+pub fn data_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("THEORIZE_DATA_DIR") {
+        return PathBuf::from(d);
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/theorize")
+    } else if let Some(x) = std::env::var_os("XDG_DATA_HOME") {
+        PathBuf::from(x).join("theorize")
+    } else {
+        home.join(".local/share/theorize")
+    }
+}
+
+/// Requirements and folder of the managed environment for these settings.
+pub fn managed_spec(version: &str, packs: &[String]) -> (Vec<String>, PathBuf) {
+    let mut reqs: Vec<String> = packs.iter().flat_map(|p| pack_requirements(p)).collect();
+    // The host itself needs NumPy whatever the packs say.
+    if !reqs.iter().any(|r| r == "numpy") {
+        reqs.push("numpy".into());
+    }
+    reqs.sort();
+    reqs.dedup();
+    let mut h = Sha256::new();
+    h.update(format!("python={version}\n"));
+    for r in &reqs {
+        h.update(r);
+        h.update("\n");
+    }
+    let key = hex::encode(h.finalize());
+    (reqs, data_dir().join("envs").join(&key[..16]))
+}
+
+fn venv_python(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        dir.join("Scripts/python.exe")
+    } else {
+        dir.join("bin/python")
+    }
+}
+
+const READY: &str = ".theorize-ready";
+
+/// Find the interpreter for `ws` without installing anything; `None` when the managed
+/// environment doesn't exist yet.
+pub fn find(ws: &Workspace) -> Option<PythonEnv> {
+    if let Some(p) = std::env::var_os("THEORIZE_PYTHON") {
+        return Some(PythonEnv {
+            python: PathBuf::from(p),
+            source: "THEORIZE_PYTHON",
+            requirements: vec![],
+            dir: None,
+        });
+    }
+    let cfg = &ws.config.python;
+    if let Some(exe) = &cfg.executable {
+        let p = PathBuf::from(exe);
+        let p = if p.is_absolute() { p } else { ws.root.join(p) };
+        return Some(PythonEnv {
+            python: p,
+            source: "theorize.toml",
+            requirements: vec![],
+            dir: None,
+        });
+    }
+    let (reqs, dir) = managed_spec(&cfg.version, &cfg.packs);
+    dir.join(READY).exists().then(|| PythonEnv {
+        python: venv_python(&dir),
+        source: "managed",
+        requirements: reqs,
+        dir: Some(dir),
+    })
+}
+
+/// Find the interpreter, creating the managed environment if needed. `progress` gets
+/// one line per step (installs can take a while the first time).
+pub fn ensure(ws: &Workspace, progress: &mut dyn FnMut(&str)) -> Result<PythonEnv> {
+    if let Some(e) = find(ws) {
+        return Ok(e);
+    }
+    let cfg = &ws.config.python;
+    let (reqs, dir) = managed_spec(&cfg.version, &cfg.packs);
+    let uv = find_uv().ok_or_else(|| {
+        Error::Host(
+            "Python cells need an environment, and `uv` was not found to create one. Install uv (https://docs.astral.sh/uv/), or set `[python] executable = \"/path/to/python\"` in theorize.toml".into(),
+        )
+    })?;
+    std::fs::create_dir_all(&dir)?;
+    progress(&format!(
+        "setting up Python {} with {} (once; shared by workspaces with the same packs)…",
+        cfg.version,
+        reqs.join(", ")
+    ));
+    run(Command::new(&uv)
+        .args([
+            "venv",
+            "--quiet",
+            "--allow-existing",
+            "--python",
+            &cfg.version,
+        ])
+        .arg(&dir))?;
+    let py = venv_python(&dir);
+    run(Command::new(&uv)
+        .args(["pip", "install", "--quiet", "--python"])
+        .arg(&py)
+        .args(&reqs))?;
+    std::fs::write(dir.join(READY), reqs.join("\n"))?;
+    progress("Python environment ready");
+    Ok(PythonEnv {
+        python: py,
+        source: "managed",
+        requirements: reqs,
+        dir: Some(dir),
+    })
+}
+
+fn run(cmd: &mut Command) -> Result<()> {
+    let out = cmd
+        .output()
+        .map_err(|e| Error::Host(format!("could not run {cmd:?}: {e}")))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(Error::Host(format!(
+            "environment setup failed ({}): {}",
+            out.status,
+            err.lines()
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n")
+        )));
+    }
+    Ok(())
+}
+
+/// `uv`: `THEORIZE_UV`, then `PATH`, then the usual install locations.
+pub fn find_uv() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("THEORIZE_UV") {
+        return Some(PathBuf::from(p));
+    }
+    let name = if cfg!(windows) { "uv.exe" } else { "uv" };
+    if let Some(path) = std::env::var_os("PATH") {
+        for d in std::env::split_paths(&path) {
+            let c = d.join(name);
+            if c.is_file() {
+                return Some(c);
+            }
+        }
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    [".local/bin", ".cargo/bin"]
+        .iter()
+        .map(|d| home.join(d).join(name))
+        .find(|c| c.is_file())
+}
+
+/// Write the embedded host package into the workspace's state folder (once per version
+/// of the sources) and return the folder to put on `PYTHONPATH`.
+pub fn host_package(state_dir: &Path) -> Result<PathBuf> {
+    let mut h = Sha256::new();
+    for (p, src) in HOST_FILES {
+        h.update(p);
+        h.update(src);
+    }
+    let key = hex::encode(h.finalize());
+    let root = state_dir.join("host").join(&key[..16]);
+    if !root.join(READY).exists() {
+        std::fs::create_dir_all(root.join("theorize"))?;
+        for (p, src) in HOST_FILES {
+            std::fs::write(root.join(p), src)?;
+        }
+        std::fs::write(root.join(READY), "")?;
+    }
+    Ok(root)
+}
