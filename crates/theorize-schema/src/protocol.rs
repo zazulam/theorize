@@ -5,10 +5,11 @@
 //! [`ArrayRef`](crate::session::ArrayRef) travel as extra frames
 //! (`[u32 header_len][JSON header][u32 n][u64 len, bytes]*`).
 
+use crate::agents::{Activity, AgentSession, Proposal};
 use crate::document::{Diagnostic, Document, TextEdit};
 use crate::records::{CellExecution, CellOutput, Check, ExecStatus, Run};
 use crate::session::{ObjectRecord, Param, ParamValue, Query, QueryResult, Relation};
-use crate::{CellId, DocId, ObjectId, ParamId, QueryId, WorkspaceId};
+use crate::{AgentSessionId, CellId, DocId, ObjectId, ParamId, ProposalId, QueryId, WorkspaceId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -61,6 +62,39 @@ pub enum ClientMsg {
     QueryCancel { query: QueryId },
     #[serde(rename = "objects.subscribe")]
     ObjectsSubscribe { doc: DocId },
+    #[serde(rename = "proposal.list")]
+    ProposalList {
+        #[serde(default)]
+        doc: Option<DocId>,
+        #[serde(default)]
+        all: bool,
+    },
+    /// Accept or reject a proposal; `hunks` limits the decision to those hunk indices.
+    #[serde(rename = "proposal.decide")]
+    ProposalDecide {
+        proposal: ProposalId,
+        decision: Decision,
+        #[serde(default)]
+        hunks: Option<Vec<usize>>,
+    },
+    #[serde(rename = "activity.list")]
+    ActivityList {
+        #[serde(default)]
+        session: Option<AgentSessionId>,
+        #[serde(default = "default_limit")]
+        limit: u32,
+    },
+}
+
+fn default_limit() -> u32 {
+    100
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    Accept,
+    Reject,
 }
 
 /// A document by ID or by workspace-relative path.
@@ -149,6 +183,18 @@ pub enum EngineMsg {
         doc: DocId,
         diagnostics: Vec<Diagnostic>,
     },
+    #[serde(rename = "agent.session")]
+    AgentSessionMsg { session: AgentSession },
+    #[serde(rename = "proposal.list")]
+    ProposalListMsg { proposals: Vec<Proposal> },
+    #[serde(rename = "proposal.new")]
+    ProposalNew { proposal: Proposal },
+    #[serde(rename = "proposal.update")]
+    ProposalUpdate { proposal: Proposal },
+    #[serde(rename = "activity")]
+    ActivityMsg { activity: Activity },
+    #[serde(rename = "activity.list")]
+    ActivityListMsg { activity: Vec<Activity> },
 }
 
 #[cfg(test)]

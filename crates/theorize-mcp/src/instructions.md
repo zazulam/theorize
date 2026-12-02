@@ -1,0 +1,40 @@
+Theorize is an integrated maths environment. This server gives you one workspace: Markdown scratchpads mixing prose, maths ($…$ / $$…$$, LaTeX or a Typst-like shorthand) and cells. You can read them, propose edits, run cells, inspect and query the objects they define, render views to images with a text description of what they show, move params and check claims.
+
+Workflow
+- `workspace_info`, then `read_document` to see a scratchpad with its cells, objects and claims.
+- Change scratchpads with `propose_edit`, `add_cell` or `add_check`. Unless the workspace allows direct edits, these create a proposal the user reviews; the reply already includes a preview: the claims and errors the document would have with your change. Never assume a proposal was accepted; check `list_proposals`.
+- `run_document` evaluates native cells; `inspect_object`, `query` and `snapshot_view` look at results; `set_param` and `sweep` explore parameters; `list_checks` reports claims.
+- Prefer stating a result as a claim (`check …`) over asserting it in prose: claims are re-checked on every run.
+
+Native cells (```th) — evaluated by the engine itself, instantly, no Python:
+```th
+mu = param(0.3, -1, 1)                 # a slider: value, lo, hi (add `log` or `int`)
+f(x) = sin(x)/x                        # real function
+g(x, y) = x^2 - y^2                    # surface / contour
+F(x, y) = (mu*x - y, x + mu*y)         # vector field (as many components as variables)
+h(z) = (z^2 - 1)/(z^2 + 1)             # complex function (variable z or w, or h(z: CC))
+T(x) := 3.7*x*(1 - x)                  # discrete map (:=)
+A = mat(1, 2; 3, 4)                    # matrix; det tr rank inv transpose eig svd norm
+J = jacobian(F, (0, 0))                # also grad(f), hessian(f, p), d(f, x)
+G = D(4)                               # Z(n) D(n) S(n≤6) A(n≤6) Q8 V4 Dic(n), G × H, group((1 2 3), (1 2))
+H = subgroup(G, r^2)                   # D(n) generators r, s; Q8: i, j, k; S(n): cycles like (1 2 3)
+Q = G / H                              # quotient by a normal subgroup; center(G), derived(G)
+R = Zmod(12)                           # also GF(9); units(R), unitgroup(R), phi, gcd, factor, isprime, legendre
+check det(A) == -2                     # claims: == (exact for integers), ~= (approx, tol=…), < <= > >=, or a boolean
+check tr(J) ~= 2*mu, tol=1e-9 "label"  # optional tolerance and label
+check normal(H)                        # also order, index, abelian, cyclic, solvable, classes, subgroups, identify
+```
+One statement per line; `#` comments; `^` or `**` powers; implicit multiplication (`2x`, `x y`). A name may be defined in only one cell per scratchpad. Groups compare up to isomorphism (`check G / H == Z(2) × Z(2)`).
+
+Python cells (```python) need the Python host, which is not available yet; they are skipped.
+
+Queries by object type
+- VectorField (2-D): sample.grid2d, trajectory {start: [x, y], t}, analysis.fixedPoints, analysis.limitCycles {origin, direction}, nullclines, streamlines
+- RealFunction: sample.grid1d (1-D); sample.grid2d, contour {level}, analysis.criticalPoints (2-D)
+- ComplexFunction: sample.grid2d, analysis.zerosPoles, expr.compile
+- Map (1-D): orbit {x0, n}, cobweb {x0, n}; Curve: sample.curve {t0, t1}
+- LinearMap: structure.analysis (2×2, 3×3), spectrum.eigen, exact.jordan
+- Group / Subgroup: structure.table, structure.classes, structure.subgroups, structure.cayley {generators}, structure.cosets {subgroup, side}
+Regions are {lo: [xmin, ymin], hi: [xmax, ymax]}; default [-3, 3]².
+
+Numbers you report from numeric methods are approximate: say so, and say which method produced them (the replies name it).

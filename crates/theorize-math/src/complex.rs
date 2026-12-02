@@ -280,9 +280,12 @@ where
                     if a == i && b == j {
                         continue;
                     }
-                    let q = l[b * gx + a];
-                    is_min &= q > c;
-                    is_max &= q < c;
+                    // Ties (a root midway between grid lines of a symmetric function)
+                    // go to the cell with the lower index, so exactly one qualifies.
+                    let (nb, cur) = (b * gx + a, j * gx + i);
+                    let q = l[nb];
+                    is_min &= q > c || (q == c && nb > cur);
+                    is_max &= q < c || (q == c && nb > cur);
                 }
             }
             let kind = match (is_min, is_max) {
@@ -1290,5 +1293,24 @@ mod tests {
                 .values
                 .is_empty()
         );
+    }
+}
+
+#[cfg(test)]
+mod tie_tests {
+    use super::*;
+
+    #[test]
+    fn symmetric_poles_between_grid_lines_are_found() {
+        // Poles at ±i fall exactly midway between rows of the default grid on [-3, 3]².
+        let f = |z: C| (z * z - 1.0) / (z * z + 1.0);
+        let s = zeros_and_poles(
+            f,
+            &Rect::new(-3.0, 3.0, -3.0, 3.0),
+            &SingularityOptions::default(),
+        );
+        let poles = s.iter().filter(|x| x.kind == SingularityKind::Pole).count();
+        let zeros = s.iter().filter(|x| x.kind == SingularityKind::Zero).count();
+        assert_eq!((zeros, poles), (2, 2), "{s:?}");
     }
 }

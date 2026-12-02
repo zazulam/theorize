@@ -6,7 +6,7 @@ An Integrated Math Environment: a desktop app where you write mathematical ideas
 - **Hosts:** Python (PyTorch first, JAX optional, Sage for deep algebra) for values the engine can't hold itself.
 - **Clients:** the desktop app (Tauri + TypeScript), the `theorize` CLI, and agents via MCP; the app embeds agents via ACP.
 
-Status: **P0, engine foundations.** The Rust engine runs native scratchpads headlessly; the Python host, MCP server and desktop app come next.
+Status: **P1, agents.** The engine runs native scratchpads headlessly and serves them to any MCP agent; the Python host and the desktop app come next.
 
 ## Try it
 
@@ -27,6 +27,25 @@ check G / subgroup(G, r^2) == Z(2) × Z(2)
 
 `theorize run` prints the objects, params and claims; `theorize check` fails when a claim fails; `theorize serve` holds the workspace for clients on `.theorize/engine.sock`.
 
+## Use it with an agent
+
+```sh
+cargo build --release -p theorize-cli
+target/release/theorize init my-ideas && cd my-ideas
+../target/release/theorize mcp install          # writes .mcp.json for Claude Code
+```
+
+The agent can then read scratchpads, add cells and claims, run them, query objects, render views to images with a precise description of what they show, move params and sweep them. Edits arrive as **proposals** you review, each previewed with the claims it would make pass or fail:
+
+```sh
+theorize proposals                 # open proposals
+theorize proposals show pr_…       # the diff and its preview
+theorize proposals accept pr_…     # or reject; --hunks 0,2 for part of one
+theorize activity                  # everything agents did
+```
+
+Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose" | "direct"`, `run = "never" | "ask" | "allowed"`), or per server with `theorize mcp --edit direct`. Native cells always run; `run` governs host code.
+
 ## Layout
 
 | Crate | What |
@@ -35,7 +54,9 @@ check G / subgroup(G, r^2) == Z(2) × Z(2)
 | `theorize-math` | native maths: groups, rings and number theory, linear algebra, ODEs, complex analysis |
 | `theorize-expr` | the expression language: parser, `th` cells, evaluation, symbolic derivatives, LaTeX, GLSL |
 | `theorize-native` | evaluates `th` cells into native objects and answers queries on them |
-| `theorize-engine` | workspaces, documents, the cell graph, params, runs and claims (SQLite), the socket server |
+| `theorize-engine` | workspaces, documents, the cell graph, params, runs and claims (SQLite), agent sessions, proposals and activity, the socket server |
+| `theorize-render` | headless views (phase planes, domain colouring, Cayley graphs, lattices…) as PNG plus a text description |
+| `theorize-mcp` | the MCP server: tools, resources, permissions |
 | `theorize-cli` | the `theorize` binary |
 | `theorize-wasm` | WebAssembly bindings of the native runtime for the app |
 

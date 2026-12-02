@@ -1,0 +1,16 @@
+[package]
+name = "theorize-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless renderer: draws Theorize views to PNG and describes what they show"
+
+[dependencies]
+theorize-native = { path = "../theorize-native" }
+theorize-math.workspace = true
+theorize-schema = { workspace = true, default-features = false }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+num-complex.workspace = true

@@ -18,6 +18,9 @@ pub struct WorkspaceFile {
     pub execution: ExecutionSettings,
     #[serde(default)]
     pub records: RecordSettings,
+    /// Default permissions for agent sessions (`[agents]`).
+    #[serde(default)]
+    pub agents: crate::agents::Permissions,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]

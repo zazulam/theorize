@@ -1,0 +1,18 @@
+[package]
+name = "theorize-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+theorize-native = { path = "../theorize-native" }
+theorize-render = { path = "../theorize-render" }
+base64 = "0.23.1"
+serde.workspace = true
+serde_json.workspace = true
+theorize-engine.workspace = true
+theorize-schema.workspace = true
+jiff = "1.1.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"

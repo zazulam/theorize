@@ -4,8 +4,10 @@
 use crate::error::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
+use theorize_schema::agents::{Activity, AgentSession, Proposal, ProposalStatus};
+use theorize_schema::records::Actor;
 use theorize_schema::records::{CellExecution, Check, Run};
-use theorize_schema::{CheckId, DocId, RunId};
+use theorize_schema::{CheckId, DocId, ProposalId, RunId};
 
 /// Migrations, applied in order; `PRAGMA user_version` holds how many have run.
 const MIGRATIONS: &[&str] = &[
@@ -44,6 +46,34 @@ const MIGRATIONS: &[&str] = &[
         body TEXT NOT NULL
     );
     CREATE INDEX check_history_id ON check_history(check_id, at);",
+    // 2: agents. Sessions, proposals, the activity log and snapshots.
+    "CREATE TABLE agent_sessions (
+        id TEXT PRIMARY KEY,
+        started TEXT NOT NULL,
+        body TEXT NOT NULL
+    );
+    CREATE TABLE proposals (
+        id TEXT PRIMARY KEY,
+        doc TEXT NOT NULL,
+        session TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created TEXT NOT NULL,
+        body TEXT NOT NULL
+    );
+    CREATE INDEX proposals_doc ON proposals(doc, status);
+    CREATE TABLE activity (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        session TEXT,
+        action TEXT NOT NULL,
+        body TEXT NOT NULL
+    );
+    CREATE INDEX activity_session ON activity(session, seq);
+    CREATE TABLE snapshots (
+        id TEXT PRIMARY KEY,
+        taken TEXT NOT NULL,
+        body TEXT NOT NULL
+    );",
 ];
 
 pub struct Records {
@@ -156,6 +186,82 @@ impl Records {
             .prepare("SELECT body FROM checks WHERE doc = ?1 ORDER BY id")?;
         let rows = st.query_map([doc.as_str()], |r| from_json(r.get(0)?))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn put_session(&self, s: &AgentSession) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO agent_sessions (id, started, body) VALUES (?1, ?2, ?3)",
+            params![s.id.as_str(), s.started, json(s)],
+        )?;
+        Ok(())
+    }
+
+    pub fn put_proposal(&self, p: &Proposal) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO proposals (id, doc, session, status, created, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![p.id.as_str(), p.doc.as_str(), p.session.as_str(), tag(&p.status), p.created, json(p)],
+        )?;
+        Ok(())
+    }
+
+    pub fn proposal(&self, id: &ProposalId) -> Result<Option<Proposal>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT body FROM proposals WHERE id = ?1",
+                [id.as_str()],
+                |r| from_json(r.get(0)?),
+            )
+            .optional()?)
+    }
+
+    /// Proposals, newest first; only open ones unless `all`.
+    pub fn proposals(&self, doc: Option<&DocId>, all: bool) -> Result<Vec<Proposal>> {
+        let open = tag(&ProposalStatus::Open);
+        let mut st = self.conn.prepare(
+            "SELECT body FROM proposals WHERE (?1 IS NULL OR doc = ?1) AND (?2 OR status = ?3) ORDER BY created DESC, id DESC",
+        )?;
+        let rows = st.query_map(
+            params![doc.map(|d| d.as_str().to_owned()), all, open],
+            |r| from_json(r.get(0)?),
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn put_activity(&self, a: &Activity) -> Result<()> {
+        let session = match &a.actor {
+            Actor::Agent { session, .. } => Some(session.as_str().to_owned()),
+            Actor::User => None,
+        };
+        self.conn.execute(
+            "INSERT INTO activity (at, session, action, body) VALUES (?1, ?2, ?3, ?4)",
+            params![a.at, session, tag(&a.action), json(a)],
+        )?;
+        Ok(())
+    }
+
+    /// Activity, newest first.
+    pub fn activity(
+        &self,
+        session: Option<&theorize_schema::AgentSessionId>,
+        limit: u32,
+    ) -> Result<Vec<Activity>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT body FROM activity WHERE (?1 IS NULL OR session = ?1) ORDER BY seq DESC LIMIT ?2")?;
+        let rows = st.query_map(
+            params![session.map(|s| s.as_str().to_owned()), limit],
+            |r| from_json(r.get(0)?),
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn put_snapshot(&self, id: &str, taken: &str, body: &serde_json::Value) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO snapshots (id, taken, body) VALUES (?1, ?2, ?3)",
+            params![id, taken, body.to_string()],
+        )?;
+        Ok(())
     }
 
     pub fn check_history(&self, id: &CheckId) -> Result<Vec<Check>> {

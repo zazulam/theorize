@@ -14,8 +14,15 @@ use theorize_schema::protocol::{ClientMsg, EngineMsg, Envelope};
 use tokio::net::{UnixListener, UnixStream};
 use tokio_tungstenite::tungstenite::Message;
 
+/// The workspace socket: `.theorize/engine.sock`, or, when that path is too long for a
+/// Unix socket (104 bytes on macOS), a short path in /tmp derived from the workspace.
 pub fn socket_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("engine.sock")
+    let p = state_dir.join("engine.sock");
+    if p.as_os_str().len() < 100 {
+        return p;
+    }
+    let digest = crate::docs::sha256_hex(state_dir.as_os_str().as_encoded_bytes());
+    PathBuf::from(format!("/tmp/theorize-{}.sock", &digest[..16]))
 }
 
 pub fn token_path(state_dir: &Path) -> PathBuf {
@@ -72,14 +79,22 @@ fn random_token() -> String {
 
 /// Serve the engine on its socket until the process is stopped.
 pub async fn serve(engine: Engine) -> Result<()> {
-    let state = engine.workspace().ensure_state_dir()?;
+    serve_shared(Arc::new(Mutex::new(engine))).await
+}
+
+/// Serve an engine that is also used elsewhere in this process (e.g. by the MCP server).
+pub async fn serve_shared(engine: Arc<Mutex<Engine>>) -> Result<()> {
+    let state = engine
+        .lock()
+        .expect("engine lock")
+        .workspace()
+        .ensure_state_dir()?;
     let sock = socket_path(&state);
     let _ = std::fs::remove_file(&sock);
     let token = random_token();
     write_private(&token_path(&state), &token)?;
     let listener = UnixListener::bind(&sock)?;
     set_private(&sock)?;
-    let engine = Arc::new(Mutex::new(engine));
     tracing::info!(socket = %sock.display(), "engine listening");
     loop {
         let (stream, _) = listener.accept().await?;

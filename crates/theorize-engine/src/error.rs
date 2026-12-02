@@ -28,6 +28,10 @@ pub enum Error {
     Query(String),
     #[error("{0}")]
     Protocol(String),
+    #[error("not allowed: {0}")]
+    Denied(String),
+    #[error("proposal: {0}")]
+    Proposal(String),
 }
 
 impl Error {
@@ -46,6 +50,8 @@ impl Error {
             Error::BadEdit(_) => "bad-edit",
             Error::Query(_) => "query",
             Error::Protocol(_) => "protocol",
+            Error::Denied(_) => "denied",
+            Error::Proposal(_) => "proposal",
         }
     }
 }

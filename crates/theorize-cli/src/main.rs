@@ -5,6 +5,8 @@
 //! - `theorize check [DOC…]`: run scratchpads and exit non-zero if any claim fails.
 //! - `theorize serve`: hold the workspace and serve clients on `.theorize/engine.sock`.
 
+mod agents;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
@@ -48,6 +50,25 @@ enum Command {
     Check { docs: Vec<PathBuf> },
     /// Serve the engine on the workspace socket.
     Serve,
+    /// Serve the workspace to an AI agent over MCP (stdio); `mcp install` registers it.
+    Mcp(agents::McpArgs),
+    /// Review what agents proposed.
+    Proposals {
+        #[command(subcommand)]
+        action: Option<agents::ProposalAction>,
+    },
+    /// What agents did, newest last.
+    Activity {
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+}
+
+fn workspace_for(w: Option<&Path>) -> Result<Workspace> {
+    Ok(match w {
+        Some(w) => Workspace::open(w)?,
+        None => Workspace::discover(&std::env::current_dir()?)?,
+    })
 }
 
 fn main() -> ExitCode {
@@ -141,6 +162,21 @@ fn real_main() -> Result<ExitCode> {
             } else {
                 ExitCode::FAILURE
             })
+        }
+        Command::Mcp(args) => {
+            agents::mcp(workspace_for(cli.workspace.as_deref())?, args)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Proposals { action } => {
+            agents::proposals(
+                workspace_for(cli.workspace.as_deref())?,
+                action.unwrap_or(agents::ProposalAction::List { all: false }),
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Activity { limit } => {
+            agents::activity(workspace_for(cli.workspace.as_deref())?, limit)?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Serve => {
             let ws = match &cli.workspace {

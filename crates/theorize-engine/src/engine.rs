@@ -27,6 +27,9 @@ use theorize_schema::session::{
 use theorize_schema::{CellId, CheckId, DocId, ObjectId, PROTOCOL_VERSION, ParamId, RunId};
 use tokio::sync::broadcast;
 
+mod agents;
+pub use agents::Need;
+
 /// A message for clients plus its binary frames (query buffers).
 #[derive(Debug, Clone)]
 pub struct Outgoing {
@@ -84,6 +87,24 @@ struct CellAnalysis {
 }
 
 impl DocState {
+    fn new(text: String, ix: Indexed) -> DocState {
+        DocState {
+            text,
+            ix,
+            analysis: HashMap::new(),
+            definer: BTreeMap::new(),
+            graph_diags: vec![],
+            oids: HashMap::new(),
+            pids: HashMap::new(),
+            check_ids: HashMap::new(),
+            objects: BTreeMap::new(),
+            params: BTreeMap::new(),
+            checks: BTreeMap::new(),
+            last_run_hash: HashMap::new(),
+            dirty: false,
+        }
+    }
+
     fn cells(&self) -> impl Iterator<Item = &CellBlock> {
         self.ix.doc.blocks.iter().filter_map(|b| match b {
             Block::Cell(c) => Some(c),
@@ -116,6 +137,7 @@ pub struct Engine {
     cache_order: VecDeque<CacheKey>,
     actor: Actor,
     via: Via,
+    sessions: HashMap<theorize_schema::AgentSessionId, theorize_schema::agents::AgentSession>,
 }
 
 const CACHE_ENTRIES: usize = 256;
@@ -150,6 +172,7 @@ impl Engine {
             cache_order: VecDeque::new(),
             actor: Actor::User,
             via: Via::Cli,
+            sessions: HashMap::new(),
         }
     }
 
@@ -243,6 +266,25 @@ impl Engine {
             ClientMsg::Query { query } => self.query(&query)?,
             ClientMsg::QueryCancel { .. } => EngineMsg::Ok {}.into(),
             ClientMsg::ObjectsSubscribe { doc } => self.objects_snapshot(&doc)?.into(),
+            ClientMsg::ProposalList { doc, all } => EngineMsg::ProposalListMsg {
+                proposals: self.records.proposals(doc.as_ref(), all)?,
+            }
+            .into(),
+            ClientMsg::ProposalDecide {
+                proposal,
+                decision,
+                hunks,
+            } => {
+                let by = self.actor.clone();
+                EngineMsg::ProposalUpdate {
+                    proposal: self.decide_proposal(&proposal, decision, hunks.as_deref(), by)?,
+                }
+                .into()
+            }
+            ClientMsg::ActivityList { session, limit } => EngineMsg::ActivityListMsg {
+                activity: self.records.activity(session.as_ref(), limit)?,
+            }
+            .into(),
         })
     }
 
@@ -293,21 +335,7 @@ impl Engine {
             ix = docs::index(&path, &text);
         }
         let id = ix.doc.id.clone();
-        let mut st = DocState {
-            text,
-            ix,
-            analysis: HashMap::new(),
-            definer: BTreeMap::new(),
-            graph_diags: vec![],
-            oids: HashMap::new(),
-            pids: HashMap::new(),
-            check_ids: HashMap::new(),
-            objects: BTreeMap::new(),
-            params: BTreeMap::new(),
-            checks: BTreeMap::new(),
-            last_run_hash: HashMap::new(),
-            dirty: false,
-        };
+        let mut st = DocState::new(text, ix);
         analyse(&mut st);
         for c in self.records.checks(&id)? {
             st.checks.insert(c.id.clone(), c);
@@ -379,9 +407,9 @@ impl Engine {
             let changed: Vec<CellId> = st
                 .cells()
                 .filter(|c| {
-                    st.last_run_hash
-                        .get(&c.id)
-                        .is_some_and(|h| *h != docs::sha256_hex(c.source.as_bytes()))
+                    c.options.run == RunPolicy::Auto
+                        && st.last_run_hash.get(&c.id)
+                            != Some(&docs::sha256_hex(c.source.as_bytes()))
                 })
                 .map(|c| c.id.clone())
                 .collect();
@@ -806,6 +834,39 @@ impl Engine {
             .get(doc)
             .map(|st| st.objects.values().map(|e| e.record.clone()).collect())
             .unwrap_or_default()
+    }
+
+    /// The native value of a named object, with its record.
+    pub fn value(&self, doc: &DocId, name: &str) -> Option<(Value, ObjectRecord)> {
+        let e = self.docs.get(doc)?.objects.get(name)?;
+        Some((e.value.clone(), e.record.clone()))
+    }
+
+    /// Find an object by ID in any open document: (document, name).
+    pub fn locate_object(&self, oid: &ObjectId) -> Option<(DocId, String)> {
+        self.docs.iter().find_map(|(d, st)| {
+            st.objects
+                .iter()
+                .find(|(_, e)| &e.record.id == oid)
+                .map(|(n, _)| (d.clone(), n.clone()))
+        })
+    }
+
+    /// Run `f` with the document's names (params and objects) as a native environment.
+    pub fn with_env<T>(&self, doc: &DocId, f: impl FnOnce(&dyn Env) -> T) -> Option<T> {
+        let st = self.docs.get(doc)?;
+        Some(f(&DocEnvRef { st }))
+    }
+
+    /// Open documents' IDs and paths.
+    pub fn open_documents(&self) -> Vec<(DocId, String)> {
+        let mut v: Vec<_> = self
+            .docs
+            .iter()
+            .map(|(id, st)| (id.clone(), st.ix.doc.path.clone()))
+            .collect();
+        v.sort_by(|a, b| a.1.cmp(&b.1));
+        v
     }
 
     pub fn object_by_name(&self, doc: &DocId, name: &str) -> Option<ObjectRecord> {

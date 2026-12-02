@@ -1,5 +1,6 @@
 //! The Theorize engine: the single source of truth for a workspace (technical design §6).
 
+pub mod blobs;
 pub mod docs;
 pub mod engine;
 pub mod error;
@@ -8,5 +9,5 @@ pub mod records;
 pub mod server;
 pub mod workspace;
 
-pub use engine::{Engine, Outgoing};
+pub use engine::{Engine, Need, Outgoing};
 pub use error::{Error, Result};
