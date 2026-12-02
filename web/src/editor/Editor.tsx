@@ -1,0 +1,145 @@
+// The scratchpad editor (product design §6.3): one CodeMirror view showing the active
+// scratchpad, live-rendered, kept in step with the engine by `DocSync` (sync.ts).
+
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { bracketMatching, indentOnInput } from "@codemirror/language";
+import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { EditorSelection, EditorState, Prec } from "@codemirror/state";
+import { drawSelection, dropCursor, EditorView, keymap, rectangularSelection } from "@codemirror/view";
+import { useEffect, useRef } from "react";
+import { interrupt, registerEditor, useApp, type DocId, type DocState } from "../engine/store";
+import { scanBlocks } from "./blocks";
+import { dropObjects, insertMenu, runCellAt, scratchpadKeymap, staleTracker } from "./commands";
+import { scratchpadDecorations } from "./decorations";
+import { cellGutter } from "./gutter";
+import { codeHighlight, scratchpadLanguage } from "./language";
+import { ensureShorthand } from "./math";
+import { blocksField, liveField, liveFor, setLive, type Diag } from "./state";
+import { dropSync, flushEditor, remote, syncFor } from "./sync";
+import "./editor.css";
+
+export { flushEditor } from "./sync";
+
+// Runs and saves started outside the editor send its unsent edits first.
+registerEditor(flushEditor, dropSync);
+
+const scrollPos = new Map<DocId, number>();
+
+function createState(doc: DocId, text: string): EditorState {
+  const probe = EditorState.create({ doc: text });
+  const front = scanBlocks(probe.doc).front;
+  const start = front ? Math.min(probe.doc.length, front.to + 1) : 0;
+  return EditorState.create({
+    doc: text,
+    selection: EditorSelection.cursor(start),
+    extensions: [
+      liveFor(doc),
+      blocksField,
+      Prec.high(scratchpadKeymap),
+      history(),
+      drawSelection(),
+      dropCursor(),
+      rectangularSelection(),
+      indentOnInput(),
+      bracketMatching(),
+      closeBrackets(),
+      highlightSelectionMatches(),
+      EditorView.lineWrapping,
+      scratchpadLanguage(),
+      codeHighlight,
+      scratchpadDecorations,
+      cellGutter(
+        (view, pos) => void runCellAt(view, pos, false),
+        (view) => void interrupt(view.state.field(liveField).doc),
+      ),
+      autocompletion({ override: [insertMenu], icons: false }),
+      keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+      dropObjects,
+      staleTracker,
+      EditorView.editorAttributes.compute([liveField], (s) => ({ class: s.field(liveField).source ? "cm-source-mode" : "cm-live-mode" })),
+      EditorView.focusChangeEffect.of((_s, focusing) => setLive.of({ focused: focusing })),
+      EditorView.contentAttributes.of({ "aria-label": "Scratchpad", spellcheck: "true" }),
+      // Local edits go to the engine (engine-originated ones are annotated `remote`).
+      EditorView.updateListener.of((u) => {
+        if (!u.docChanged) return;
+        const sync = syncFor(u.state.field(liveField).doc);
+        if (!sync) return;
+        for (const tr of u.transactions) if (tr.docChanged && !tr.annotation(remote)) sync.local_(tr.changes);
+      }),
+    ],
+  });
+}
+
+/** What the editor shows from the store, for one document. */
+function pushLive(view: EditorView, d: DocState) {
+  const sync = syncFor(d.doc.id);
+  const viewStates: Record<string, Record<string, unknown>> = {};
+  for (const b of d.doc.blocks) if (b.kind === "view" && b.state && typeof b.state === "object") viewStates[b.id] = b.state as Record<string, unknown>;
+  let diagnostics: Diag[] = [];
+  if (sync && d.diagnostics.length) {
+    const withRange = d.diagnostics.filter((x) => x.range);
+    const pos = sync.toEditor(withRange.flatMap((x) => [x.range!.start, x.range!.end]));
+    diagnostics = withRange.map((x, i) => ({ from: pos[2 * i], to: pos[2 * i + 1], severity: x.severity, message: x.message }));
+  }
+  view.dispatch({ effects: setLive.of({ cells: d.cells, checks: d.checks, viewStates, diagnostics }) });
+}
+
+export function Editor() {
+  const active = useApp((s) => s.active);
+  const has = useApp((s) => !!(s.active && s.open[s.active]));
+  const host = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+
+  useEffect(() => {
+    ensureShorthand(() => {
+      const v = viewRef.current;
+      if (v) v.dispatch({ effects: setLive.of({ mathEpoch: Date.now() }) });
+    });
+    return () => {
+      viewRef.current?.destroy();
+      viewRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active || !has || !host.current) return;
+    const sync = syncFor(active);
+    if (!sync) return;
+    const state = sync.state ?? createState(active, sync.text.toString());
+    let view = viewRef.current;
+    if (!view) {
+      view = new EditorView({ state, parent: host.current });
+      viewRef.current = view;
+    } else {
+      if (view.dom.parentElement !== host.current) host.current.appendChild(view.dom);
+      view.setState(state);
+    }
+    sync.view = view;
+    sync.state = null;
+    if (import.meta.env.DEV) (window as unknown as { __editor?: EditorView }).__editor = view;
+    const v = view;
+    pushLive(v, useApp.getState().open[active]);
+    const top = scrollPos.get(active);
+    if (top !== undefined) requestAnimationFrame(() => (v.scrollDOM.scrollTop = top));
+    let prev = useApp.getState().open[active];
+    const unsub = useApp.subscribe((s) => {
+      const d = s.open[active];
+      if (!d || d === prev) return;
+      const changed = d.cells !== prev?.cells || d.checks !== prev?.checks || d.doc.blocks !== prev?.doc.blocks || d.diagnostics !== prev?.diagnostics;
+      prev = d;
+      if (changed && sync.view === v) pushLive(v, d);
+    });
+    return () => {
+      unsub();
+      scrollPos.set(active, v.scrollDOM.scrollTop);
+      if (sync.view === v) {
+        sync.state = v.state;
+        sync.view = null;
+      }
+    };
+  }, [active, has]);
+
+  if (!active || !has) return <div className="editor-empty muted">Open a scratchpad from the explorer, or press ⌘N.</div>;
+  return <div className="editor-host" ref={host} />;
+}

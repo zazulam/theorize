@@ -11,7 +11,7 @@ use futures_util::{SinkExt, StreamExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use theorize_schema::protocol::{ClientMsg, EngineMsg, Envelope};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixListener;
 use tokio_tungstenite::tungstenite::Message;
 
 /// The workspace socket: `.theorize/engine.sock`, or, when that path is too long for a
@@ -27,6 +27,28 @@ pub fn socket_path(state_dir: &Path) -> PathBuf {
 
 pub fn token_path(state_dir: &Path) -> PathBuf {
     state_dir.join("engine.token")
+}
+
+/// Encode an outgoing message in the binary framing (`[u32 hlen][JSON][u32 n][u64 len,
+/// bytes]*`), whatever its frames; used by the in-process app bridge.
+pub fn encode_frame(id: String, re: Option<String>, out: &Outgoing) -> Vec<u8> {
+    let env = Envelope {
+        id,
+        re,
+        msg: &out.msg,
+    };
+    let header = serde_json::to_vec(&env).expect("schema types serialise");
+    let mut buf = Vec::with_capacity(
+        header.len() + 8 + out.frames.iter().map(|f| f.len() + 8).sum::<usize>(),
+    );
+    buf.extend_from_slice(&(header.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&header);
+    buf.extend_from_slice(&(out.frames.len() as u32).to_le_bytes());
+    for f in &out.frames {
+        buf.extend_from_slice(&(f.len() as u64).to_le_bytes());
+        buf.extend_from_slice(f);
+    }
+    buf
 }
 
 /// Encode an outgoing message as a WebSocket frame.
@@ -84,6 +106,23 @@ pub async fn serve(engine: Engine) -> Result<()> {
 
 /// Serve an engine that is also used elsewhere in this process (e.g. by the MCP server).
 pub async fn serve_shared(engine: Arc<Mutex<Engine>>) -> Result<()> {
+    serve_all(engine, None).await
+}
+
+/// Serve on the workspace socket and, for development, also as WebSocket on a local TCP
+/// address (`theorize serve --http 127.0.0.1:7357`), so the web UI runs in a browser.
+/// Both need the token from `.theorize/engine.token`.
+pub async fn serve_all(
+    engine: Arc<Mutex<Engine>>,
+    http: Option<std::net::SocketAddr>,
+) -> Result<()> {
+    if let Some(addr) = http
+        && !addr.ip().is_loopback()
+    {
+        return Err(Error::Protocol(format!(
+            "{addr} is not a loopback address; the engine only serves this machine"
+        )));
+    }
     let state = engine
         .lock()
         .expect("engine lock")
@@ -96,6 +135,23 @@ pub async fn serve_shared(engine: Arc<Mutex<Engine>>) -> Result<()> {
     let listener = UnixListener::bind(&sock)?;
     set_private(&sock)?;
     tracing::info!(socket = %sock.display(), "engine listening");
+    if let Some(addr) = http {
+        let tcp = tokio::net::TcpListener::bind(addr).await?;
+        tracing::info!(%addr, "engine listening (WebSocket over TCP)");
+        let engine = engine.clone();
+        let token = token.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = tcp.accept().await {
+                let engine = engine.clone();
+                let token = token.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = connection(stream, engine, token).await {
+                        tracing::debug!("connection ended: {e}");
+                    }
+                });
+            }
+        });
+    }
     loop {
         let (stream, _) = listener.accept().await?;
         let engine = engine.clone();
@@ -108,7 +164,10 @@ pub async fn serve_shared(engine: Arc<Mutex<Engine>>) -> Result<()> {
     }
 }
 
-async fn connection(stream: UnixStream, engine: Arc<Mutex<Engine>>, token: String) -> Result<()> {
+async fn connection<S>(stream: S, engine: Arc<Mutex<Engine>>, token: String) -> Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     let ws = tokio_tungstenite::accept_async(stream)
         .await
         .map_err(|e| Error::Protocol(e.to_string()))?;

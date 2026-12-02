@@ -1,0 +1,81 @@
+@import "../explorer/explorer.css";
+@import "../inspector/inspector.css";
+@import "../params/params.css";
+@import "../app/layout.css";
+
+.explore {
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr);
+  height: 100%;
+}
+.explore-main {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 280px;
+  min-height: 0;
+}
+.explore-modules {
+  background: var(--panel);
+  border-right: 1px solid var(--rule);
+  overflow: auto;
+  padding: 8px 0;
+}
+.explore-mod-title {
+  padding: 8px 14px 4px;
+  font: 600 12px var(--font-ui);
+  color: var(--muted);
+}
+.explore-mod-title.on {
+  color: var(--ink);
+}
+.explore-mod-title .glyph {
+  color: var(--accent);
+  font-family: var(--font-math);
+  margin-right: 4px;
+}
+.explore-module .ex-row {
+  width: 100%;
+}
+.explore-work {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-height: 0;
+}
+.explore-formula {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.explore-formula textarea {
+  width: 100%;
+  resize: vertical;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 14px/1.5 var(--font-mono);
+  outline: none;
+}
+.explore-params {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 520px;
+}
+.explore-params .param {
+  grid-template-columns: 34px 1fr 64px;
+}
+.explore-view {
+  flex: 1;
+  min-height: 300px;
+}
+.explore-side {
+  background: var(--panel);
+  border-left: 1px solid var(--rule);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+}

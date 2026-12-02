@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkspaceFile",
+  "description": "Contents of `theorize.toml`. Unknown keys are kept out of this struct on purpose:\nthe engine edits the file textually, so comments and extra keys survive.",
+  "type": "object",
+  "properties": {
+    "agents": {
+      "description": "Default permissions for agent sessions (`[agents]`).",
+      "$ref": "#/$defs/Permissions",
+      "default": {
+        "edit": "propose",
+        "params": true,
+        "query": true,
+        "read": true,
+        "run": "ask"
+      }
+    },
+    "exact": {
+      "$ref": "#/$defs/ExactSettings",
+      "default": {
+        "backend": "light"
+      }
+    },
+    "execution": {
+      "$ref": "#/$defs/ExecutionSettings",
+      "default": {
+        "autorun_on_open": true,
+        "mode": "reactive"
+      }
+    },
+    "numeric": {
+      "$ref": "#/$defs/NumericSettings",
+      "default": {
+        "backend": "torch",
+        "device": "auto",
+        "dtype": "float64"
+      }
+    },
+    "python": {
+      "description": "The Python environment for hosts (`[python]`).",
+      "$ref": "#/$defs/PythonSettings",
+      "default": {
+        "executable": null,
+        "packs": [
+          "core"
+        ],
+        "version": "3.12"
+      }
+    },
+    "records": {
+      "$ref": "#/$defs/RecordSettings",
+      "default": {
+        "keep_runs": null,
+        "snapshot_on_run": true
+      }
+    },
+    "workspace": {
+      "$ref": "#/$defs/WorkspaceMeta"
+    }
+  },
+  "required": [
+    "workspace"
+  ],
+  "$defs": {
+    "DType": {
+      "type": "string",
+      "enum": [
+        "float64",
+        "float32"
+      ]
+    },
+    "Device": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "cpu",
+        "cuda",
+        "mps"
+      ]
+    },
+    "EditPermission": {
+      "type": "string",
+      "enum": [
+        "never",
+        "propose",
+        "direct"
+      ]
+    },
+    "ExactBackend": {
+      "type": "string",
+      "enum": [
+        "light",
+        "sage"
+      ]
+    },
+    "ExactSettings": {
+      "type": "object",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/ExactBackend",
+          "default": "light"
+        }
+      }
+    },
+    "ExecutionMode": {
+      "type": "string",
+      "enum": [
+        "reactive",
+        "manual"
+      ]
+    },
+    "ExecutionSettings": {
+      "type": "object",
+      "properties": {
+        "autorun_on_open": {
+          "type": "boolean",
+          "default": true
+        },
+        "mode": {
+          "$ref": "#/$defs/ExecutionMode",
+          "default": "reactive"
+        }
+      }
+    },
+    "NumericBackend": {
+      "type": "string",
+      "enum": [
+        "torch",
+        "numpy",
+        "jax"
+      ]
+    },
+    "NumericSettings": {
+      "type": "object",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/NumericBackend",
+          "default": "torch"
+        },
+        "device": {
+          "$ref": "#/$defs/Device",
+          "default": "auto"
+        },
+        "dtype": {
+          "$ref": "#/$defs/DType",
+          "default": "float64"
+        }
+      }
+    },
+    "Permissions": {
+      "description": "What an agent session may do. Native (`th`) cells are pure computation and run under\n`query`; `run` governs code that runs on a host (Python).",
+      "type": "object",
+      "properties": {
+        "edit": {
+          "$ref": "#/$defs/EditPermission",
+          "default": "propose"
+        },
+        "params": {
+          "type": "boolean",
+          "default": true
+        },
+        "query": {
+          "type": "boolean",
+          "default": true
+        },
+        "read": {
+          "type": "boolean",
+          "default": true
+        },
+        "run": {
+          "$ref": "#/$defs/RunPermission",
+          "default": "ask"
+        }
+      }
+    },
+    "PythonSettings": {
+      "description": "Which Python runs the workspace's Python cells.\n\nBy default the engine manages an environment with `uv` (shared between workspaces\nwith the same packs). `executable` uses an existing interpreter instead, e.g. a conda\nenv that already has torch; it needs `numpy` installed.",
+      "type": "object",
+      "properties": {
+        "executable": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "packs": {
+          "description": "Packs for the managed environment: `core` (numpy, sympy, python-flint), `torch`,\n`jax`, `sage` (passagemath), or extra PyPI requirements such as `\"scipy>=1.13\"`.",
+          "type": "array",
+          "default": [
+            "core"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "version": {
+          "description": "Python version for the managed environment.",
+          "type": "string",
+          "default": "3.12"
+        }
+      }
+    },
+    "RecordSettings": {
+      "type": "object",
+      "properties": {
+        "keep_runs": {
+          "description": "How many runs to keep per document; `None` keeps all.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "snapshot_on_run": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "RunPermission": {
+      "type": "string",
+      "enum": [
+        "never",
+        "ask",
+        "allowed"
+      ]
+    },
+    "WorkspaceId": {
+      "description": "Workspace (`ws_`), stored in `theorize.toml`.",
+      "type": "string"
+    },
+    "WorkspaceMeta": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/WorkspaceId"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    }
+  }
+}

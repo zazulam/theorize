@@ -47,7 +47,34 @@ pub enum ClientMsg {
         edits: Vec<TextEdit>,
         #[serde(rename = "baseHash")]
         base_hash: String,
+        /// Which changed cells re-run at once (reactive mode): all (the default), only
+        /// native cells (the app: Python runs on ⇧↵), or none.
+        #[serde(default)]
+        autorun: Autorun,
     },
+    /// Create a scratchpad (workspace-relative path) and open it.
+    #[serde(rename = "doc.create")]
+    DocCreate {
+        path: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// Recent runs of a document, newest first.
+    #[serde(rename = "runs.list")]
+    RunsList {
+        doc: DocId,
+        #[serde(default = "default_limit")]
+        limit: u32,
+    },
+    /// One run with its cell executions.
+    #[serde(rename = "run.get")]
+    RunGet { run: crate::RunId },
+    /// Every recorded result of one claim, oldest first.
+    #[serde(rename = "check.history")]
+    CheckHistory { check: crate::CheckId },
+    /// The document's Python host, if running.
+    #[serde(rename = "host.info")]
+    HostInfo { doc: DocId },
     #[serde(rename = "doc.save")]
     DocSave { doc: DocId },
     #[serde(rename = "doc.run")]
@@ -96,6 +123,16 @@ fn default_limit() -> u32 {
     100
 }
 
+/// Which cells an edit re-runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Autorun {
+    #[default]
+    All,
+    Native,
+    None,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Decision {
@@ -139,6 +176,9 @@ pub enum EngineMsg {
     DocOpened {
         doc: Document,
         diagnostics: Vec<Diagnostic>,
+        /// The document's text, which the block index points into.
+        #[serde(default)]
+        text: String,
     },
     #[serde(rename = "doc.changed")]
     DocChanged {
@@ -169,6 +209,9 @@ pub enum EngineMsg {
         objects: Vec<ObjectRecord>,
         relations: Vec<Relation>,
         params: Vec<Param>,
+        /// The document's claims, in document order.
+        #[serde(default)]
+        checks: Vec<Check>,
     },
     #[serde(rename = "object.upsert")]
     ObjectUpsert { object: ObjectRecord },
@@ -203,6 +246,20 @@ pub enum EngineMsg {
     ActivityListMsg { activity: Vec<Activity> },
     #[serde(rename = "host.state")]
     HostStateMsg { host: crate::session::HostInfo },
+    #[serde(rename = "runs.list")]
+    RunsListMsg { doc: DocId, runs: Vec<Run> },
+    #[serde(rename = "run.detail")]
+    RunDetail {
+        run: Run,
+        executions: Vec<CellExecution>,
+    },
+    #[serde(rename = "check.history")]
+    CheckHistoryMsg { history: Vec<Check> },
+    #[serde(rename = "host.info")]
+    HostInfoMsg {
+        doc: DocId,
+        host: Option<crate::session::HostInfo>,
+    },
 }
 
 #[cfg(test)]

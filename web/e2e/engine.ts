@@ -1,0 +1,37 @@
+// A fresh engine per test file: a copy of examples/basics served on a free port.
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const BIN = path.join(ROOT, "target/debug/theorize");
+const PY = process.env.THEORIZE_TEST_PYTHON ?? path.join(ROOT, "target/test-python/bin/python");
+
+export interface DevEngine {
+  dir: string;
+  url(doc?: string): string;
+  stop(): void;
+}
+
+export async function startEngine(port: number): Promise<DevEngine> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "theorize-e2e-"));
+  fs.cpSync(path.join(ROOT, "examples/basics"), dir, { recursive: true, filter: (p) => !p.includes(".theorize") });
+  const child: ChildProcess = spawn(BIN, ["serve", "--http", `127.0.0.1:${port}`], {
+    cwd: dir,
+    env: { ...process.env, THEORIZE_PYTHON: PY },
+    stdio: "ignore",
+  });
+  const tokenFile = path.join(dir, ".theorize/engine.token");
+  for (let i = 0; i < 100 && !fs.existsSync(tokenFile); i++) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 300));
+  const token = fs.readFileSync(tokenFile, "utf8").trim();
+  return {
+    dir,
+    url: (doc) => `/?ws=ws://127.0.0.1:${port}&token=${token}${doc ? `&doc=${encodeURIComponent(doc)}` : ""}`,
+    stop: () => {
+      child.kill();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}

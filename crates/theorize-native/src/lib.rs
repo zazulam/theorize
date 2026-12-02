@@ -2143,7 +2143,12 @@ fn describe(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
             } else {
                 vec!["matrix", "spectrum"]
             };
-            queries = vec!["structure.analysis", "spectrum.eigen", "exact.jordan"];
+            queries = vec![
+                "structure.entries",
+                "structure.analysis",
+                "spectrum.eigen",
+                "exact.jordan",
+            ];
         }
         Value::Func(f) => {
             ty = ty.with("dim", f.vars.len());
@@ -2409,7 +2414,7 @@ pub fn query(
     let unsupported = || Err(format!("{} does not answer `{kind}`", v.type_name()));
     match v {
         Value::Func(f) => match (f.kind, kind) {
-            (FuncKind::Real, "sample.grid1d") => {
+            (FuncKind::Real | FuncKind::Map, "sample.grid1d") if f.vars.len() == 1 => {
                 let (n, _) = res(512);
                 let (lo, hi) = region.map(|r| (r.lo[0], r.hi[0])).unwrap_or((-5.0, 5.0));
                 let xs: Vec<f64> = (0..n)
@@ -2510,17 +2515,71 @@ pub fn query(
                 ))))
             }
             (FuncKind::Real, "contour") if f.vars.len() == 2 => {
+                // One level (`level`) or several (`levels: [...]`, answered as a list of
+                // curve sets). The grid is sampled once, in one batch.
                 let (nx, ny) = res(160);
+                let rect = ode_rect(region, 3.0);
+                let mut pts = Vec::with_capacity(nx * ny * 2);
+                for j in 0..ny {
+                    for i in 0..nx {
+                        pts.push(
+                            rect.x_min + (rect.x_max - rect.x_min) * i as f64 / (nx - 1) as f64,
+                        );
+                        pts.push(
+                            rect.y_min + (rect.y_max - rect.y_min) * j as f64 / (ny - 1) as f64,
+                        );
+                    }
+                }
+                let vals = f.sample(&pts, nx * ny)?;
+                let table: std::collections::HashMap<(u64, u64), f64> = pts
+                    .chunks(2)
+                    .zip(&vals)
+                    .map(|(p, v)| ((p[0].to_bits(), p[1].to_bits()), *v))
+                    .collect();
                 let g = f.real()?;
+                let at = |x: f64, y: f64| {
+                    table
+                        .get(&(x.to_bits(), y.to_bits()))
+                        .copied()
+                        .unwrap_or_else(|| g.eval(&[x, y]))
+                };
+                if let Some(levels) = args.get("levels").and_then(Json::as_array) {
+                    let sets: Vec<Json> = levels
+                        .iter()
+                        .filter_map(Json::as_f64)
+                        .map(|level| {
+                            json!({ "level": level, "curves": to_json(&theorize_math::ode::contour_fn(at, &rect, nx, ny, level)) })
+                        })
+                        .collect();
+                    return Ok(Answer::json(json!(sets)));
+                }
                 let level = arg_f64(args, "level").unwrap_or(0.0);
-                let curves = theorize_math::ode::contour_fn(
-                    |x, y| g.eval(&[x, y]),
-                    &ode_rect(region, 3.0),
-                    nx,
-                    ny,
-                    level,
-                );
-                Ok(Answer::json(to_json(&curves)))
+                Ok(Answer::json(to_json(&theorize_math::ode::contour_fn(
+                    at, &rect, nx, ny, level,
+                ))))
+            }
+            (_, "sample.points") => {
+                // Values at given points: `points: [[x, y], …]` (complex: [re, im]).
+                let pts: Vec<f64> = args
+                    .get("points")
+                    .and_then(Json::as_array)
+                    .ok_or("sample.points needs args.points = [[x, y], …]")?
+                    .iter()
+                    .flat_map(|p| p.as_array().cloned().unwrap_or_default())
+                    .filter_map(|v| v.as_f64())
+                    .collect();
+                let k = if f.kind == FuncKind::Complex {
+                    2
+                } else {
+                    f.vars.len().max(1)
+                };
+                let n = pts.len() / k;
+                let vals = f.sample(&pts[..n * k], n)?;
+                let dim = vals.len().checked_div(n).unwrap_or(0);
+                let mut a = Answer::json(Json::Null);
+                let b = a.push_f64(&vals, &[n as u64, dim as u64]);
+                a.payload = json!({ "values": b });
+                Ok(a)
             }
             (FuncKind::Real, "analysis.criticalPoints") if f.vars.len() == 2 => {
                 let g = f.real()?;
@@ -2561,7 +2620,7 @@ pub fn query(
                 .map_err(|e| e.to_string())?;
                 let values: Vec<f64> = params.iter().map(|p| f.env[p]).collect();
                 Ok(Answer::json(
-                    json!({ "glsl": glsl, "params": params, "values": values }),
+                    json!({ "glsl": glsl, "lib": theorize_expr::GLSL_LIB.as_str(), "params": params, "values": values }),
                 ))
             }
             (FuncKind::Map, "orbit" | "cobweb") if f.vars.len() == 1 => {
@@ -2590,6 +2649,18 @@ pub fn query(
             _ => unsupported(),
         },
         Value::Matrix(m) => match kind {
+            "structure.entries" => {
+                // The entries, row-major: { rows, cols, data } with data a buffer.
+                let (r, c) = (m.rows(), m.cols());
+                let data: Vec<f64> = (0..r)
+                    .flat_map(|i| (0..c).map(move |j| (i, j)))
+                    .map(|(i, j)| m.get(i, j).unwrap_or(f64::NAN))
+                    .collect();
+                let mut a = Answer::json(Json::Null);
+                let b = a.push_f64(&data, &[r as u64, c as u64]);
+                a.payload = json!({ "rows": r, "cols": c, "data": b });
+                Ok(a)
+            }
             "structure.analysis" => {
                 let data: Vec<f64> = (0..m.rows())
                     .flat_map(|i| (0..m.cols()).map(move |j| (i, j)))

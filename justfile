@@ -6,6 +6,7 @@ target := "target"
 test:
     cargo test --workspace
     target/test-python/bin/python -m unittest discover -s python/tests
+    cd web && npx tsc -b --noEmit
 
 # Add torch to the test Python, so the torch tests run too.
 test-torch:
@@ -29,6 +30,24 @@ codegen out="web/schema/generated":
 example:
     cargo run -q -p theorize-cli -- run examples/basics/scratch/first.md
 
-# Build the WebAssembly bindings (needs wasm-bindgen-cli for JS glue).
+# Build the WebAssembly bindings and their JS glue for the app (needs wasm-bindgen-cli 0.2.130).
 wasm:
     cargo build --release -p theorize-wasm --target wasm32-unknown-unknown
+    wasm-bindgen --target web --out-dir web/src/wasm/pkg target/wasm32-unknown-unknown/release/theorize_wasm.wasm
+
+# Build the macOS app bundle (Theorize.app and a .dmg under target/release/bundle).
+app:
+    cd crates/theorize-app && cargo tauri build
+
+# Run the app against the Vite dev server.
+dev:
+    cd web && (npx vite --port 5173 &) && cd ../crates/theorize-app && cargo run
+
+# The app's core flows, end to end in Chrome (needs `cargo build -p theorize-cli`).
+e2e:
+    cargo build -p theorize-cli
+    cd web && npx playwright test
+
+# Regenerate the UI's TypeScript types from the schema crate.
+types:
+    cd web && npm run codegen

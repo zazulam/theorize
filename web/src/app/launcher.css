@@ -1,0 +1,62 @@
+.launcher {
+  height: 100%;
+  overflow: auto;
+  display: grid;
+  place-items: start center;
+  padding: 12vh 24px 48px;
+}
+.launcher-inner {
+  width: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.launcher h1 {
+  margin: 0;
+  font-weight: 600;
+  font-size: 44px;
+  letter-spacing: -0.02em;
+}
+.launcher p {
+  margin: 0 0 10px;
+}
+.launcher-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.launcher-actions .btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.launcher-error {
+  font-size: 13px;
+}
+.launcher-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+.launcher-list li {
+  border-bottom: 1px solid var(--rule);
+}
+.launcher-list button {
+  display: grid;
+  grid-template-columns: 200px 1fr auto;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 10px 6px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.launcher-list button:hover {
+  background: var(--panel);
+}
+.launcher-list .math {
+  font-size: 16px;
+}

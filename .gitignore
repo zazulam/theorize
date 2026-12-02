@@ -6,3 +6,6 @@
 
 # Workspace state created by the engine
 .theorize/
+
+# Tauri regenerates its schemas on build
+crates/theorize-app/gen/

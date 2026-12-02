@@ -1,0 +1,664 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClientMsg",
+  "description": "Messages a client sends to the engine.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "token": {
+          "description": "Contents of `.theorize/engine.token`; required on attached connections.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "hello"
+        }
+      },
+      "required": [
+        "type",
+        "protocol",
+        "client"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "doc.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocRef"
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.open"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "autorun": {
+          "description": "Which changed cells re-run at once (reactive mode): all (the default), only\nnative cells (the app: Python runs on ⇧↵), or none.",
+          "$ref": "#/$defs/Autorun",
+          "default": "all"
+        },
+        "baseHash": {
+          "type": "string"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TextEdit"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.edit"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "edits",
+        "baseHash"
+      ]
+    },
+    {
+      "description": "Create a scratchpad (workspace-relative path) and open it.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.create"
+        }
+      },
+      "required": [
+        "type",
+        "path"
+      ]
+    },
+    {
+      "description": "Recent runs of a document, newest first.",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 100,
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "runs.list"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "description": "One run with its cell executions.",
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunId"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.get"
+        }
+      },
+      "required": [
+        "type",
+        "run"
+      ]
+    },
+    {
+      "description": "Every recorded result of one claim, oldest first.",
+      "type": "object",
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/CheckId"
+        },
+        "type": {
+          "type": "string",
+          "const": "check.history"
+        }
+      },
+      "required": [
+        "type",
+        "check"
+      ]
+    },
+    {
+      "description": "The document's Python host, if running.",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "host.info"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.save"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.run"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "cell.run"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "cell"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "$ref": "#/$defs/ParamId"
+        },
+        "type": {
+          "type": "string",
+          "const": "param.set"
+        },
+        "value": {
+          "$ref": "#/$defs/ParamValue"
+        }
+      },
+      "required": [
+        "type",
+        "pid",
+        "value"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "query": {
+          "$ref": "#/$defs/Query"
+        },
+        "type": {
+          "type": "string",
+          "const": "query"
+        }
+      },
+      "required": [
+        "type",
+        "query"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "query": {
+          "$ref": "#/$defs/QueryId"
+        },
+        "type": {
+          "type": "string",
+          "const": "query.cancel"
+        }
+      },
+      "required": [
+        "type",
+        "query"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "objects.subscribe"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "all": {
+          "type": "boolean",
+          "default": false
+        },
+        "doc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "proposal.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Accept or reject a proposal; `hunks` limits the decision to those hunk indices.",
+      "type": "object",
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/Decision"
+        },
+        "hunks": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "proposal": {
+          "$ref": "#/$defs/ProposalId"
+        },
+        "type": {
+          "type": "string",
+          "const": "proposal.decide"
+        }
+      },
+      "required": [
+        "type",
+        "proposal",
+        "decision"
+      ]
+    },
+    {
+      "description": "Interrupt the running cell of a document's host (KeyboardInterrupt in Python).",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "host.interrupt"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "description": "Stop a document's host; the next Python run starts a fresh one.",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "host.restart"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 100,
+          "minimum": 0
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "activity.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    }
+  ],
+  "$defs": {
+    "AgentSessionId": {
+      "description": "Agent session (`ag_`).",
+      "type": "string"
+    },
+    "Autorun": {
+      "description": "Which cells an edit re-runs.",
+      "type": "string",
+      "enum": [
+        "all",
+        "native",
+        "none"
+      ]
+    },
+    "CellId": {
+      "description": "Cell (`c_`), written into the document text.",
+      "type": "string"
+    },
+    "CheckId": {
+      "description": "Check / claim (`chk_`).",
+      "type": "string"
+    },
+    "Decision": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "reject"
+      ]
+    },
+    "DocId": {
+      "description": "Document (`doc_`), stored in front matter.",
+      "type": "string"
+    },
+    "DocRef": {
+      "description": "A document by ID or by workspace-relative path.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DocId"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      ]
+    },
+    "ObjectId": {
+      "description": "Object (`o_`), stable per (document, defining cell, name).",
+      "type": "string"
+    },
+    "ParamId": {
+      "description": "Param (`p_`), stable per (defining cell, name).",
+      "type": "string"
+    },
+    "ParamValue": {
+      "description": "`number | [re, im] | number[] | string | boolean`",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Priority": {
+      "type": "string",
+      "enum": [
+        "interactive",
+        "visible",
+        "background"
+      ]
+    },
+    "ProposalId": {
+      "description": "Proposal (`pr_`).",
+      "type": "string"
+    },
+    "Query": {
+      "type": "object",
+      "properties": {
+        "args": {
+          "default": null
+        },
+        "atVersion": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "coalesceKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/QueryId"
+        },
+        "kind": {
+          "description": "e.g. `sample.grid2d`, `trajectory`, `analysis.fixedPoints`, `structure.table`.",
+          "type": "string"
+        },
+        "oid": {
+          "$ref": "#/$defs/ObjectId"
+        },
+        "priority": {
+          "$ref": "#/$defs/Priority",
+          "default": "visible"
+        },
+        "progressive": {
+          "type": "boolean",
+          "default": false
+        },
+        "region": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolution": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "id",
+        "oid",
+        "atVersion",
+        "kind"
+      ]
+    },
+    "QueryId": {
+      "description": "Query (`q_`), chosen by the client.",
+      "type": "string"
+    },
+    "Region": {
+      "type": "object",
+      "properties": {
+        "hi": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "lo": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "required": [
+        "lo",
+        "hi"
+      ]
+    },
+    "RunId": {
+      "description": "Run (`run_`).",
+      "type": "string"
+    },
+    "TextEdit": {
+      "description": "A text patch against a document version (`baseHash`).",
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "range",
+        "text"
+      ]
+    },
+    "TextRange": {
+      "description": "Byte range in the document text, `[start, end)`.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    }
+  }
+}

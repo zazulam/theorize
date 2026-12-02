@@ -1,0 +1,229 @@
+//! The launcher (product design §6.1–6.2): recent workspaces, new workspace, examples,
+//! and the Python environment setup.
+
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use tauri::Manager;
+use theorize_engine::pyenv;
+use theorize_engine::workspace::Workspace;
+
+#[derive(Serialize, serde::Deserialize, Clone)]
+pub struct Recent {
+    pub name: String,
+    pub root: String,
+    /// RFC 3339.
+    pub opened: String,
+}
+
+fn recent_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join("recent.json"))
+}
+
+fn load(app: &tauri::AppHandle) -> Vec<Recent> {
+    recent_file(app)
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Record that a workspace was opened (newest first, at most 12).
+pub fn remember(app: &tauri::AppHandle, root: &Path, name: &str) {
+    let Some(file) = recent_file(app) else {
+        return;
+    };
+    let root_s = root.display().to_string();
+    let mut list: Vec<Recent> = load(app).into_iter().filter(|r| r.root != root_s).collect();
+    list.insert(
+        0,
+        Recent {
+            name: name.to_owned(),
+            root: root_s,
+            opened: jiff::Timestamp::now().to_string(),
+        },
+    );
+    list.truncate(12);
+    if let Some(d) = file.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(file, serde_json::to_vec_pretty(&list).unwrap_or_default());
+}
+
+/// Recent workspaces that still exist.
+#[tauri::command]
+pub fn recent_workspaces(app: tauri::AppHandle) -> Vec<Recent> {
+    load(&app)
+        .into_iter()
+        .filter(|r| Path::new(&r.root).join("theorize.toml").exists())
+        .collect()
+}
+
+/// Make `dir` a workspace (with a first scratchpad) and return its path.
+#[tauri::command]
+pub fn create_workspace(dir: String, name: Option<String>) -> Result<String, String> {
+    let ws = Workspace::init(Path::new(&dir), name.as_deref()).map_err(|e| e.to_string())?;
+    let first = ws.root.join("scratch/first.md");
+    if !first.exists() {
+        std::fs::create_dir_all(ws.root.join("scratch")).map_err(|e| e.to_string())?;
+        std::fs::write(
+            &first,
+            "# First scratchpad\n\nWrite prose with maths like $f(x) = x^2 + 1$, then add a cell.\n\n```th\nf(x) = x^2 + 1\n```\n",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(ws.root.display().to_string())
+}
+
+/// A bundled example: id, title, and (workspace path, text) files.
+type Example = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
+
+const EXAMPLES: &[Example] = &[
+    (
+        "hopf",
+        "Hopf bifurcation",
+        &[(
+            "scratch/hopf.md",
+            include_str!("../../../examples/basics/scratch/hopf-python.md"),
+        )],
+    ),
+    (
+        "native-tour",
+        "A tour of native maths",
+        &[(
+            "scratch/tour.md",
+            include_str!("../../../examples/basics/scratch/first.md"),
+        )],
+    ),
+];
+
+/// Copy a bundled example into `dest/<id>` as a new workspace; returns its path.
+#[tauri::command]
+pub fn create_example(id: String, dest: String) -> Result<String, String> {
+    let (_, title, files) = EXAMPLES
+        .iter()
+        .find(|(i, _, _)| *i == id)
+        .ok_or_else(|| format!("no example {id}"))?;
+    let root = Path::new(&dest).join(&id);
+    if root.join("theorize.toml").exists() {
+        return Ok(root.display().to_string());
+    }
+    let ws = Workspace::init(&root, Some(title)).map_err(|e| e.to_string())?;
+    for (rel, text) in *files {
+        let p = ws.root.join(rel);
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        // Each copy gets fresh document IDs (the engine writes new ones on open).
+        std::fs::write(&p, strip_ids(text)).map_err(|e| e.to_string())?;
+    }
+    Ok(ws.root.display().to_string())
+}
+
+/// Remove the `id:` front-matter line and `{#…}` block IDs, so the engine assigns new ones.
+fn strip_ids(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        if line.starts_with("id: doc_") {
+            continue;
+        }
+        let mut l = line.to_owned();
+        if let (Some(a), Some(b)) = (l.find("{#"), l.find('}'))
+            && b > a
+        {
+            let inner = &l[a + 2..b];
+            let rest: String = inner
+                .split_whitespace()
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let replacement = if rest.is_empty() {
+                String::new()
+            } else {
+                format!("{{{rest}}}")
+            };
+            l = format!(
+                "{}{}{}",
+                l[..a].trim_end(),
+                if replacement.is_empty() { "" } else { " " },
+                replacement
+            ) + &l[b + 1..];
+        }
+        out.push_str(&l);
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn examples_get_fresh_ids() {
+        let t = "---\nid: doc_01X\ntheorize: 1\n---\n# T\n\n```th {#c_01Y name=\"s\"}\nx = 1\n```\n\n::: view {#v_01Z of=\"F\" kind=\"phase\"}\n:::\n";
+        let s = super::strip_ids(t);
+        assert!(!s.contains("doc_01X") && !s.contains("#c_") && !s.contains("#v_"), "{s}");
+        assert!(s.contains("```th {name=\"s\"}"), "{s}");
+        assert!(s.contains("::: view {of=\"F\" kind=\"phase\"}"), "{s}");
+        for (_, _, files) in super::EXAMPLES {
+            assert!(!files.is_empty());
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct PythonStatus {
+    /// "ready", "missing", "no-uv".
+    state: String,
+    python: Option<String>,
+    source: Option<String>,
+    packs: Vec<String>,
+    requirements: Vec<String>,
+    dir: Option<String>,
+}
+
+/// Which Python a workspace's cells would use, without installing anything.
+#[tauri::command]
+pub fn python_status(root: String) -> Result<PythonStatus, String> {
+    let ws = Workspace::open(Path::new(&root)).map_err(|e| e.to_string())?;
+    let cfg = &ws.config.python;
+    Ok(match pyenv::find(&ws) {
+        Some(env) => PythonStatus {
+            state: "ready".into(),
+            python: Some(env.python.display().to_string()),
+            source: Some(env.source.into()),
+            packs: cfg.packs.clone(),
+            requirements: env.requirements,
+            dir: env.dir.map(|d| d.display().to_string()),
+        },
+        None => {
+            let (reqs, dir) = pyenv::managed_spec(&cfg.version, &cfg.packs);
+            PythonStatus {
+                state: if pyenv::find_uv().is_some() {
+                    "missing"
+                } else {
+                    "no-uv"
+                }
+                .into(),
+                python: None,
+                source: None,
+                packs: cfg.packs.clone(),
+                requirements: reqs,
+                dir: Some(dir.display().to_string()),
+            }
+        }
+    })
+}
+
+/// Create the workspace's managed Python environment (can take a minute).
+#[tauri::command]
+pub async fn python_install(root: String) -> Result<PythonStatus, String> {
+    let r = root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ws = Workspace::open(Path::new(&r)).map_err(|e| e.to_string())?;
+        pyenv::ensure(&ws, &mut |m| tracing::info!("{m}")).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    python_status(root)
+}

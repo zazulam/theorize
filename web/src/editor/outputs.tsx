@@ -1,0 +1,343 @@
+// What renders below a cell (product design §6.3): object and parameter chips, the value
+// line, text (collapsed after 10 lines), claims, errors; and the embedded view frame.
+
+import { AlertTriangle, Check as CheckIcon, ChevronRight, Maximize2, MoreHorizontal, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { FAMILY_GLYPH } from "../explorer/glyphs";
+import { engineSource } from "../engine/query";
+import { fmtParam, objectByName, openView, runDoc, select, useApp, type CellState, type DocId } from "../engine/store";
+import type { CellOutput } from "../schema/generated/ts/CellOutput";
+import type { Check } from "../schema/generated/ts/Check";
+import type { ErrorInfo } from "../schema/generated/ts/ErrorInfo";
+import type { ObjectRecord } from "../schema/generated/ts/ObjectRecord";
+import type { Param } from "../schema/generated/ts/Param";
+import type { TypeRef } from "../schema/generated/ts/TypeRef";
+import { viewKind } from "../views/registry";
+import { ViewHost } from "../views/ViewHost";
+import { katexHtml } from "./math";
+
+export const OBJECT_MIME = "application/x-theorize-object";
+
+const GREEK: Record<string, string> = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ",
+  lambda: "λ", lam: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+};
+
+/** A name as it is typeset: Greek letter names become letters (`mu` → μ). */
+export function mathName(n: string): string {
+  const m = /^([A-Za-z]+)(_?\d*)$/.exec(n);
+  if (m && GREEK[m[1]]) return GREEK[m[1]] + m[2].replace("_", "");
+  return n;
+}
+
+/** `VectorField{dim: 2}` → "VectorField(2)"; `PythonObject{class: LimitCycle}` → "LimitCycle". */
+export function typeLabel(t: TypeRef): string {
+  if (t.name === "PythonObject" && typeof t.params.class === "string") return t.params.class;
+  const vals = Object.values(t.params).filter((v) => typeof v === "number" || typeof v === "string");
+  return vals.length && vals.length <= 3 ? `${t.name}(${vals.join(", ")})` : t.name;
+}
+
+function fmtNum(v: number): string {
+  if (v === 0) return "0";
+  const a = Math.abs(v);
+  const s = a < 0.01 || a >= 1e5 ? v.toExponential(a < 0.01 && Number(v.toExponential(0)) === v ? 0 : 1).replace("e+", "e") : String(Number(v.toPrecision(4)));
+  return s.replace(/-/g, "−");
+}
+
+function paramText(v: Param["value"]): string {
+  if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(Math.abs(v) < 10 ? 2 : 1);
+  return fmtParam(v);
+}
+
+// ── cell outputs ────────────────────────────────────────────────────────────
+
+const EMPTY: CellOutput[] = [];
+
+export function CellOutputs({ doc, cell, stale, hide }: { doc: DocId; cell: string; stale: boolean; hide?: boolean }) {
+  const st: CellState | undefined = useApp((s) => s.open[doc]?.cells[cell]);
+  const objects = useApp((s) => s.open[doc]?.objects);
+  const params = useApp((s) => s.open[doc]?.params);
+  const checks = useApp((s) => s.open[doc]?.checks);
+  const mine = useMemo(
+    () =>
+      Object.values(objects ?? {})
+        .filter((o) => o.provenance.cell === cell)
+        .sort((a, b) => a.provenance.line - b.provenance.line),
+    [objects, cell],
+  );
+  const myParams = useMemo(() => Object.values(params ?? {}).filter((p) => p.owner.cell === cell), [params, cell]);
+  if (hide) return null;
+  const outputs = st?.outputs ?? EMPTY;
+  const paramNames = new Set(myParams.map((p) => p.name));
+  const chips = mine.filter((o) => !o.names.every((n) => paramNames.has(n)));
+  if (!outputs.length && !chips.length && !myParams.length) return null;
+  return (
+    <div className={`cell-out ${stale ? "stale" : ""}`} data-cell={cell}>
+      {(chips.length > 0 || myParams.length > 0) && (
+        <div className="out-chips">
+          {chips.map((o) => (
+            <ObjectChip key={o.id} doc={doc} o={o} />
+          ))}
+          {myParams.map((p) => (
+            <span key={p.id} className="chip out-param" title={`Parameter ${p.name}`}>
+              <ParamGlyph />
+              <span className="chip-name math">{mathName(p.name)}</span>
+              <span className="chip-type">param · {paramText(p.value)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {groupOutputs(outputs).map((o, i) => (
+        <Output key={i} o={o} checks={checks} />
+      ))}
+    </div>
+  );
+}
+
+/** Merge consecutive text chunks of the same stream (output streams in small pieces). */
+function groupOutputs(outputs: CellOutput[]): CellOutput[] {
+  const out: CellOutput[] = [];
+  for (const o of outputs) {
+    const prev = out[out.length - 1];
+    if (o.kind === "text" && prev?.kind === "text" && prev.stream === o.stream) out[out.length - 1] = { ...prev, text: prev.text + o.text };
+    else out.push(o);
+  }
+  return out;
+}
+
+function Output({ o, checks }: { o: CellOutput; checks: Record<string, Check> | undefined }) {
+  switch (o.kind) {
+    case "text":
+      return <TextOutput text={o.text} stream={o.stream} />;
+    case "value":
+      return (
+        <div className="out-value">
+          <span className="out-arrow">→</span>
+          {o.latex ? <span className="math" dangerouslySetInnerHTML={{ __html: katexHtml(o.latex, false) }} /> : <span className="mono">{o.repr}</span>}
+        </div>
+      );
+    case "check": {
+      const c = checks?.[o.check];
+      return c ? <ClaimLine c={c} /> : null;
+    }
+    case "error":
+      return <ErrorOutput e={o.error} />;
+    case "rich":
+      if (o.mime.startsWith("image/"))
+        return (
+          <div className="out-rich">
+            <img alt="" src={o.data.startsWith("data:") ? o.data : `data:${o.mime};base64,${o.data}`} />
+          </div>
+        );
+      return <div className="out-text mono faint">({o.mime} output)</div>;
+  }
+}
+
+function TextOutput({ text, stream }: { text: string; stream: string }) {
+  const [open, setOpen] = useState(false);
+  const lines = text.replace(/\n$/, "").split("\n");
+  const long = lines.length > 10;
+  const shown = long && !open ? lines.slice(0, 10).join("\n") : lines.join("\n");
+  return (
+    <div className={`out-text ${stream === "stderr" ? "stderr" : ""}`}>
+      <pre className="mono">{shown}</pre>
+      {long && (
+        <button className="out-more" onClick={() => setOpen((x) => !x)}>
+          {open ? "Show less" : `Show all ${lines.length} lines`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function claimGlyph(status: Check["status"] | "running", size = 14) {
+  if (status === "pass") return <CheckIcon size={size} strokeWidth={2} className="pass" aria-label="passes" />;
+  if (status === "fail") return <X size={size} strokeWidth={2} className="fail" aria-label="fails" />;
+  if (status === "error") return <AlertTriangle size={size - 1} strokeWidth={2} className="warn" aria-label="error" />;
+  return <span className="claim-stale" aria-label="stale">○</span>;
+}
+
+function ClaimLine({ c }: { c: Check }) {
+  const approx = c.tol !== null || /~=|approx/.test(c.expr);
+  const parts: string[] = [];
+  if (c.lhs !== null && c.rhs !== null) parts.push(`${c.lhs} ${approx ? "≈" : "="} ${c.rhs}`);
+  if (c.err !== null && c.tol !== null) parts.push(`err ${fmtNum(c.err)}`);
+  if (c.tol !== null) parts.push(`tol ${fmtNum(c.tol)}`);
+  return (
+    <div className={`out-claim ${c.status}`}>
+      {claimGlyph(c.status)}
+      <span className="claim-label">{c.label || c.expr}</span>
+      {parts.length > 0 && <span className="claim-detail mono">{parts.join(" · ")}</span>}
+      {c.message && c.status !== "pass" && <span className="claim-msg">{c.message}</span>}
+    </div>
+  );
+}
+
+function ErrorOutput({ e }: { e: ErrorInfo }) {
+  return (
+    <div className="out-error" role="alert">
+      <div className="err-msg">{e.message || e.name}</div>
+      <div className="err-meta">
+        <span className="mono">{e.name}</span>
+        {e.line !== null && <span> · line {e.line}</span>}
+      </div>
+      {e.hint && <div className="err-hint">{e.hint}</div>}
+      {e.traceback.length > 0 && (
+        <details className="err-tb">
+          <summary>
+            <ChevronRight size={12} className="tb-chev" /> Traceback · {e.traceback.length} frame{e.traceback.length === 1 ? "" : "s"}
+          </summary>
+          <ol className="mono">
+            {e.traceback.map((f, i) => (
+              <li key={i}>
+                <span className="faint">{shortFile(f.file)}:{f.line}</span> in <span>{f.function}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function shortFile(f: string) {
+  const i = f.lastIndexOf("/");
+  return i >= 0 ? f.slice(i + 1) : f;
+}
+
+function ParamGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="glyph" aria-hidden="true">
+      <path d="M2 8h12" />
+      <circle cx="9.5" cy="8" r="2" />
+    </svg>
+  );
+}
+
+export function ObjectChip({ doc, o }: { doc: DocId; o: ObjectRecord }) {
+  const name = o.names[0] ?? "?";
+  const kind = o.views[0];
+  const onDragStart = (e: DragEvent) => {
+    if (!kind) return;
+    e.dataTransfer.setData(OBJECT_MIME, JSON.stringify({ doc, name, kind }));
+    e.dataTransfer.setData("text/plain", name);
+    e.dataTransfer.effectAllowed = "copy";
+  };
+  return (
+    <span
+      className={`chip out-obj ${o.status === "error" ? "errored" : ""}`}
+      role="button"
+      tabIndex={0}
+      draggable={!!kind}
+      title={kind ? `${o.summary}\nClick to open · drag into the scratchpad to embed` : o.summary}
+      onDragStart={onDragStart}
+      onClick={() => {
+        select({ oid: o.id, doc });
+        if (kind) openView(doc, name, kind);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && kind) openView(doc, name, kind);
+      }}
+    >
+      <span className="glyph">{FAMILY_GLYPH(o.type.name)}</span>
+      <span className="chip-name math">{mathName(name)}</span>
+      <span className="chip-type">{typeLabel(o.type)}</span>
+    </span>
+  );
+}
+
+// ── embedded views ──────────────────────────────────────────────────────────
+
+export interface EmbedProps {
+  doc: DocId;
+  name: string;
+  kind: string;
+  height: number;
+  state: Record<string, unknown>;
+  onShowSource(): void;
+  onRemove(): void;
+  onState?(s: Record<string, unknown>): void;
+}
+
+export function EmbeddedView(p: EmbedProps) {
+  const d = useApp((s) => s.open[p.doc]);
+  const obj = objectByName(d, p.name);
+  const kind = p.kind === "auto" ? (obj?.views[0] ?? p.kind) : p.kind;
+  const [state, setState] = useState(p.state);
+  const source = useMemo(() => (obj ? engineSource(obj) : null), [obj?.id, obj?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const h = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    window.addEventListener("mousedown", h);
+    return () => window.removeEventListener("mousedown", h);
+  }, [menu]);
+  const title = viewKind(kind)?.title ?? kind;
+  return (
+    <div className="embed" aria-label={`${title}: ${p.name}`}>
+      <ViewHost
+        kind={kind}
+        name={p.name}
+        object={obj ? { name: p.name, type: obj.type, summary: obj.summary, latex: obj.latex, facts: obj.facts, views: obj.views, queries: obj.queries } : undefined}
+        source={source}
+        state={state}
+        setState={(patch) =>
+          setState((s) => {
+            const n = { ...s, ...patch };
+            p.onState?.(n);
+            return n;
+          })
+        }
+        select={(item) => (obj ? select(item ? { oid: obj.id, doc: p.doc, item } : { oid: obj.id, doc: p.doc }) : undefined)}
+        setCursor={(c) => useApp.setState({ cursor: c })}
+        height={p.height}
+        emptyAction={
+          <button className="btn" onClick={() => runDoc(p.doc)}>
+            Run the scratchpad
+          </button>
+        }
+        actions={
+          <span className="embed-actions">
+            <button className="icon-btn" title="Pop out as a tab" aria-label="Pop out" onClick={() => openView(p.doc, p.name, kind, state)}>
+              <Maximize2 size={14} />
+            </button>
+            <span className="embed-menu-wrap" ref={menuRef}>
+              <button className="icon-btn" title="More" aria-label="More" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+                <MoreHorizontal size={15} />
+              </button>
+              {menu && (
+                <div className="embed-menu card" role="menu">
+                  <button role="menuitem" onClick={() => (setMenu(false), p.onShowSource())}>
+                    Show source
+                  </button>
+                  <button role="menuitem" disabled title="Not available yet">
+                    Freeze as figure
+                  </button>
+                  <button role="menuitem" className="danger" onClick={() => (setMenu(false), p.onRemove())}>
+                    Remove
+                  </button>
+                </div>
+              )}
+            </span>
+          </span>
+        }
+      />
+    </div>
+  );
+}
+
+export function FigureFrame({ caption, from }: { caption: string; from: string | null }) {
+  return (
+    <figure className="embed figure">
+      <div className="figure-body faint">
+        <span className="figure-tag">frozen</span>
+        {from ? `Snapshot of ${from}` : "Snapshot"}
+      </div>
+      {caption && <figcaption>{caption}</figcaption>}
+    </figure>
+  );
+}

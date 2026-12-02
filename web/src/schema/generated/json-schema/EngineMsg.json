@@ -1,0 +1,2700 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EngineMsg",
+  "description": "Messages the engine sends to a client: replies and events.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "welcome"
+        },
+        "workspace": {
+          "$ref": "#/$defs/WorkspaceId"
+        }
+      },
+      "required": [
+        "type",
+        "protocol",
+        "workspace",
+        "name",
+        "engine"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "ok"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "error"
+        }
+      },
+      "required": [
+        "type",
+        "message",
+        "code"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "docs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocSummary"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.list"
+        }
+      },
+      "required": [
+        "type",
+        "docs"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "doc": {
+          "$ref": "#/$defs/Document"
+        },
+        "text": {
+          "description": "The document's text, which the block index points into.",
+          "type": "string",
+          "default": ""
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.opened"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "diagnostics"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "edits": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/TextEdit"
+          }
+        },
+        "hash": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.changed"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "hash"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "status": {
+          "$ref": "#/$defs/ExecStatus"
+        },
+        "type": {
+          "type": "string",
+          "const": "cell.status"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "cell",
+        "status"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "output": {
+          "$ref": "#/$defs/CellOutput"
+        },
+        "type": {
+          "type": "string",
+          "const": "cell.output"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "cell",
+        "output"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "execution": {
+          "$ref": "#/$defs/CellExecution"
+        },
+        "type": {
+          "type": "string",
+          "const": "cell.done"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "execution"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "description": "The document's claims, in document order.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Check"
+          }
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObjectRecord"
+          }
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Param"
+          }
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Relation"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "objects.snapshot"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "objects",
+        "relations",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "object": {
+          "$ref": "#/$defs/ObjectRecord"
+        },
+        "type": {
+          "type": "string",
+          "const": "object.upsert"
+        }
+      },
+      "required": [
+        "type",
+        "object"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "$ref": "#/$defs/ObjectId"
+        },
+        "type": {
+          "type": "string",
+          "const": "object.remove"
+        }
+      },
+      "required": [
+        "type",
+        "oid"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "param": {
+          "$ref": "#/$defs/Param"
+        },
+        "type": {
+          "type": "string",
+          "const": "param.upsert"
+        }
+      },
+      "required": [
+        "type",
+        "param"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "result"
+        }
+      },
+      "$ref": "#/$defs/QueryResult",
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "type": {
+          "type": "string",
+          "const": "check.update"
+        }
+      },
+      "required": [
+        "type",
+        "check"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.started"
+        }
+      },
+      "required": [
+        "type",
+        "run"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.ended"
+        }
+      },
+      "required": [
+        "type",
+        "run"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "diagnostics"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "diagnostics"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/AgentSession"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.session"
+        }
+      },
+      "required": [
+        "type",
+        "session"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Proposal"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "proposal.list"
+        }
+      },
+      "required": [
+        "type",
+        "proposals"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "$ref": "#/$defs/Proposal"
+        },
+        "type": {
+          "type": "string",
+          "const": "proposal.new"
+        }
+      },
+      "required": [
+        "type",
+        "proposal"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "$ref": "#/$defs/Proposal"
+        },
+        "type": {
+          "type": "string",
+          "const": "proposal.update"
+        }
+      },
+      "required": [
+        "type",
+        "proposal"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "activity": {
+          "$ref": "#/$defs/Activity"
+        },
+        "type": {
+          "type": "string",
+          "const": "activity"
+        }
+      },
+      "required": [
+        "type",
+        "activity"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "activity": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Activity"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "activity.list"
+        }
+      },
+      "required": [
+        "type",
+        "activity"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/HostInfo"
+        },
+        "type": {
+          "type": "string",
+          "const": "host.state"
+        }
+      },
+      "required": [
+        "type",
+        "host"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Run"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "runs.list"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "runs"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "executions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellExecution"
+          }
+        },
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.detail"
+        }
+      },
+      "required": [
+        "type",
+        "run",
+        "executions"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Check"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "check.history"
+        }
+      },
+      "required": [
+        "type",
+        "history"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "host.info"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    }
+  ],
+  "$defs": {
+    "Activity": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ActivityAction"
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "at": {
+          "type": "string"
+        },
+        "detail": {
+          "default": null
+        },
+        "target": {
+          "$ref": "#/$defs/ActivityTarget"
+        },
+        "tool": {
+          "description": "The tool or message that caused it, e.g. `propose_edit`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "actor",
+        "action",
+        "tool",
+        "target"
+      ]
+    },
+    "ActivityAction": {
+      "type": "string",
+      "enum": [
+        "session",
+        "read",
+        "query",
+        "param.set",
+        "proposal",
+        "edit",
+        "run",
+        "check",
+        "snapshot",
+        "denied"
+      ]
+    },
+    "ActivityTarget": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "oid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProposalId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Actor": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "user"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "client": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "agent"
+            },
+            "name": {
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/AgentSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "name",
+            "client"
+          ]
+        }
+      ]
+    },
+    "AgentClient": {
+      "type": "string",
+      "enum": [
+        "mcp",
+        "acp"
+      ]
+    },
+    "AgentSession": {
+      "type": "object",
+      "properties": {
+        "client": {
+          "$ref": "#/$defs/AgentClient"
+        },
+        "id": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "name": {
+          "description": "As the agent reports it (`clientInfo.name` in MCP).",
+          "type": "string"
+        },
+        "permissions": {
+          "$ref": "#/$defs/Permissions"
+        },
+        "started": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionState"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspace": {
+          "$ref": "#/$defs/WorkspaceId"
+        }
+      },
+      "required": [
+        "id",
+        "client",
+        "name",
+        "started",
+        "workspace",
+        "permissions",
+        "state"
+      ]
+    },
+    "AgentSessionId": {
+      "description": "Agent session (`ag_`).",
+      "type": "string"
+    },
+    "ArrayDType": {
+      "type": "string",
+      "enum": [
+        "f64",
+        "f32",
+        "c128",
+        "c64",
+        "i64",
+        "i32",
+        "u8",
+        "bool"
+      ]
+    },
+    "ArrayRef": {
+      "description": "A binary array carried in the message's frames, referenced from the JSON payload.",
+      "type": "object",
+      "properties": {
+        "buffer": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "byteOffset": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "dtype": {
+          "$ref": "#/$defs/ArrayDType"
+        },
+        "shape": {
+          "description": "C order.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "buffer",
+        "dtype",
+        "shape"
+      ]
+    },
+    "Backend": {
+      "description": "A numeric or exact backend a host can use.",
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "devices": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "available"
+      ]
+    },
+    "Binding": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "oid": {
+          "description": "Resolved at runtime; never stored in the file.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "name"
+      ]
+    },
+    "Block": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "prose"
+            }
+          },
+          "$ref": "#/$defs/ProseBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cell"
+            }
+          },
+          "$ref": "#/$defs/CellBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "view"
+            }
+          },
+          "$ref": "#/$defs/ViewBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "figure"
+            }
+          },
+          "$ref": "#/$defs/FigureBlock",
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "CacheStatus": {
+      "type": "string",
+      "enum": [
+        "hit",
+        "miss"
+      ]
+    },
+    "CellBlock": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "description": "Set while an agent-written cell is unreviewed (`by=\"agent:…\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "defines": {
+          "description": "From static analysis; not stored in the file.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/CellId"
+        },
+        "lang": {
+          "$ref": "#/$defs/CellLang"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "options": {
+          "$ref": "#/$defs/CellOptions"
+        },
+        "range": {
+          "description": "Range of the whole fenced block, fences included.",
+          "$ref": "#/$defs/TextRange"
+        },
+        "reads": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string"
+        },
+        "source_range": {
+          "description": "Range of the source between the fences.",
+          "$ref": "#/$defs/TextRange"
+        }
+      },
+      "required": [
+        "id",
+        "lang",
+        "source",
+        "options",
+        "range",
+        "source_range"
+      ]
+    },
+    "CellExecution": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "defines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObjectId"
+          }
+        },
+        "duration_ms": {
+          "type": "number",
+          "format": "double"
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellOutput"
+          }
+        },
+        "run": {
+          "$ref": "#/$defs/RunId"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "source_hash": {
+          "description": "Hash of the cell source executed.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ExecStatus"
+        }
+      },
+      "required": [
+        "run",
+        "cell",
+        "seq",
+        "status",
+        "source_hash",
+        "duration_ms",
+        "outputs",
+        "defines"
+      ]
+    },
+    "CellId": {
+      "description": "Cell (`c_`), written into the document text.",
+      "type": "string"
+    },
+    "CellLang": {
+      "description": "Language of a cell. `th` cells are native (no host); see `04-native-language.md`.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "th",
+            "python"
+          ]
+        },
+        {
+          "description": "Any other fenced language: shown, never run.",
+          "type": "string"
+        }
+      ]
+    },
+    "CellOptions": {
+      "type": "object",
+      "properties": {
+        "hide": {
+          "$ref": "#/$defs/HidePolicy",
+          "default": "none"
+        },
+        "run": {
+          "$ref": "#/$defs/RunPolicy",
+          "default": "auto"
+        },
+        "timeout_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      }
+    },
+    "CellOutput": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "stream": {
+              "$ref": "#/$defs/Stream"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "stream",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "value"
+            },
+            "latex": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "oid": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ObjectId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "repr": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repr"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "check": {
+              "$ref": "#/$defs/CheckId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "check"
+            }
+          },
+          "required": [
+            "kind",
+            "check"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/ErrorInfo"
+            },
+            "kind": {
+              "type": "string",
+              "const": "error"
+            }
+          },
+          "required": [
+            "kind",
+            "error"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "rich"
+            },
+            "mime": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "mime",
+            "data"
+          ]
+        }
+      ]
+    },
+    "Check": {
+      "description": "A claim (`check …`), evaluated on every run that reaches it.",
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "err": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "expr": {
+          "description": "Source text of the claim.",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/CheckId"
+        },
+        "label": {
+          "type": "string"
+        },
+        "lhs": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "rhs": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "tol": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "id",
+        "doc",
+        "cell",
+        "label",
+        "expr",
+        "status",
+        "provenance"
+      ]
+    },
+    "CheckId": {
+      "description": "Check / claim (`chk_`).",
+      "type": "string"
+    },
+    "CheckStatus": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail",
+        "error",
+        "stale"
+      ]
+    },
+    "Confidence": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "numeric",
+        "heuristic"
+      ]
+    },
+    "Dep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/ParamId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "param"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/ObjectId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        }
+      ]
+    },
+    "Diagnostic": {
+      "description": "A problem found while indexing a document or analysing a cell.",
+      "type": "object",
+      "properties": {
+        "cell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        }
+      },
+      "required": [
+        "severity",
+        "message"
+      ]
+    },
+    "DocId": {
+      "description": "Document (`doc_`), stored in front matter.",
+      "type": "string"
+    },
+    "DocSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/DocId"
+        },
+        "path": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "title"
+      ]
+    },
+    "Document": {
+      "type": "object",
+      "properties": {
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Block"
+          }
+        },
+        "format": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hash": {
+          "description": "Hex SHA-256 of the file bytes.",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/DocId"
+        },
+        "params": {
+          "description": "Last-used param values from front matter, by param name.",
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "path": {
+          "description": "Relative to the workspace root, `/`-separated.",
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "title",
+        "format",
+        "blocks",
+        "hash"
+      ]
+    },
+    "EditPermission": {
+      "type": "string",
+      "enum": [
+        "never",
+        "propose",
+        "direct"
+      ]
+    },
+    "Effects": {
+      "type": "object",
+      "properties": {
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellId"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CheckId"
+          }
+        }
+      },
+      "required": [
+        "cells",
+        "checks"
+      ]
+    },
+    "EngineHome": {
+      "type": "string",
+      "enum": [
+        "engine"
+      ]
+    },
+    "ErrorInfo": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "traceback": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Frame"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "message"
+      ]
+    },
+    "ExecStatus": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "ok",
+        "error",
+        "cancelled",
+        "skipped"
+      ]
+    },
+    "Fact": {
+      "description": "A cheap, always-shown property (`order = 24`).",
+      "type": "object",
+      "properties": {
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "latex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tol": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "value": true
+      },
+      "required": [
+        "key",
+        "label",
+        "value",
+        "confidence"
+      ]
+    },
+    "FigureBlock": {
+      "type": "object",
+      "properties": {
+        "caption": {
+          "type": "string"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/FigureId"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "snapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SnapshotId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "caption",
+        "range"
+      ]
+    },
+    "FigureId": {
+      "description": "Figure block (`f_`).",
+      "type": "string"
+    },
+    "Frame": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "function": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file",
+        "line",
+        "function"
+      ]
+    },
+    "HidePolicy": {
+      "type": "string",
+      "enum": [
+        "none",
+        "code",
+        "output"
+      ]
+    },
+    "HostId": {
+      "description": "Host process (`h_`), new per process.",
+      "type": "string"
+    },
+    "HostInfo": {
+      "description": "A host process holding object values (data model §4.7).",
+      "type": "object",
+      "properties": {
+        "backends": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Backend"
+          }
+        },
+        "doc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "executable": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "language": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "state": {
+          "$ref": "#/$defs/HostState"
+        },
+        "version": {
+          "description": "Interpreter version, e.g. \"3.12.7\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "language",
+        "state",
+        "version",
+        "executable",
+        "pid"
+      ]
+    },
+    "HostState": {
+      "type": "string",
+      "enum": [
+        "starting",
+        "idle",
+        "busy",
+        "restarting",
+        "dead"
+      ]
+    },
+    "Hunk": {
+      "description": "One hunk of a proposal: a text edit plus what it replaced, so it can be re-anchored\nif the document changed elsewhere.",
+      "type": "object",
+      "properties": {
+        "before": {
+          "description": "The text the edit replaces, at proposal time.",
+          "type": "string"
+        },
+        "context": {
+          "description": "Up to 64 bytes of text just before the edit, at proposal time.",
+          "type": "string"
+        },
+        "decided": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "edit": {
+          "$ref": "#/$defs/TextEdit"
+        }
+      },
+      "required": [
+        "edit",
+        "before",
+        "context"
+      ]
+    },
+    "MathSpan": {
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": "boolean"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "source": {
+          "type": "string"
+        },
+        "syntax": {
+          "$ref": "#/$defs/MathSyntax"
+        }
+      },
+      "required": [
+        "range",
+        "display",
+        "syntax",
+        "source"
+      ]
+    },
+    "MathSyntax": {
+      "type": "string",
+      "enum": [
+        "latex",
+        "shorthand"
+      ]
+    },
+    "ObjectHome": {
+      "description": "Where an object's value lives.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostId"
+        },
+        {
+          "description": "`\"engine\"`: a native object computed by the engine itself.",
+          "$ref": "#/$defs/EngineHome"
+        }
+      ]
+    },
+    "ObjectId": {
+      "description": "Object (`o_`), stable per (document, defining cell, name).",
+      "type": "string"
+    },
+    "ObjectProvenance": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "doc",
+        "cell",
+        "line"
+      ]
+    },
+    "ObjectRecord": {
+      "type": "object",
+      "properties": {
+        "backend": {
+          "type": "string"
+        },
+        "deps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dep"
+          }
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "facts": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Fact"
+          }
+        },
+        "home": {
+          "$ref": "#/$defs/ObjectHome"
+        },
+        "id": {
+          "$ref": "#/$defs/ObjectId"
+        },
+        "latex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "provenance": {
+          "$ref": "#/$defs/ObjectProvenance"
+        },
+        "queries": {
+          "description": "Query kinds this object answers.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "$ref": "#/$defs/ObjectStatus"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/TypeRef"
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "views": {
+          "description": "View kinds that can show this object, best first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "names",
+        "home",
+        "type",
+        "version",
+        "summary",
+        "backend",
+        "provenance",
+        "deps",
+        "status"
+      ]
+    },
+    "ObjectStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "stale",
+        "error",
+        "computing"
+      ]
+    },
+    "Param": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/ParamValue"
+        },
+        "domain": {
+          "$ref": "#/$defs/ParamDomain"
+        },
+        "id": {
+          "$ref": "#/$defs/ParamId"
+        },
+        "kind": {
+          "$ref": "#/$defs/ParamKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "$ref": "#/$defs/ParamOwner"
+        },
+        "value": {
+          "$ref": "#/$defs/ParamValue"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "domain",
+        "value",
+        "default",
+        "owner"
+      ]
+    },
+    "ParamDomain": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hi": {
+              "type": "number",
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "interval"
+            },
+            "lo": {
+              "type": "number",
+              "format": "double"
+            },
+            "scale": {
+              "$ref": "#/$defs/Scale",
+              "default": "linear"
+            },
+            "step": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "required": [
+            "kind",
+            "lo",
+            "hi"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hi": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "kind": {
+              "type": "string",
+              "const": "integers"
+            },
+            "lo": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "kind",
+            "lo",
+            "hi"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "disc"
+            },
+            "radius": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "kind",
+            "radius"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hi": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "box"
+            },
+            "lo": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "lo",
+            "hi"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "options"
+            },
+            "options": {
+              "type": "array",
+              "items": true
+            }
+          },
+          "required": [
+            "kind",
+            "options"
+          ]
+        }
+      ]
+    },
+    "ParamId": {
+      "description": "Param (`p_`), stable per (defining cell, name).",
+      "type": "string"
+    },
+    "ParamKind": {
+      "type": "string",
+      "enum": [
+        "real",
+        "int",
+        "complex",
+        "vector",
+        "choice",
+        "bool"
+      ]
+    },
+    "ParamOwner": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        }
+      },
+      "required": [
+        "doc",
+        "cell"
+      ]
+    },
+    "ParamValue": {
+      "description": "`number | [re, im] | number[] | string | boolean`",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Permissions": {
+      "description": "What an agent session may do. Native (`th`) cells are pure computation and run under\n`query`; `run` governs code that runs on a host (Python).",
+      "type": "object",
+      "properties": {
+        "edit": {
+          "$ref": "#/$defs/EditPermission",
+          "default": "propose"
+        },
+        "params": {
+          "type": "boolean",
+          "default": true
+        },
+        "query": {
+          "type": "boolean",
+          "default": true
+        },
+        "read": {
+          "type": "boolean",
+          "default": true
+        },
+        "run": {
+          "$ref": "#/$defs/RunPermission",
+          "default": "ask"
+        }
+      }
+    },
+    "Preview": {
+      "description": "Results of evaluating the document as it would be with the proposal applied\n(native cells only; nothing is recorded).",
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PreviewCheck"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "checks",
+        "errors",
+        "objects",
+        "diagnostics"
+      ]
+    },
+    "PreviewCheck": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "lhs": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rhs": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        }
+      },
+      "required": [
+        "label",
+        "status"
+      ]
+    },
+    "Proposal": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "baseHash": {
+          "type": "string"
+        },
+        "created": {
+          "type": "string"
+        },
+        "decided": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "effects": {
+          "$ref": "#/$defs/Effects"
+        },
+        "hunks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Hunk"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/ProposalId"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "rationale": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "status": {
+          "$ref": "#/$defs/ProposalStatus"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "session",
+        "agent",
+        "doc",
+        "baseHash",
+        "hunks",
+        "summary",
+        "effects",
+        "preview",
+        "status",
+        "created"
+      ]
+    },
+    "ProposalId": {
+      "description": "Proposal (`pr_`).",
+      "type": "string"
+    },
+    "ProposalStatus": {
+      "type": "string",
+      "enum": [
+        "open",
+        "accepted",
+        "partially-accepted",
+        "rejected",
+        "stale"
+      ]
+    },
+    "ProseBlock": {
+      "type": "object",
+      "properties": {
+        "math": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MathSpan"
+          }
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        }
+      },
+      "required": [
+        "range",
+        "math"
+      ]
+    },
+    "Provenance": {
+      "type": "object",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "at": {
+          "description": "RFC 3339.",
+          "type": "string"
+        },
+        "via": {
+          "$ref": "#/$defs/Via"
+        }
+      },
+      "required": [
+        "actor",
+        "at",
+        "via"
+      ]
+    },
+    "QueryId": {
+      "description": "Query (`q_`), chosen by the client.",
+      "type": "string"
+    },
+    "QueryResult": {
+      "type": "object",
+      "properties": {
+        "buffers": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArrayRef"
+          }
+        },
+        "cache": {
+          "$ref": "#/$defs/CacheStatus"
+        },
+        "oid": {
+          "$ref": "#/$defs/ObjectId"
+        },
+        "payload": true,
+        "query": {
+          "$ref": "#/$defs/QueryId"
+        },
+        "status": {
+          "$ref": "#/$defs/ResultStatus"
+        },
+        "timing": {
+          "$ref": "#/$defs/Timing"
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "query",
+        "oid",
+        "version",
+        "status",
+        "payload",
+        "timing",
+        "cache"
+      ]
+    },
+    "Relation": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/ObjectId"
+        },
+        "kind": {
+          "$ref": "#/$defs/RelationKind"
+        },
+        "to": {
+          "$ref": "#/$defs/ObjectId"
+        }
+      },
+      "required": [
+        "kind",
+        "from",
+        "to"
+      ]
+    },
+    "RelationKind": {
+      "type": "string",
+      "enum": [
+        "element-of",
+        "subgroup-of",
+        "quotient-of",
+        "derived-from",
+        "restriction-of",
+        "image-of"
+      ]
+    },
+    "ResultStatus": {
+      "type": "string",
+      "enum": [
+        "partial",
+        "final",
+        "cancelled",
+        "error"
+      ]
+    },
+    "Run": {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "doc_hash": {
+          "description": "Hash of the document text the run executed.",
+          "type": "string"
+        },
+        "ended": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/RunId"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "started": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStatus"
+        }
+      },
+      "required": [
+        "id",
+        "doc",
+        "started",
+        "status",
+        "doc_hash",
+        "provenance",
+        "pinned"
+      ]
+    },
+    "RunId": {
+      "description": "Run (`run_`).",
+      "type": "string"
+    },
+    "RunPermission": {
+      "type": "string",
+      "enum": [
+        "never",
+        "ask",
+        "allowed"
+      ]
+    },
+    "RunPolicy": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "manual",
+        "never"
+      ]
+    },
+    "RunStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "ok",
+        "error",
+        "crashed",
+        "cancelled"
+      ]
+    },
+    "Scale": {
+      "type": "string",
+      "enum": [
+        "linear",
+        "log"
+      ]
+    },
+    "SessionState": {
+      "type": "string",
+      "enum": [
+        "connected",
+        "idle",
+        "disconnected"
+      ]
+    },
+    "Severity": {
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ]
+    },
+    "SnapshotId": {
+      "description": "Snapshot (`snap_`).",
+      "type": "string"
+    },
+    "Stream": {
+      "type": "string",
+      "enum": [
+        "stdout",
+        "stderr"
+      ]
+    },
+    "TextEdit": {
+      "description": "A text patch against a document version (`baseHash`).",
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "range",
+        "text"
+      ]
+    },
+    "TextRange": {
+      "description": "Byte range in the document text, `[start, end)`.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "Timing": {
+      "type": "object",
+      "properties": {
+        "computeMs": {
+          "type": "number",
+          "format": "double"
+        },
+        "queuedMs": {
+          "type": "number",
+          "format": "double"
+        },
+        "transferBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "queuedMs",
+        "computeMs",
+        "transferBytes"
+      ]
+    },
+    "TypeRef": {
+      "description": "A mathematical type with parameters, e.g. `LinearMap{n: 3, m: 3, ring: \"R\"}`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Via": {
+      "type": "string",
+      "enum": [
+        "app",
+        "mcp",
+        "acp",
+        "cli"
+      ]
+    },
+    "ViewBlock": {
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/ViewId"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "state": {
+          "description": "The YAML body as parsed JSON, or `{\"external\": true}`."
+        },
+        "view_kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "bindings",
+        "view_kind",
+        "state",
+        "range"
+      ]
+    },
+    "ViewId": {
+      "description": "View block (`v_`), written into the document text.",
+      "type": "string"
+    },
+    "WorkspaceId": {
+      "description": "Workspace (`ws_`), stored in `theorize.toml`.",
+      "type": "string"
+    }
+  }
+}

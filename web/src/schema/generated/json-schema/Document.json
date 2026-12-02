@@ -1,0 +1,420 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Document",
+  "type": "object",
+  "properties": {
+    "blocks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Block"
+      }
+    },
+    "format": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "hash": {
+      "description": "Hex SHA-256 of the file bytes.",
+      "type": "string"
+    },
+    "id": {
+      "$ref": "#/$defs/DocId"
+    },
+    "params": {
+      "description": "Last-used param values from front matter, by param name.",
+      "type": "object",
+      "additionalProperties": true,
+      "default": {}
+    },
+    "path": {
+      "description": "Relative to the workspace root, `/`-separated.",
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "path",
+    "title",
+    "format",
+    "blocks",
+    "hash"
+  ],
+  "$defs": {
+    "Binding": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "oid": {
+          "description": "Resolved at runtime; never stored in the file.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "name"
+      ]
+    },
+    "Block": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "prose"
+            }
+          },
+          "$ref": "#/$defs/ProseBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cell"
+            }
+          },
+          "$ref": "#/$defs/CellBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "view"
+            }
+          },
+          "$ref": "#/$defs/ViewBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "figure"
+            }
+          },
+          "$ref": "#/$defs/FigureBlock",
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "CellBlock": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "description": "Set while an agent-written cell is unreviewed (`by=\"agent:…\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "defines": {
+          "description": "From static analysis; not stored in the file.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/CellId"
+        },
+        "lang": {
+          "$ref": "#/$defs/CellLang"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "options": {
+          "$ref": "#/$defs/CellOptions"
+        },
+        "range": {
+          "description": "Range of the whole fenced block, fences included.",
+          "$ref": "#/$defs/TextRange"
+        },
+        "reads": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string"
+        },
+        "source_range": {
+          "description": "Range of the source between the fences.",
+          "$ref": "#/$defs/TextRange"
+        }
+      },
+      "required": [
+        "id",
+        "lang",
+        "source",
+        "options",
+        "range",
+        "source_range"
+      ]
+    },
+    "CellId": {
+      "description": "Cell (`c_`), written into the document text.",
+      "type": "string"
+    },
+    "CellLang": {
+      "description": "Language of a cell. `th` cells are native (no host); see `04-native-language.md`.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "th",
+            "python"
+          ]
+        },
+        {
+          "description": "Any other fenced language: shown, never run.",
+          "type": "string"
+        }
+      ]
+    },
+    "CellOptions": {
+      "type": "object",
+      "properties": {
+        "hide": {
+          "$ref": "#/$defs/HidePolicy",
+          "default": "none"
+        },
+        "run": {
+          "$ref": "#/$defs/RunPolicy",
+          "default": "auto"
+        },
+        "timeout_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      }
+    },
+    "DocId": {
+      "description": "Document (`doc_`), stored in front matter.",
+      "type": "string"
+    },
+    "FigureBlock": {
+      "type": "object",
+      "properties": {
+        "caption": {
+          "type": "string"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/FigureId"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "snapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SnapshotId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "caption",
+        "range"
+      ]
+    },
+    "FigureId": {
+      "description": "Figure block (`f_`).",
+      "type": "string"
+    },
+    "HidePolicy": {
+      "type": "string",
+      "enum": [
+        "none",
+        "code",
+        "output"
+      ]
+    },
+    "MathSpan": {
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": "boolean"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "source": {
+          "type": "string"
+        },
+        "syntax": {
+          "$ref": "#/$defs/MathSyntax"
+        }
+      },
+      "required": [
+        "range",
+        "display",
+        "syntax",
+        "source"
+      ]
+    },
+    "MathSyntax": {
+      "type": "string",
+      "enum": [
+        "latex",
+        "shorthand"
+      ]
+    },
+    "ObjectId": {
+      "description": "Object (`o_`), stable per (document, defining cell, name).",
+      "type": "string"
+    },
+    "ProseBlock": {
+      "type": "object",
+      "properties": {
+        "math": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MathSpan"
+          }
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        }
+      },
+      "required": [
+        "range",
+        "math"
+      ]
+    },
+    "RunPolicy": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "manual",
+        "never"
+      ]
+    },
+    "SnapshotId": {
+      "description": "Snapshot (`snap_`).",
+      "type": "string"
+    },
+    "TextRange": {
+      "description": "Byte range in the document text, `[start, end)`.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "ViewBlock": {
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/ViewId"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "state": {
+          "description": "The YAML body as parsed JSON, or `{\"external\": true}`."
+        },
+        "view_kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "bindings",
+        "view_kind",
+        "state",
+        "range"
+      ]
+    },
+    "ViewId": {
+      "description": "View block (`v_`), written into the document text.",
+      "type": "string"
+    }
+  }
+}

@@ -16,7 +16,7 @@ use std::time::Instant;
 use theorize_schema::document::{
     Block, CellBlock, CellLang, Diagnostic, Document, RunPolicy, Severity, TextEdit,
 };
-use theorize_schema::protocol::{ClientMsg, DocRef, DocSummary, EngineMsg};
+use theorize_schema::protocol::{Autorun, ClientMsg, DocRef, DocSummary, EngineMsg};
 use theorize_schema::records::{
     Actor, CellExecution, CellOutput, Check, ErrorInfo, ExecStatus, Provenance, Run, RunStatus, Via,
 };
@@ -264,6 +264,7 @@ impl Engine {
                 EngineMsg::DocOpened {
                     doc: st.ix.doc.clone(),
                     diagnostics: self.diagnostics(&id),
+                    text: st.text.clone(),
                 }
                 .into()
             }
@@ -271,10 +272,46 @@ impl Engine {
                 doc,
                 edits,
                 base_hash,
+                autorun,
             } => {
-                self.edit_document(&doc, &edits, &base_hash)?;
+                self.edit_document_with(&doc, &edits, &base_hash, autorun)?;
                 EngineMsg::Ok {}.into()
             }
+            ClientMsg::DocCreate { path, text } => {
+                let id = self.create_document(&path, text.as_deref())?;
+                let st = &self.docs[&id];
+                EngineMsg::DocOpened {
+                    doc: st.ix.doc.clone(),
+                    diagnostics: self.diagnostics(&id),
+                    text: st.text.clone(),
+                }
+                .into()
+            }
+            ClientMsg::RunsList { doc, limit } => EngineMsg::RunsListMsg {
+                runs: self.records.runs(&doc, limit as usize)?,
+                doc,
+            }
+            .into(),
+            ClientMsg::RunGet { run } => {
+                let r = self
+                    .records
+                    .run(&run)?
+                    .ok_or_else(|| Error::Query(format!("no run {run}")))?;
+                EngineMsg::RunDetail {
+                    executions: self.records.executions(&run)?,
+                    run: r,
+                }
+                .into()
+            }
+            ClientMsg::CheckHistory { check } => EngineMsg::CheckHistoryMsg {
+                history: self.records.check_history(&check)?,
+            }
+            .into(),
+            ClientMsg::HostInfo { doc } => EngineMsg::HostInfoMsg {
+                host: self.host_info(&doc),
+                doc,
+            }
+            .into(),
             ClientMsg::DocSave { doc } => {
                 self.save_document(&doc)?;
                 EngineMsg::Ok {}.into()
@@ -405,6 +442,44 @@ impl Engine {
 
     /// Apply text edits made against `base_hash`; in reactive mode, re-run changed cells.
     pub fn edit_document(&mut self, id: &DocId, edits: &[TextEdit], base_hash: &str) -> Result<()> {
+        self.edit_document_with(id, edits, base_hash, Autorun::All)
+    }
+
+    /// Create a scratchpad file (it must not exist) and open it.
+    pub fn create_document(&mut self, path: &str, text: Option<&str>) -> Result<DocId> {
+        if !path.ends_with(".md") {
+            return Err(Error::Workspace(
+                "scratchpads are Markdown files (`.md`)".into(),
+            ));
+        }
+        let abs = self.ws.resolve(path)?;
+        if abs.exists() {
+            return Err(Error::Workspace(format!("{path} already exists")));
+        }
+        if let Some(dir) = abs.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let title = std::path::Path::new(path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().replace(['-', '_'], " "))
+            .unwrap_or_default();
+        let body = text
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("# {title}\n\n"));
+        std::fs::write(&abs, body)?;
+        self.open_document(&DocRef::Path {
+            path: path.to_owned(),
+        })
+    }
+
+    /// [`Engine::edit_document`], choosing which changed cells re-run.
+    pub fn edit_document_with(
+        &mut self,
+        id: &DocId,
+        edits: &[TextEdit],
+        base_hash: &str,
+        autorun: Autorun,
+    ) -> Result<()> {
         let st = self
             .docs
             .get_mut(id)
@@ -417,33 +492,42 @@ impl Engine {
         }
         let text = docs::apply_edits(&st.text, edits).map_err(Error::BadEdit)?;
         let mut ix = docs::index(&st.ix.doc.path, &text);
+        // The client's edits first; then, as a second change, the IDs the engine wrote
+        // into new cells (`{#c_…}`), so clients can apply both in order.
+        let mut changes = vec![(ix.doc.hash.clone(), edits.to_vec())];
         let text = if ix.id_edits.is_empty() {
             text
         } else {
-            let t = docs::apply_edits(&text, &ix.id_edits).map_err(Error::BadEdit)?;
+            let id_edits = std::mem::take(&mut ix.id_edits);
+            let t = docs::apply_edits(&text, &id_edits).map_err(Error::BadEdit)?;
             ix = docs::index(&st.ix.doc.path, &t);
+            changes.push((ix.doc.hash.clone(), id_edits));
             t
         };
         st.text = text;
         st.ix = ix;
         st.dirty = true;
         analyse(st);
-        let hash = st.ix.doc.hash.clone();
-        self.emit(EngineMsg::DocChanged {
-            doc: id.clone(),
-            hash,
-            edits: Some(edits.to_vec()),
-        });
+        for (hash, edits) in changes {
+            self.emit(EngineMsg::DocChanged {
+                doc: id.clone(),
+                hash,
+                edits: Some(edits),
+            });
+        }
         self.emit(EngineMsg::Diagnostics {
             doc: id.clone(),
             diagnostics: self.diagnostics(id),
         });
-        if self.ws.config.execution.mode == theorize_schema::workspace::ExecutionMode::Reactive {
+        if self.ws.config.execution.mode == theorize_schema::workspace::ExecutionMode::Reactive
+            && autorun != Autorun::None
+        {
             let st = &self.docs[id];
             let changed: Vec<CellId> = st
                 .cells()
                 .filter(|c| {
                     c.options.run == RunPolicy::Auto
+                        && (autorun == Autorun::All || c.lang == CellLang::Th)
                         && st.last_run_hash.get(&c.id)
                             != Some(&docs::sha256_hex(c.source.as_bytes()))
                 })
@@ -849,6 +933,7 @@ impl Engine {
             objects: self.objects(doc),
             relations: vec![],
             params: self.params(doc),
+            checks: self.checks(doc),
         })
     }
 

@@ -1,0 +1,101 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.view-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--rule);
+  flex: none;
+}
+.view-head .grow {
+  flex: 1;
+}
+.view-title {
+  font-size: 15px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.view-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--ground);
+}
+.view-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  justify-items: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.view-error {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  padding: 10px 12px;
+}
+/* shared bits for view kinds */
+.view-tools {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: rgba(21, 23, 27, 0.9);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-control);
+  z-index: 2;
+}
+.view-legend {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 6px 8px;
+  background: rgba(21, 23, 27, 0.9);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-control);
+  font-size: 12px;
+  color: var(--muted);
+  z-index: 2;
+}
+.view-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 50% 100%;
+  animation: view-progress 1s linear infinite;
+  z-index: 3;
+}
+@keyframes view-progress {
+  from {
+    background-position: -50% 0;
+  }
+  to {
+    background-position: 150% 0;
+  }
+}
+.view-busy canvas {
+  opacity: 0.6;
+  transition: opacity 120ms 300ms;
+}

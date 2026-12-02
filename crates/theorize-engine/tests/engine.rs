@@ -284,3 +284,76 @@ fn ids_are_written_on_open() {
     assert!(text.starts_with("---\nid: doc_"));
     assert_eq!(text.matches("```th {#c_").count(), 3);
 }
+
+#[test]
+fn queries_for_the_app_views() {
+    let text = "# Q\n\n```th\nA = mat(1, 2, 3; 4, 5, 6)\nh(x, y) = x^2 + y^2\nm(x) := 3.5*x*(1 - x)\nF(x, y) = (-y, x)\ng(z) = z^2\n```\n";
+    let (_tmp, mut e, doc) = setup(text);
+    e.run_document(&doc).unwrap();
+    let oid = |e: &Engine, n: &str| e.object_by_name(&doc, n).unwrap().id;
+    let payload = |o: &theorize_engine::Outgoing| match &o.msg {
+        EngineMsg::Result(r) => r.payload.clone(),
+        m => panic!("{m:?}"),
+    };
+    let floats = |b: &[u8]| -> Vec<f64> {
+        b.chunks(8)
+            .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
+            .collect()
+    };
+
+    // Matrix entries, row-major.
+    let a = oid(&e, "A");
+    let out = e
+        .query(&q(&a, "structure.entries", serde_json::json!({})))
+        .unwrap();
+    assert_eq!(payload(&out)["rows"], 2);
+    assert_eq!(floats(&out.frames[0]), vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+
+    // Several contour levels in one query.
+    let h = oid(&e, "h");
+    let out = e
+        .query(&q(
+            &h,
+            "contour",
+            serde_json::json!({ "levels": [0.5, 1.0, 2.0] }),
+        ))
+        .unwrap();
+    let sets = payload(&out);
+    assert_eq!(sets.as_array().unwrap().len(), 3);
+    assert!(!sets[1]["curves"].as_array().unwrap().is_empty());
+
+    // Values at points (fields give 2 per point; complex functions re, im).
+    let f = oid(&e, "F");
+    let out = e
+        .query(&q(
+            &f,
+            "sample.points",
+            serde_json::json!({ "points": [[1, 0], [0, 2]] }),
+        ))
+        .unwrap();
+    assert_eq!(floats(&out.frames[0]), vec![-0.0, 1.0, -2.0, 0.0]);
+    let g = oid(&e, "g");
+    let out = e
+        .query(&q(
+            &g,
+            "sample.points",
+            serde_json::json!({ "points": [[0, 1]] }),
+        ))
+        .unwrap();
+    assert_eq!(floats(&out.frames[0]), vec![-1.0, 0.0]);
+
+    // 1-D maps sample like functions; complex functions bring their GLSL library.
+    let m = oid(&e, "m");
+    let mut qm = q(&m, "sample.grid1d", serde_json::json!({}));
+    qm.region = Some(Region {
+        lo: vec![0.0],
+        hi: vec![1.0],
+    });
+    qm.resolution = Some(vec![3]);
+    let out = e.query(&qm).unwrap();
+    assert_eq!(floats(&out.frames[1]), vec![0.0, 0.875, 0.0]);
+    let out = e
+        .query(&q(&g, "expr.compile", serde_json::json!({})))
+        .unwrap();
+    assert!(payload(&out)["lib"].as_str().unwrap().contains("vec2"));
+}

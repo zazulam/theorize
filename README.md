@@ -6,7 +6,30 @@ An Integrated Math Environment: a desktop app where you write mathematical ideas
 - **Hosts:** Python (PyTorch first, JAX optional, Sage for deep algebra) for values the engine can't hold itself.
 - **Clients:** the desktop app (Tauri + TypeScript), the `theorize` CLI, and agents via MCP; the app embeds agents via ACP.
 
-Status: **P2, Python host.** The engine runs native and Python scratchpads headlessly and serves them to any MCP agent; the desktop app comes next.
+Status: **P3, the app.** A macOS desktop app over the engine: live scratchpads, views, params, claims, runs, Explore. The agent panel comes next.
+
+## The app
+
+```sh
+just app            # build the web UI and the macOS app bundle (target/release/bundle/macos/Theorize.app)
+just dev            # or: run it against the Vite dev server (hot reload)
+```
+
+The launcher opens a folder, makes a new workspace, or copies an example (Hopf bifurcation; a tour of native maths). In a workspace:
+- **Scratchpads:** live-rendered Markdown with typeset maths (`$…$`, LaTeX or shorthand), and `th` and Python cells.
+  - Native cells re-run as you type. Python runs on ⇧↵ or **Run**.
+  - Below each cell: object chips, output, claims and errors.
+- **Views** of every object, opened from a chip, the Objects list, or automatically for a scratchpad's first object; or embedded in the text with `::: view`. Kinds:
+  - phase plane, plot, contour, surface, curve, cobweb, orbit;
+  - domain colouring, linear map, matrix, spectrum;
+  - Cayley graph, multiplication table, subgroup lattice, with selection linked between them.
+- **Parameters** as sliders: animate, sweep (claims across a range).
+- **Inspector** for the selection; **Claims** and **Runs** (open one, or ⇧-click two to compare).
+- **Explore:** the maths modules with a formula box and presets, computed in the page by WebAssembly. **Open as scratchpad** turns one into a scratchpad.
+
+The engine runs inside the app and also serves the workspace socket, so `theorize proposals`, `theorize mcp` clients and agents attach to the same engine.
+
+For browser development: `theorize serve --http 127.0.0.1:7357` in a workspace, `cd web && npx vite`, then open `http://localhost:5173/?ws=ws://127.0.0.1:7357&token=$(cat .theorize/engine.token)`. `?gallery` shows every view kind on sample objects; `?explore` is Explore.
 
 ## Try it
 
@@ -91,9 +114,11 @@ Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose
 | `theorize-mcp` | the MCP server: tools, resources, permissions |
 | `theorize-cli` | the `theorize` binary |
 | `theorize-wasm` | WebAssembly bindings of the native runtime for the app |
+| `theorize-app` | the macOS app (Tauri 2): the engine in-process, launcher, Python setup |
 | `python/theorize` | the Python host and the `th` API (embedded in the engine; no install needed) |
+| `web/` | the app's UI (React 19, TypeScript, CodeMirror 6, KaTeX; Canvas2D/WebGL views), generated types in `web/src/schema/generated` |
 
-`just test`, `just check` and `just example` run the usual tasks. The Python tests make `target/test-python` with uv the first time; `just test-torch` adds torch to it.
+`just test`, `just check` and `just example` run the usual tasks; `just e2e` runs the app's core flows in Chrome against a real engine. The Python tests make `target/test-python` with uv the first time; `just test-torch` adds torch to it.
 
 ## Design documents
 The design documents (decision log, product design, technical design, data model) are kept locally in `docs/` and are not committed.

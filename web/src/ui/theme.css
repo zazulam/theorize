@@ -1,0 +1,267 @@
+/* Blackboard theme (product design §9). Tokens are defined by role, so a light theme
+   later is another token block. */
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/stix-two-text/400.css";
+@import "@fontsource/stix-two-text/600.css";
+@import "@fontsource/stix-two-text/400-italic.css";
+@import "katex/dist/katex.min.css";
+
+:root {
+  --ground: #0f1013;
+  --panel: #15171b;
+  --raised: #1d2026;
+  --rule: #2a2e35;
+  --ink: #ece8df;
+  --ink-2: #d9d5cc;
+  --muted: #a3a6ad;
+  --faint: #7d818a;
+  --deep: #0a0b0d;
+
+  --accent: #8cc8ff;
+  --accent-2: #b9dcff;
+  --pass: #7fd6a0;
+  --agent: #b9a3ff;
+  --fail: #ff7b6b;
+  --warn: #f2c46b;
+  --series-1: #ff7b6b;
+  --series-2: #8cc8ff;
+  /* categorical: 8 hues of equal lightness */
+  --cat-1: #ff8f7a;
+  --cat-2: #f2c46b;
+  --cat-3: #a9d66f;
+  --cat-4: #6fd6b5;
+  --cat-5: #8cc8ff;
+  --cat-6: #b9a3ff;
+  --cat-7: #f09ad0;
+  --cat-8: #d6b48c;
+
+  --font-ui: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-math: "STIX Two Text", Georgia, serif;
+
+  --r-control: 6px;
+  --r-card: 8px;
+  --r-dialog: 10px;
+  --fade: 120ms;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: var(--ground);
+  color: var(--ink);
+  font: 14px/1.45 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgba(140, 200, 255, 0.28);
+}
+
+/* scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--rule);
+  border-radius: 6px;
+  border: 2px solid var(--ground);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.math {
+  font-family: var(--font-math);
+}
+.muted {
+  color: var(--muted);
+}
+.faint {
+  color: var(--faint);
+}
+
+/* ── controls ──────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--rule);
+  background: var(--raised);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.btn:hover {
+  border-color: #3a3f48;
+  background: #23262d;
+}
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.seg button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b1420;
+  font-weight: 500;
+}
+.btn.primary:hover {
+  background: var(--accent-2);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.btn.ghost:hover {
+  background: var(--raised);
+}
+.btn.danger {
+  color: var(--fail);
+}
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-control);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.icon-btn:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+.icon-btn.active {
+  color: var(--accent);
+  background: rgba(140, 200, 255, 0.1);
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-control);
+  overflow: hidden;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 9px;
+  height: 24px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg button + button {
+  border-left: 1px solid var(--rule);
+}
+.seg button.on {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+input.field,
+select.field,
+textarea.field {
+  height: 28px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--rule);
+  background: var(--deep);
+  color: var(--ink);
+  padding: 0 8px;
+  font: 13px var(--font-ui);
+}
+input.field:focus,
+textarea.field:focus,
+select.field:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.section-label {
+  font: 600 11px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.chip .glyph {
+  color: var(--accent);
+  font-family: var(--font-math);
+}
+
+.pass {
+  color: var(--pass);
+}
+.fail {
+  color: var(--fail);
+}
+.warn {
+  color: var(--warn);
+}
+.agent {
+  color: var(--agent);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+}
+
+.kbd {
+  font: 11px var(--font-mono);
+  color: var(--faint);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0 4px;
+}

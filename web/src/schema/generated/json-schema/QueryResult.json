@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QueryResult",
+  "type": "object",
+  "properties": {
+    "buffers": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ArrayRef"
+      }
+    },
+    "cache": {
+      "$ref": "#/$defs/CacheStatus"
+    },
+    "oid": {
+      "$ref": "#/$defs/ObjectId"
+    },
+    "payload": true,
+    "query": {
+      "$ref": "#/$defs/QueryId"
+    },
+    "status": {
+      "$ref": "#/$defs/ResultStatus"
+    },
+    "timing": {
+      "$ref": "#/$defs/Timing"
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "query",
+    "oid",
+    "version",
+    "status",
+    "payload",
+    "timing",
+    "cache"
+  ],
+  "$defs": {
+    "ArrayDType": {
+      "type": "string",
+      "enum": [
+        "f64",
+        "f32",
+        "c128",
+        "c64",
+        "i64",
+        "i32",
+        "u8",
+        "bool"
+      ]
+    },
+    "ArrayRef": {
+      "description": "A binary array carried in the message's frames, referenced from the JSON payload.",
+      "type": "object",
+      "properties": {
+        "buffer": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "byteOffset": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "dtype": {
+          "$ref": "#/$defs/ArrayDType"
+        },
+        "shape": {
+          "description": "C order.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "buffer",
+        "dtype",
+        "shape"
+      ]
+    },
+    "CacheStatus": {
+      "type": "string",
+      "enum": [
+        "hit",
+        "miss"
+      ]
+    },
+    "ObjectId": {
+      "description": "Object (`o_`), stable per (document, defining cell, name).",
+      "type": "string"
+    },
+    "QueryId": {
+      "description": "Query (`q_`), chosen by the client.",
+      "type": "string"
+    },
+    "ResultStatus": {
+      "type": "string",
+      "enum": [
+        "partial",
+        "final",
+        "cancelled",
+        "error"
+      ]
+    },
+    "Timing": {
+      "type": "object",
+      "properties": {
+        "computeMs": {
+          "type": "number",
+          "format": "double"
+        },
+        "queuedMs": {
+          "type": "number",
+          "format": "double"
+        },
+        "transferBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "queuedMs",
+        "computeMs",
+        "transferBytes"
+      ]
+    }
+  }
+}

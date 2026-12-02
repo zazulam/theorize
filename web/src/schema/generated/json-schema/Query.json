@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Query",
+  "type": "object",
+  "properties": {
+    "args": {
+      "default": null
+    },
+    "atVersion": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "coalesceKey": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "$ref": "#/$defs/QueryId"
+    },
+    "kind": {
+      "description": "e.g. `sample.grid2d`, `trajectory`, `analysis.fixedPoints`, `structure.table`.",
+      "type": "string"
+    },
+    "oid": {
+      "$ref": "#/$defs/ObjectId"
+    },
+    "priority": {
+      "$ref": "#/$defs/Priority",
+      "default": "visible"
+    },
+    "progressive": {
+      "type": "boolean",
+      "default": false
+    },
+    "region": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Region"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "resolution": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      }
+    }
+  },
+  "required": [
+    "id",
+    "oid",
+    "atVersion",
+    "kind"
+  ],
+  "$defs": {
+    "ObjectId": {
+      "description": "Object (`o_`), stable per (document, defining cell, name).",
+      "type": "string"
+    },
+    "Priority": {
+      "type": "string",
+      "enum": [
+        "interactive",
+        "visible",
+        "background"
+      ]
+    },
+    "QueryId": {
+      "description": "Query (`q_`), chosen by the client.",
+      "type": "string"
+    },
+    "Region": {
+      "type": "object",
+      "properties": {
+        "hi": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "lo": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "required": [
+        "lo",
+        "hi"
+      ]
+    }
+  }
+}

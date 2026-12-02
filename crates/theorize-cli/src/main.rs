@@ -49,7 +49,12 @@ enum Command {
     /// Run scratchpads (all of them if none given) and fail if any claim fails.
     Check { docs: Vec<PathBuf> },
     /// Serve the engine on the workspace socket.
-    Serve,
+    Serve {
+        /// Also serve WebSocket on this loopback address (for the web UI in a browser,
+        /// during development), e.g. 127.0.0.1:7357.
+        #[arg(long)]
+        http: Option<std::net::SocketAddr>,
+    },
     /// Serve the workspace to an AI agent over MCP (stdio); `mcp install` registers it.
     Mcp(agents::McpArgs),
     /// Review what agents proposed.
@@ -239,7 +244,7 @@ fn real_main() -> Result<ExitCode> {
             agents::activity(workspace_for(cli.workspace.as_deref())?, limit)?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Serve => {
+        Command::Serve { http } => {
             let ws = match &cli.workspace {
                 Some(w) => Workspace::open(w)?,
                 None => Workspace::discover(&std::env::current_dir()?)?,
@@ -250,10 +255,17 @@ fn real_main() -> Result<ExitCode> {
                 "Serving on {}",
                 theorize_engine::server::socket_path(&state).display()
             );
+            if let Some(a) = http {
+                eprintln!(
+                    "and on ws://{a} (token in {})",
+                    state.join("engine.token").display()
+                );
+            }
             let rt = tokio::runtime::Runtime::new()?;
+            let engine = std::sync::Arc::new(std::sync::Mutex::new(engine));
             rt.block_on(async {
                 tokio::select! {
-                    r = theorize_engine::server::serve(engine) => r.map_err(anyhow::Error::from),
+                    r = theorize_engine::server::serve_all(engine, http) => r.map_err(anyhow::Error::from),
                     _ = tokio::signal::ctrl_c() => Ok(()),
                 }
             })?;

@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ObjectRecord",
+  "type": "object",
+  "properties": {
+    "backend": {
+      "type": "string"
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Dep"
+      }
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "facts": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Fact"
+      }
+    },
+    "home": {
+      "$ref": "#/$defs/ObjectHome"
+    },
+    "id": {
+      "$ref": "#/$defs/ObjectId"
+    },
+    "latex": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "provenance": {
+      "$ref": "#/$defs/ObjectProvenance"
+    },
+    "queries": {
+      "description": "Query kinds this object answers.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "$ref": "#/$defs/ObjectStatus"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/TypeRef"
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "views": {
+      "description": "View kinds that can show this object, best first.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "names",
+    "home",
+    "type",
+    "version",
+    "summary",
+    "backend",
+    "provenance",
+    "deps",
+    "status"
+  ],
+  "$defs": {
+    "CellId": {
+      "description": "Cell (`c_`), written into the document text.",
+      "type": "string"
+    },
+    "Confidence": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "numeric",
+        "heuristic"
+      ]
+    },
+    "Dep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/ParamId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "param"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/ObjectId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        }
+      ]
+    },
+    "DocId": {
+      "description": "Document (`doc_`), stored in front matter.",
+      "type": "string"
+    },
+    "EngineHome": {
+      "type": "string",
+      "enum": [
+        "engine"
+      ]
+    },
+    "ErrorInfo": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "traceback": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Frame"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "message"
+      ]
+    },
+    "Fact": {
+      "description": "A cheap, always-shown property (`order = 24`).",
+      "type": "object",
+      "properties": {
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "latex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tol": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "value": true
+      },
+      "required": [
+        "key",
+        "label",
+        "value",
+        "confidence"
+      ]
+    },
+    "Frame": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "function": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file",
+        "line",
+        "function"
+      ]
+    },
+    "HostId": {
+      "description": "Host process (`h_`), new per process.",
+      "type": "string"
+    },
+    "ObjectHome": {
+      "description": "Where an object's value lives.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostId"
+        },
+        {
+          "description": "`\"engine\"`: a native object computed by the engine itself.",
+          "$ref": "#/$defs/EngineHome"
+        }
+      ]
+    },
+    "ObjectId": {
+      "description": "Object (`o_`), stable per (document, defining cell, name).",
+      "type": "string"
+    },
+    "ObjectProvenance": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/CellId"
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "doc",
+        "cell",
+        "line"
+      ]
+    },
+    "ObjectStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "stale",
+        "error",
+        "computing"
+      ]
+    },
+    "ParamId": {
+      "description": "Param (`p_`), stable per (defining cell, name).",
+      "type": "string"
+    },
+    "RunId": {
+      "description": "Run (`run_`).",
+      "type": "string"
+    },
+    "TypeRef": {
+      "description": "A mathematical type with parameters, e.g. `LinearMap{n: 3, m: 3, ring: \"R\"}`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  }
+}
