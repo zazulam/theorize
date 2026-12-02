@@ -1,0 +1,176 @@
+//! Documents (scratchpads) and their blocks (data model §3.2–3.5).
+//!
+//! The engine never re-serialises a document: blocks are an index over the text,
+//! with byte ranges, and edits are text patches.
+
+use crate::{CellId, DocId, FigureId, ObjectId, SnapshotId, ViewId};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
+
+/// Byte range in the document text, `[start, end)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct TextRange {
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Document {
+    pub id: DocId,
+    /// Relative to the workspace root, `/`-separated.
+    pub path: String,
+    pub title: String,
+    pub format: u32,
+    pub blocks: Vec<Block>,
+    /// Last-used param values from front matter, by param name.
+    #[serde(default)]
+    pub params: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Hex SHA-256 of the file bytes.
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Block {
+    Prose(ProseBlock),
+    Cell(CellBlock),
+    View(ViewBlock),
+    Figure(FigureBlock),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ProseBlock {
+    pub range: TextRange,
+    pub math: Vec<MathSpan>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum MathSyntax {
+    Latex,
+    Shorthand,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct MathSpan {
+    pub range: TextRange,
+    pub display: bool,
+    pub syntax: MathSyntax,
+    pub source: String,
+}
+
+/// Language of a cell. `th` cells are native (no host); see `04-native-language.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum CellLang {
+    Th,
+    Python,
+    /// Any other fenced language: shown, never run.
+    #[serde(untagged)]
+    Other(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum RunPolicy {
+    #[default]
+    Auto,
+    Manual,
+    Never,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum HidePolicy {
+    #[default]
+    None,
+    Code,
+    Output,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, TS)]
+pub struct CellOptions {
+    #[serde(default)]
+    pub run: RunPolicy,
+    #[serde(default)]
+    pub hide: HidePolicy,
+    #[serde(default)]
+    pub timeout_s: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct CellBlock {
+    pub id: CellId,
+    pub lang: CellLang,
+    pub name: Option<String>,
+    pub source: String,
+    pub options: CellOptions,
+    /// Range of the whole fenced block, fences included.
+    pub range: TextRange,
+    /// Range of the source between the fences.
+    pub source_range: TextRange,
+    /// Set while an agent-written cell is unreviewed (`by="agent:…"`).
+    pub by: Option<String>,
+    /// From static analysis; not stored in the file.
+    #[serde(default)]
+    pub defines: Vec<String>,
+    #[serde(default)]
+    pub reads: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Binding {
+    pub role: String,
+    pub name: String,
+    /// Resolved at runtime; never stored in the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oid: Option<ObjectId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ViewBlock {
+    pub id: ViewId,
+    pub bindings: Vec<Binding>,
+    pub view_kind: String,
+    pub height: Option<u32>,
+    /// The YAML body as parsed JSON, or `{"external": true}`.
+    pub state: serde_json::Value,
+    pub range: TextRange,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct FigureBlock {
+    pub id: FigureId,
+    pub from: Option<ViewId>,
+    pub snapshot: Option<SnapshotId>,
+    pub caption: String,
+    pub range: TextRange,
+}
+
+/// A text patch against a document version (`baseHash`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct TextEdit {
+    pub range: TextRange,
+    pub text: String,
+}
+
+/// A problem found while indexing a document or analysing a cell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Diagnostic {
+    pub severity: Severity,
+    pub message: String,
+    pub range: Option<TextRange>,
+    pub cell: Option<CellId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+    Info,
+}

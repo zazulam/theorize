@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+
+[workspace.dependencies]
+theorize-schema = { path = "crates/theorize-schema" }
+theorize-math = { path = "crates/theorize-math" }
+theorize-expr = { path = "crates/theorize-expr" }
+theorize-engine = { path = "crates/theorize-engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+thiserror = "2"
+num-complex = { version = "0.4", features = ["serde"] }
+proptest = "1"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 1

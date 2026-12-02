@@ -1,0 +1,17 @@
+[package]
+name = "theorize-schema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ts-rs = { version = "12.0.1", features = ["serde-json-impl", "no-serde-warnings"] }
+ulid = { version = "3.0.0", default-features = false }
+
+[features]
+default = ["ids"]
+# Fresh random IDs (`Id::new()`); off for WebAssembly builds that only read IDs.
+ids = ["ulid/std"]

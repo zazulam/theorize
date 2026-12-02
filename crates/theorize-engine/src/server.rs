@@ -1,0 +1,204 @@
+//! Client protocol server: WebSocket over the workspace's local socket
+//! (`.theorize/engine.sock`), with a token from `.theorize/engine.token`
+//! (technical design §6.4).
+//!
+//! Text frames carry JSON envelopes. A result with arrays goes as one binary frame:
+//! `[u32 header_len][JSON header][u32 n][u64 len, bytes]*` (little-endian).
+
+use crate::engine::{Engine, Outgoing};
+use crate::error::{Error, Result};
+use futures_util::{SinkExt, StreamExt};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use theorize_schema::protocol::{ClientMsg, EngineMsg, Envelope};
+use tokio::net::{UnixListener, UnixStream};
+use tokio_tungstenite::tungstenite::Message;
+
+pub fn socket_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("engine.sock")
+}
+
+pub fn token_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("engine.token")
+}
+
+/// Encode an outgoing message as a WebSocket frame.
+pub fn encode(id: String, re: Option<String>, out: &Outgoing) -> Message {
+    let env = Envelope {
+        id,
+        re,
+        msg: &out.msg,
+    };
+    let header = serde_json::to_vec(&env).expect("schema types serialise");
+    if out.frames.is_empty() {
+        return Message::Text(String::from_utf8(header).expect("JSON is UTF-8").into());
+    }
+    let mut buf = Vec::with_capacity(
+        header.len() + 8 + out.frames.iter().map(|f| f.len() + 8).sum::<usize>(),
+    );
+    buf.extend_from_slice(&(header.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&header);
+    buf.extend_from_slice(&(out.frames.len() as u32).to_le_bytes());
+    for f in &out.frames {
+        buf.extend_from_slice(&(f.len() as u64).to_le_bytes());
+        buf.extend_from_slice(f);
+    }
+    Message::Binary(buf.into())
+}
+
+/// Decode a binary frame into its JSON header and arrays.
+pub fn decode_binary(buf: &[u8]) -> Option<(serde_json::Value, Vec<Vec<u8>>)> {
+    let take = |at: &mut usize, n: usize| -> Option<&[u8]> {
+        let s = buf.get(*at..*at + n)?;
+        *at += n;
+        Some(s)
+    };
+    let mut at = 0;
+    let hl = u32::from_le_bytes(take(&mut at, 4)?.try_into().ok()?) as usize;
+    let header = serde_json::from_slice(take(&mut at, hl)?).ok()?;
+    let n = u32::from_le_bytes(take(&mut at, 4)?.try_into().ok()?) as usize;
+    let mut frames = Vec::with_capacity(n);
+    for _ in 0..n {
+        let len = u64::from_le_bytes(take(&mut at, 8)?.try_into().ok()?) as usize;
+        frames.push(take(&mut at, len)?.to_vec());
+    }
+    Some((header, frames))
+}
+
+fn random_token() -> String {
+    // Two ULIDs' worth of randomness is plenty for a same-user local socket.
+    format!("{}{}", ulid::Ulid::generate(), ulid::Ulid::generate()).to_lowercase()
+}
+
+/// Serve the engine on its socket until the process is stopped.
+pub async fn serve(engine: Engine) -> Result<()> {
+    let state = engine.workspace().ensure_state_dir()?;
+    let sock = socket_path(&state);
+    let _ = std::fs::remove_file(&sock);
+    let token = random_token();
+    write_private(&token_path(&state), &token)?;
+    let listener = UnixListener::bind(&sock)?;
+    set_private(&sock)?;
+    let engine = Arc::new(Mutex::new(engine));
+    tracing::info!(socket = %sock.display(), "engine listening");
+    loop {
+        let (stream, _) = listener.accept().await?;
+        let engine = engine.clone();
+        let token = token.clone();
+        tokio::spawn(async move {
+            if let Err(e) = connection(stream, engine, token).await {
+                tracing::debug!("connection ended: {e}");
+            }
+        });
+    }
+}
+
+async fn connection(stream: UnixStream, engine: Arc<Mutex<Engine>>, token: String) -> Result<()> {
+    let ws = tokio_tungstenite::accept_async(stream)
+        .await
+        .map_err(|e| Error::Protocol(e.to_string()))?;
+    let (mut tx, mut rx) = ws.split();
+    let mut events = engine.lock().expect("engine lock").subscribe();
+    let mut authed = false;
+    let mut seq: u64 = 0;
+    let mut next_id = move || {
+        seq += 1;
+        format!("e{seq}")
+    };
+    loop {
+        tokio::select! {
+            msg = rx.next() => {
+                let Some(msg) = msg else { break };
+                let msg = msg.map_err(|e| Error::Protocol(e.to_string()))?;
+                let text = match msg {
+                    Message::Text(t) => t.to_string(),
+                    Message::Close(_) => break,
+                    Message::Ping(_) | Message::Pong(_) => continue,
+                    _ => {
+                        tx.send(encode(next_id(), None, &EngineMsg::Error { message: "expected a text frame".into(), code: "protocol".into() }.into())).await.ok();
+                        continue;
+                    }
+                };
+                let env: Envelope<ClientMsg> = match serde_json::from_str(&text) {
+                    Ok(e) => e,
+                    Err(e) => {
+                        tx.send(encode(next_id(), None, &EngineMsg::Error { message: format!("bad message: {e}"), code: "protocol".into() }.into())).await.ok();
+                        continue;
+                    }
+                };
+                if !authed {
+                    match &env.msg {
+                        ClientMsg::Hello { token: Some(t), .. } if *t == token => authed = true,
+                        _ => {
+                            tx.send(encode(next_id(), Some(env.id), &EngineMsg::Error { message: "say hello with the token from .theorize/engine.token first".into(), code: "auth".into() }.into())).await.ok();
+                            break;
+                        }
+                    }
+                }
+                let reply = {
+                    let engine = engine.clone();
+                    let m = env.msg;
+                    tokio::task::spawn_blocking(move || engine.lock().expect("engine lock").handle(m)).await
+                        .map_err(|e| Error::Protocol(e.to_string()))?
+                };
+                // Events caused by this request go out before its reply.
+                loop {
+                    match events.try_recv() {
+                        Ok(ev) => tx.send(encode(next_id(), None, &ev)).await.map_err(|e| Error::Protocol(e.to_string()))?,
+                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
+                        Err(_) => break,
+                    }
+                }
+                let out = reply.unwrap_or_else(|e| EngineMsg::Error { message: e.to_string(), code: e.code().into() }.into());
+                tx.send(encode(next_id(), Some(env.id), &out)).await.map_err(|e| Error::Protocol(e.to_string()))?;
+            }
+            ev = events.recv(), if authed => {
+                match ev {
+                    Ok(out) => { tx.send(encode(next_id(), None, &out)).await.map_err(|e| Error::Protocol(e.to_string()))?; }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                        tx.send(encode(next_id(), None, &EngineMsg::Error { message: format!("{n} events dropped; resubscribe"), code: "lagged".into() }.into())).await.ok();
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_private(path: &Path, contents: &str) -> Result<()> {
+    std::fs::write(path, contents)?;
+    set_private(path)
+}
+
+#[cfg(unix)]
+fn set_private(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn set_private(_: &Path) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_frame_round_trip() {
+        let out = Outgoing {
+            msg: EngineMsg::Ok {},
+            frames: vec![Arc::new(vec![1, 2, 3]), Arc::new(vec![])],
+        };
+        let Message::Binary(b) = encode("e1".into(), Some("7".into()), &out) else {
+            panic!()
+        };
+        let (h, frames) = decode_binary(&b).unwrap();
+        assert_eq!(h["type"], "ok");
+        assert_eq!(h["re"], "7");
+        assert_eq!(frames, vec![vec![1, 2, 3], vec![]]);
+    }
+}

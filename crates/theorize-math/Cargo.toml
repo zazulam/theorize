@@ -1,0 +1,15 @@
+[package]
+name = "theorize-math"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+faer = { version = "0.24.4", default-features = false, features = ["std", "linalg"] }
+malachite = "0.15.0"
+num-complex.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

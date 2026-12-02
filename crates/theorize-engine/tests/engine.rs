@@ -1,0 +1,286 @@
+//! End-to-end engine tests on a temporary workspace with native scratchpads.
+
+use std::path::Path;
+use theorize_engine::Engine;
+use theorize_engine::workspace::Workspace;
+use theorize_schema::document::TextEdit;
+use theorize_schema::protocol::{ClientMsg, DocRef, EngineMsg};
+use theorize_schema::records::{CheckStatus, ExecStatus, RunStatus};
+use theorize_schema::session::{ParamValue, Query, Region};
+use theorize_schema::{DocId, QueryId};
+
+const HOPF: &str = r#"# Hopf
+
+```th
+mu = param(0.3, -1, 1)
+F(x, y) = (mu*x - y - x*(x^2 + y^2), x + mu*y - y*(x^2 + y^2))
+```
+
+```th
+J = jacobian(F, (0, 0))
+check tr(J) ~= 2*mu "trace"
+check det(J) > 1
+```
+
+```th
+G = S(4)
+A = mat(1, 2; 3, 4)
+check det(A) == -2 "det"
+```
+"#;
+
+fn setup(text: &str) -> (tempfile::TempDir, Engine, DocId) {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("t")).unwrap();
+    std::fs::write(tmp.path().join("hopf.md"), text).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let id = e
+        .open_document(&DocRef::Path {
+            path: "hopf.md".into(),
+        })
+        .unwrap();
+    (tmp, e, id)
+}
+
+fn status(e: &Engine, doc: &DocId, label: &str) -> CheckStatus {
+    e.checks(doc)
+        .into_iter()
+        .find(|c| c.label == label)
+        .unwrap_or_else(|| panic!("no claim {label}"))
+        .status
+}
+
+fn q(oid: &theorize_schema::ObjectId, kind: &str, args: serde_json::Value) -> Query {
+    Query {
+        id: QueryId::new(),
+        oid: oid.clone(),
+        at_version: 0,
+        kind: kind.into(),
+        args,
+        region: Some(Region {
+            lo: vec![-2.0, -2.0],
+            hi: vec![2.0, 2.0],
+        }),
+        resolution: Some(vec![16, 16]),
+        priority: Default::default(),
+        progressive: false,
+        coalesce_key: None,
+    }
+}
+
+#[test]
+fn run_params_and_reactivity() {
+    let (_tmp, mut e, doc) = setup(HOPF);
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(run.status, RunStatus::Ok);
+    assert_eq!(status(&e, &doc, "trace"), CheckStatus::Pass);
+    assert_eq!(status(&e, &doc, "det(J) > 1"), CheckStatus::Pass);
+    assert_eq!(status(&e, &doc, "det"), CheckStatus::Pass);
+    let j1 = e.object_by_name(&doc, "J").unwrap();
+    let g1 = e.object_by_name(&doc, "G").unwrap();
+
+    // Move mu: F and J re-run (new versions, same IDs); G's cell does not.
+    let mu = e.param_by_name(&doc, "mu").unwrap();
+    e.set_param(&mu.id, ParamValue::Number(-0.5)).unwrap();
+    let j2 = e.object_by_name(&doc, "J").unwrap();
+    assert_eq!(j2.id, j1.id);
+    assert!(j2.version > j1.version);
+    assert_eq!(e.object_by_name(&doc, "G").unwrap().version, g1.version);
+    assert_eq!(status(&e, &doc, "trace"), CheckStatus::Pass);
+    assert!(
+        e.set_param(&mu.id, ParamValue::Number(5.0)).is_err(),
+        "out of domain"
+    );
+
+    // The moved value survives a re-run of the declaring cell.
+    e.run_document(&doc).unwrap();
+    assert_eq!(
+        e.param_by_name(&doc, "mu").unwrap().value,
+        ParamValue::Number(-0.5)
+    );
+}
+
+#[test]
+fn edits_rerun_changed_cells_and_keep_claim_ids() {
+    let (tmp, mut e, doc) = setup(HOPF);
+    e.run_document(&doc).unwrap();
+    let det_id = e
+        .checks(&doc)
+        .into_iter()
+        .find(|c| c.label == "det")
+        .unwrap()
+        .id;
+    let text = e.document_text(&doc).unwrap().to_owned();
+    let at = text.find("mat(1, 2; 3, 4)").unwrap();
+    let hash = e.document(&doc).unwrap().hash.clone();
+    let edit = TextEdit {
+        range: theorize_schema::document::TextRange {
+            start: at,
+            end: at + 15,
+        },
+        text: "mat(2, 0; 0, 1)".into(),
+    };
+    e.edit_document(&doc, std::slice::from_ref(&edit), &hash)
+        .unwrap();
+    let det = e
+        .checks(&doc)
+        .into_iter()
+        .find(|c| c.label == "det")
+        .unwrap();
+    assert_eq!(det.status, CheckStatus::Fail, "reactive re-run after edit");
+    assert_eq!(det.id, det_id, "same claim text keeps its ID");
+    // A stale base hash is refused.
+    assert!(e.edit_document(&doc, &[edit], &hash).is_err());
+    e.save_document(&doc).unwrap();
+    drop(e);
+
+    // A new engine on the same workspace keeps claim IDs and history.
+    let ws = Workspace::open(tmp.path()).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let doc2 = e
+        .open_document(&DocRef::Path {
+            path: "hopf.md".into(),
+        })
+        .unwrap();
+    assert_eq!(doc2, doc);
+    e.run_document(&doc).unwrap();
+    let det = e
+        .checks(&doc)
+        .into_iter()
+        .find(|c| c.label == "det")
+        .unwrap();
+    assert_eq!(det.id, det_id);
+    assert_eq!(e.records().check_history(&det_id).unwrap().len(), 3);
+}
+
+#[test]
+fn errors_skip_dependents_and_report_lines() {
+    let (_tmp, mut e, doc) = setup(
+        "```th\na = 1\nb = nope + 1\n```\n\n```th\nc = b * 2\n```\n\n```th\nd = a + 1\ncheck d == 2\n```\n",
+    );
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(run.status, RunStatus::Error);
+    let ex = e.records().executions(&run.id).unwrap();
+    assert_eq!(
+        ex.iter().map(|x| x.status).collect::<Vec<_>>(),
+        [ExecStatus::Error, ExecStatus::Skipped, ExecStatus::Ok]
+    );
+    let theorize_schema::records::CellOutput::Error { error } = ex[0].outputs.last().unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(error.line, Some(2));
+    assert!(error.message.contains("nope"));
+    // `a` was defined before the error and stays available.
+    assert_eq!(e.checks(&doc)[0].status, CheckStatus::Pass);
+}
+
+#[test]
+fn duplicate_definitions_and_cycles_are_diagnostics() {
+    let (_tmp, mut e, doc) =
+        setup("```th\na = 1\n```\n\n```th\na = 2\n```\n\n```th\nx = y\n```\n\n```th\ny = x\n```\n");
+    let d = e.diagnostics(&doc);
+    assert!(
+        d.iter().any(|d| d.message.contains("already defined")),
+        "{d:?}"
+    );
+    assert!(d.iter().any(|d| d.message.contains("cycle")), "{d:?}");
+    let _ = e.run_document(&doc).unwrap();
+}
+
+#[test]
+fn queries_answer_natively_and_cache() {
+    let (_tmp, mut e, doc) = setup(HOPF);
+    e.run_document(&doc).unwrap();
+    let f = e.object_by_name(&doc, "F").unwrap();
+    assert!(f.queries.contains(&"analysis.fixedPoints".to_string()));
+
+    let out = e
+        .query(&q(&f.id, "sample.grid2d", serde_json::json!({})))
+        .unwrap();
+    let EngineMsg::Result(r) = &out.msg else {
+        panic!("{:?}", out.msg)
+    };
+    assert_eq!(r.buffers[0].shape, vec![16, 16, 2]);
+    assert_eq!(out.frames[0].len(), 16 * 16 * 2 * 8);
+    let again = e
+        .query(&q(&f.id, "sample.grid2d", serde_json::json!({})))
+        .unwrap();
+    let EngineMsg::Result(r2) = &again.msg else {
+        panic!()
+    };
+    assert_eq!(r2.cache, theorize_schema::session::CacheStatus::Hit);
+
+    let out = e
+        .query(&q(&f.id, "analysis.fixedPoints", serde_json::json!({})))
+        .unwrap();
+    let EngineMsg::Result(r) = out.msg else {
+        panic!()
+    };
+    let items = r.payload["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+
+    let out = e
+        .query(&q(&f.id, "analysis.limitCycles", serde_json::json!({})))
+        .unwrap();
+    let EngineMsg::Result(r) = out.msg else {
+        panic!()
+    };
+    let s = r.payload["items"][0]["s"].as_f64().unwrap();
+    assert!((s - 0.3_f64.sqrt()).abs() < 1e-3, "radius {s}");
+
+    let g = e.object_by_name(&doc, "G").unwrap();
+    let out = e
+        .query(&q(&g.id, "structure.subgroups", serde_json::json!({})))
+        .unwrap();
+    let EngineMsg::Result(r) = out.msg else {
+        panic!()
+    };
+    assert_eq!(
+        r.payload["lattice"]["subgroups"].as_array().unwrap().len(),
+        30
+    );
+
+    // A query at an old version is cancelled, not answered with stale data.
+    let mut old = q(&f.id, "sample.grid2d", serde_json::json!({}));
+    old.at_version = f.version + 100;
+    let EngineMsg::Result(r) = e.query(&old).unwrap().msg else {
+        panic!()
+    };
+    assert_eq!(r.status, theorize_schema::session::ResultStatus::Cancelled);
+}
+
+#[test]
+fn handle_speaks_the_protocol() {
+    let (_tmp, mut e, _doc) = setup(HOPF);
+    let out = e
+        .handle(ClientMsg::Hello {
+            protocol: 1,
+            client: "test".into(),
+            token: None,
+        })
+        .unwrap();
+    assert!(matches!(out.msg, EngineMsg::Welcome { .. }));
+    assert!(
+        e.handle(ClientMsg::Hello {
+            protocol: 99,
+            client: "test".into(),
+            token: None
+        })
+        .is_err()
+    );
+    let out = e.handle(ClientMsg::DocList {}).unwrap();
+    let EngineMsg::DocList { docs } = out.msg else {
+        panic!()
+    };
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].title, "Hopf");
+}
+
+#[test]
+fn ids_are_written_on_open() {
+    let (tmp, _e, _doc) = setup(HOPF);
+    let text = std::fs::read_to_string(Path::new(tmp.path()).join("hopf.md")).unwrap();
+    assert!(text.starts_with("---\nid: doc_"));
+    assert_eq!(text.matches("```th {#c_").count(), 3);
+}

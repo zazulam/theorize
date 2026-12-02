@@ -1,0 +1,14 @@
+[workspace]
+id = "ws_01M8TEXAMP1E0000000000000"
+name = "basics"
+
+[numeric]
+backend = "torch"
+dtype = "float64"
+device = "auto"
+
+[exact]
+backend = "light"
+
+[execution]
+mode = "reactive"

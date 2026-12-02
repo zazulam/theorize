@@ -1,0 +1,2549 @@
+//! Theorize native runtime: evaluates `th` cells (`docs/04-native-language.md`) into values
+//! the engine holds itself, describes them (type, summary, facts), and answers queries
+//! on them with `theorize-math`.
+//!
+//! Values are immutable and cheap to clone (`Arc` inside). Functions keep their
+//! expression and are compiled with the current param values when evaluated, so a
+//! moved param needs no re-parse.
+
+use num_complex::Complex64 as C;
+use serde_json::{Value as Json, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::ops::Range;
+use std::sync::Arc;
+use theorize_expr::{BinaryOp, Expr, Node, Stmt, TypeHint, UnaryOp};
+use theorize_math::groups::{FiniteGroup, LayoutKind, Perm, Subgroup};
+use theorize_math::linalg::Matrix;
+use theorize_math::rings::{FiniteField, Zmod};
+use theorize_schema::records::{CellOutput, CheckStatus, ErrorInfo};
+use theorize_schema::session::{
+    ArrayDType, ArrayRef, Fact, ParamDomain, ParamKind, ParamValue, Region, Scale, TypeRef,
+};
+
+// ── values ───────────────────────────────────────────────────────────────────
+
+/// What kind of function a definition `f(…) = …` makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FuncKind {
+    /// ℝⁿ → ℝ
+    Real,
+    /// ℂ → ℂ
+    Complex,
+    /// ℝⁿ → ℝⁿ, a vector field
+    Field,
+    /// ℝⁿ → ℝⁿ iterated (`:=`)
+    Map,
+    /// ℝ → ℝᵏ, a parametrised curve
+    Curve,
+}
+
+#[derive(Debug, Clone)]
+pub struct FuncDef {
+    pub name: String,
+    pub vars: Vec<String>,
+    /// Body with user functions inlined; params remain as free names.
+    pub body: Node,
+    pub kind: FuncKind,
+    /// Param and numeric-object values captured at definition time, by name.
+    pub env: BTreeMap<String, f64>,
+}
+
+impl FuncDef {
+    fn lookup(&self) -> impl Fn(&str) -> Option<f64> + '_ {
+        |n| self.env.get(n).copied()
+    }
+
+    pub fn real(&self) -> Result<theorize_expr::RealFn, String> {
+        let vars: Vec<&str> = self.vars.iter().map(String::as_str).collect();
+        let mut f = theorize_expr::compile_real(&self.body, &vars).map_err(|e| e.to_string())?;
+        f.bind_env(&self.lookup());
+        Ok(f)
+    }
+
+    pub fn vector(&self) -> Result<theorize_expr::RealVecFn, String> {
+        let vars: Vec<&str> = self.vars.iter().map(String::as_str).collect();
+        let mut f =
+            theorize_expr::compile_real_vec(&self.body, &vars).map_err(|e| e.to_string())?;
+        let names: Vec<String> = f.params().to_vec();
+        for n in names {
+            if let Some(v) = self.env.get(&n) {
+                f.set_param(&n, *v);
+            }
+        }
+        Ok(f)
+    }
+
+    pub fn complex(&self) -> Result<theorize_expr::ComplexFn, String> {
+        let mut f =
+            theorize_expr::compile_complex(&self.body, &self.vars[0]).map_err(|e| e.to_string())?;
+        f.bind_env(&self.lookup());
+        Ok(f)
+    }
+
+    /// The 2-D field as a closure (for the ODE routines).
+    pub fn field2(&self) -> Result<impl Fn(f64, f64) -> (f64, f64) + use<>, String> {
+        if self.vars.len() != 2 {
+            return Err(format!("`{}` is not a 2-D field", self.name));
+        }
+        let f = self.vector()?;
+        Ok(move |x: f64, y: f64| {
+            let v = f.eval(&[x, y]);
+            (v[0], v[1])
+        })
+    }
+}
+
+/// A native value.
+#[derive(Clone)]
+pub enum Value {
+    Bool(bool),
+    Int(i64),
+    Real(f64),
+    Complex(C),
+    Str(Arc<str>),
+    Tuple(Arc<Vec<Value>>),
+    Matrix(Arc<Matrix>),
+    Func(Arc<FuncDef>),
+    Perm(Arc<Perm>),
+    Group(Arc<FiniteGroup>),
+    Elem(Arc<FiniteGroup>, usize),
+    Subgroup(Arc<FiniteGroup>, Arc<Subgroup>),
+    Zmod(Arc<Zmod>),
+    Field(Arc<FiniteField>),
+}
+
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.repr())
+    }
+}
+
+fn fmt_real(x: f64) -> String {
+    if x.is_finite() && x == x.round() && x.abs() < 1e15 {
+        format!("{}", x as i64)
+    } else if x.is_finite() {
+        let s = format!("{:.6}", x);
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        if s == "-0" { "0".into() } else { s.into() }
+    } else {
+        format!("{x}")
+    }
+}
+
+fn fmt_complex(z: C) -> String {
+    if z.im.abs() < 1e-12 {
+        return fmt_real(z.re);
+    }
+    let im = if (z.im.abs() - 1.0).abs() < 1e-12 {
+        String::new()
+    } else {
+        fmt_real(z.im.abs())
+    };
+    if z.re.abs() < 1e-12 {
+        return format!("{}{}i", if z.im < 0.0 { "-" } else { "" }, im);
+    }
+    format!(
+        "{} {} {}i",
+        fmt_real(z.re),
+        if z.im < 0.0 { "-" } else { "+" },
+        im
+    )
+}
+
+impl Value {
+    pub fn repr(&self) -> String {
+        match self {
+            Value::Bool(b) => b.to_string(),
+            Value::Int(n) => n.to_string(),
+            Value::Real(x) => fmt_real(*x),
+            Value::Complex(z) => fmt_complex(*z),
+            Value::Str(s) => format!("{s:?}"),
+            Value::Tuple(xs) => format!(
+                "({})",
+                xs.iter().map(Value::repr).collect::<Vec<_>>().join(", ")
+            ),
+            Value::Matrix(m) => {
+                let rows: Vec<String> = (0..m.rows())
+                    .map(|i| {
+                        (0..m.cols())
+                            .map(|j| fmt_real(m.get(i, j).unwrap_or(f64::NAN)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .collect();
+                format!("mat({})", rows.join("; "))
+            }
+            Value::Func(f) => format!("{}({})", f.name, f.vars.join(", ")),
+            Value::Perm(p) => p.to_string(),
+            Value::Group(g) => g.name().to_owned(),
+            Value::Elem(g, i) => g.label(*i).to_owned(),
+            Value::Subgroup(g, h) => g.subgroup_name(h),
+            Value::Zmod(z) => format!("Z/{}", z.modulus()),
+            Value::Field(f) => format!("GF({})", f.order()),
+        }
+    }
+
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Bool(_) => "Bool",
+            Value::Int(_) => "Integer",
+            Value::Real(_) => "Real",
+            Value::Complex(_) => "Complex",
+            Value::Str(_) => "Text",
+            Value::Tuple(_) => "Vector",
+            Value::Matrix(_) => "LinearMap",
+            Value::Func(f) => match f.kind {
+                FuncKind::Real => "RealFunction",
+                FuncKind::Complex => "ComplexFunction",
+                FuncKind::Field => "VectorField",
+                FuncKind::Map => "Map",
+                FuncKind::Curve => "Curve",
+            },
+            Value::Perm(_) => "Permutation",
+            Value::Group(_) => "Group",
+            Value::Elem(..) => "GroupElement",
+            Value::Subgroup(..) => "Subgroup",
+            Value::Zmod(_) => "Ring",
+            Value::Field(_) => "Field",
+        }
+    }
+
+    fn as_f64(&self) -> Option<f64> {
+        match self {
+            Value::Int(n) => Some(*n as f64),
+            Value::Real(x) => Some(*x),
+            Value::Complex(z) if z.im == 0.0 => Some(z.re),
+            Value::Bool(b) => Some(*b as i64 as f64),
+            _ => None,
+        }
+    }
+
+    fn as_complex(&self) -> Option<C> {
+        match self {
+            Value::Complex(z) => Some(*z),
+            other => other.as_f64().map(|x| C::new(x, 0.0)),
+        }
+    }
+
+    fn as_int(&self) -> Option<i64> {
+        match self {
+            Value::Int(n) => Some(*n),
+            Value::Real(x) if x.fract() == 0.0 && x.abs() < 9e15 => Some(*x as i64),
+            _ => None,
+        }
+    }
+
+    fn is_numeric(&self) -> bool {
+        matches!(
+            self,
+            Value::Int(_) | Value::Real(_) | Value::Complex(_) | Value::Bool(_)
+        )
+    }
+}
+
+/// Real when the imaginary part vanishes.
+fn num(z: C) -> Value {
+    if z.im == 0.0 {
+        Value::Real(z.re)
+    } else {
+        Value::Complex(z)
+    }
+}
+
+// ── the environment the engine provides ──────────────────────────────────────
+
+/// Names visible to a cell: params and objects defined by other cells.
+pub trait Env {
+    fn param(&self, name: &str) -> Option<ParamValue>;
+    fn object(&self, name: &str) -> Option<Value>;
+}
+
+// ── static analysis ──────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Default)]
+pub struct CellStatic {
+    pub defines: Vec<String>,
+    pub reads: BTreeSet<String>,
+    /// Message and byte range within the cell source.
+    pub diagnostics: Vec<(String, Option<Range<usize>>)>,
+}
+
+pub fn analyse_cell(src: &str) -> CellStatic {
+    let (stmts, diags) = theorize_expr::parse_cell(src);
+    let mut out = CellStatic::default();
+    let mut local: BTreeSet<String> = BTreeSet::new();
+    for s in &stmts {
+        for n in theorize_expr::free_names(s) {
+            if !local.contains(&n) {
+                out.reads.insert(n);
+            }
+        }
+        if let Some(n) = theorize_expr::defined_name(s) {
+            if local.contains(n) {
+                out.diagnostics.push((
+                    format!("`{n}` is defined twice in this cell"),
+                    Some(s.span().clone()),
+                ));
+            }
+            local.insert(n.to_owned());
+            out.defines.push(n.to_owned());
+        }
+    }
+    out.diagnostics
+        .extend(diags.into_iter().map(|d| (d.message, Some(d.span))));
+    out
+}
+
+// ── evaluation ───────────────────────────────────────────────────────────────
+
+/// What an object needs beyond its value: type, summary, facts and capabilities.
+#[derive(Debug, Clone)]
+pub struct ObjectInfo {
+    pub ty: TypeRef,
+    pub summary: String,
+    pub latex: Option<String>,
+    pub facts: Vec<Fact>,
+    pub views: Vec<String>,
+    pub queries: Vec<String>,
+    pub reads: BTreeSet<String>,
+}
+
+pub struct NativeObject {
+    pub name: String,
+    pub line: u32,
+    pub value: Value,
+    pub info: ObjectInfo,
+}
+
+pub struct ParamDecl {
+    pub name: String,
+    pub kind: ParamKind,
+    pub domain: ParamDomain,
+    pub default: ParamValue,
+}
+
+pub struct CheckEval {
+    pub label: String,
+    pub expr: String,
+    pub status: CheckStatus,
+    pub lhs: Option<String>,
+    pub rhs: Option<String>,
+    pub err: Option<f64>,
+    pub tol: Option<f64>,
+    pub message: Option<String>,
+}
+
+pub struct CellEval {
+    pub objects: Vec<NativeObject>,
+    pub params: Vec<ParamDecl>,
+    pub checks: Vec<CheckEval>,
+    pub outputs: Vec<CellOutput>,
+    pub error: Option<ErrorInfo>,
+}
+
+/// An evaluation error at a span of the cell source.
+#[derive(Debug, Clone)]
+pub struct EvalError {
+    pub message: String,
+    pub span: Range<usize>,
+    pub hint: Option<String>,
+}
+
+type R<T> = Result<T, EvalError>;
+
+fn err<T>(span: &Range<usize>, message: impl Into<String>) -> R<T> {
+    Err(EvalError {
+        message: message.into(),
+        span: span.clone(),
+        hint: None,
+    })
+}
+
+fn line_of(src: &str, at: usize) -> u32 {
+    src[..at.min(src.len())]
+        .bytes()
+        .filter(|b| *b == b'\n')
+        .count() as u32
+        + 1
+}
+
+/// Evaluate a `th` cell against `env`. Evaluation stops at the first error; what was
+/// defined before it is kept.
+pub fn run_cell(src: &str, env: &dyn Env) -> CellEval {
+    let (stmts, diags) = theorize_expr::parse_cell(src);
+    let mut out = CellEval {
+        objects: vec![],
+        params: vec![],
+        checks: vec![],
+        outputs: vec![],
+        error: None,
+    };
+    if let Some(d) = diags
+        .into_iter()
+        .find(|d| d.severity == theorize_expr::Severity::Error)
+    {
+        out.error = Some(ErrorInfo {
+            name: "SyntaxError".into(),
+            message: d.message,
+            traceback: vec![],
+            cell: None,
+            line: Some(line_of(src, d.span.start)),
+            hint: None,
+        });
+        return out;
+    }
+    let mut cx = Cx {
+        env,
+        locals: BTreeMap::new(),
+        local_params: BTreeMap::new(),
+        group: None,
+    };
+    for stmt in &stmts {
+        let line = line_of(src, stmt.span().start);
+        let res = exec_stmt(&mut cx, stmt, src, line, &mut out);
+        if let Err(e) = res {
+            out.error = Some(ErrorInfo {
+                name: "EvalError".into(),
+                message: e.message,
+                traceback: vec![],
+                cell: None,
+                line: Some(line_of(src, e.span.start)),
+                hint: e.hint,
+            });
+            break;
+        }
+    }
+    out
+}
+
+struct Cx<'a> {
+    env: &'a dyn Env,
+    locals: BTreeMap<String, Value>,
+    /// Params declared in this cell, with their current values.
+    local_params: BTreeMap<String, ParamValue>,
+    /// Group whose generator names resolve as elements (inside `subgroup(G, …)` etc.).
+    group: Option<Arc<FiniteGroup>>,
+}
+
+impl Cx<'_> {
+    fn lookup(&self, name: &str) -> Option<Value> {
+        if let Some(v) = self.locals.get(name) {
+            return Some(v.clone());
+        }
+        if let Some(p) = self
+            .local_params
+            .get(name)
+            .cloned()
+            .or_else(|| self.env.param(name))
+        {
+            return param_to_value(&p);
+        }
+        self.env.object(name)
+    }
+
+    /// Numeric values of every name a function body might read (params and numeric objects).
+    fn capture(&self, body: &Node, bound: &[String]) -> BTreeMap<String, f64> {
+        let bound: Vec<&str> = bound.iter().map(String::as_str).collect();
+        let mut out = BTreeMap::new();
+        for n in theorize_expr::params(body, &bound) {
+            if let Some(x) = self.lookup(&n).and_then(|v| v.as_f64()) {
+                out.insert(n, x);
+            }
+        }
+        out
+    }
+}
+
+fn param_to_value(p: &ParamValue) -> Option<Value> {
+    Some(match p {
+        ParamValue::Bool(b) => Value::Bool(*b),
+        ParamValue::Number(x) => Value::Real(*x),
+        ParamValue::Vector(v) if v.len() == 2 => Value::Complex(C::new(v[0], v[1])),
+        ParamValue::Vector(v) => {
+            Value::Tuple(Arc::new(v.iter().map(|x| Value::Real(*x)).collect()))
+        }
+        ParamValue::Text(s) => Value::Str(s.as_str().into()),
+    })
+}
+
+fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellEval) -> R<()> {
+    match stmt {
+        Stmt::Bind { name, value, span } => {
+            if let Expr::Call { func, args, .. } = &value.expr
+                && func == "param"
+            {
+                let decl = param_decl(cx, name, args, &value.span)?;
+                let current = cx
+                    .env
+                    .param(name)
+                    .filter(|v| param_in_domain(v, &decl.domain))
+                    .unwrap_or_else(|| decl.default.clone());
+                cx.local_params.insert(name.clone(), current);
+                out.params.push(decl);
+                return Ok(());
+            }
+            let v = eval(cx, value)?;
+            let reads = theorize_expr::free_names(stmt);
+            let info = describe(name, &v, reads);
+            cx.locals.insert(name.clone(), v.clone());
+            out.objects.push(NativeObject {
+                name: name.clone(),
+                line,
+                value: v,
+                info,
+            });
+            let _ = span;
+            Ok(())
+        }
+        Stmt::Func {
+            name,
+            params,
+            body,
+            discrete,
+            span,
+        } => {
+            let vars: Vec<String> = params.iter().map(|(n, _)| n.clone()).collect();
+            let complex_hint = params
+                .iter()
+                .any(|(_, h)| matches!(h, Some(TypeHint::Complex)));
+            let body = inline(cx, body, &vars)?;
+            let tuple_len = match &body.expr {
+                Expr::Tuple(xs) => Some(xs.len()),
+                _ => None,
+            };
+            let kind = match tuple_len {
+                Some(k) if k == vars.len() => {
+                    if *discrete {
+                        FuncKind::Map
+                    } else {
+                        FuncKind::Field
+                    }
+                }
+                Some(_) if vars.len() == 1 => FuncKind::Curve,
+                Some(k) => {
+                    return err(
+                        span,
+                        format!(
+                            "`{name}` takes {} variables but returns {k} components",
+                            vars.len()
+                        ),
+                    );
+                }
+                None if complex_hint || (vars.len() == 1 && (vars[0] == "z" || vars[0] == "w")) => {
+                    FuncKind::Complex
+                }
+                None if *discrete => FuncKind::Map,
+                None => FuncKind::Real,
+            };
+            let def = FuncDef {
+                name: name.clone(),
+                vars: vars.clone(),
+                env: cx.capture(&body, &vars),
+                body,
+                kind,
+            };
+            // Compile once now so errors show at definition.
+            let compiled = match kind {
+                FuncKind::Complex => def.complex().map(|_| ()),
+                FuncKind::Field | FuncKind::Curve => def.vector().map(|_| ()),
+                FuncKind::Map if tuple_len.is_some() => def.vector().map(|_| ()),
+                _ => def.real().map(|_| ()),
+            };
+            if let Err(e) = compiled {
+                return err(span, e);
+            }
+            let v = Value::Func(Arc::new(def));
+            let reads = theorize_expr::free_names(stmt);
+            let info = describe(name, &v, reads);
+            cx.locals.insert(name.clone(), v.clone());
+            out.objects.push(NativeObject {
+                name: name.clone(),
+                line,
+                value: v,
+                info,
+            });
+            Ok(())
+        }
+        Stmt::Check {
+            expr,
+            label,
+            kwargs,
+            span,
+        } => {
+            let text = src[span.clone()]
+                .trim()
+                .trim_start_matches("check")
+                .trim()
+                .to_owned();
+            let label = label.clone().unwrap_or_else(|| {
+                text.split(", tol")
+                    .next()
+                    .unwrap_or(&text)
+                    .trim()
+                    .to_owned()
+            });
+            let mut tol = None;
+            for (k, v) in kwargs {
+                if k == "tol" {
+                    tol = eval(cx, v)?.as_f64();
+                }
+            }
+            out.checks.push(check(cx, expr, label, text, tol));
+            Ok(())
+        }
+    }
+}
+
+fn param_decl(cx: &mut Cx<'_>, name: &str, args: &[Node], span: &Range<usize>) -> R<ParamDecl> {
+    let mut nums = Vec::new();
+    let mut flags = Vec::new();
+    for a in args {
+        match &a.expr {
+            Expr::Ident(s) if matches!(s.as_str(), "log" | "int" | "linear") => {
+                flags.push(s.clone())
+            }
+            _ => nums.push(eval(cx, a)?.as_f64().ok_or_else(|| EvalError {
+                message: "param(value, lo, hi) takes numbers".into(),
+                span: a.span.clone(),
+                hint: None,
+            })?),
+        }
+    }
+    let (v, lo, hi) = match nums.as_slice() {
+        [v] => (*v, v - 1.0_f64.max(v.abs()), v + 1.0_f64.max(v.abs())),
+        [v, lo, hi] => (*v, *lo, *hi),
+        _ => {
+            return err(
+                span,
+                "write param(value, lo, hi), optionally followed by `log` or `int`",
+            );
+        }
+    };
+    if lo >= hi || !(lo..=hi).contains(&v) {
+        return err(
+            span,
+            format!("`{name}` needs lo < hi and lo ≤ value ≤ hi (got {v} in [{lo}, {hi}])"),
+        );
+    }
+    let int = flags.iter().any(|f| f == "int");
+    let (kind, domain) = if int {
+        (
+            ParamKind::Int,
+            ParamDomain::Integers {
+                lo: lo.ceil() as i64,
+                hi: hi.floor() as i64,
+            },
+        )
+    } else {
+        let scale = if flags.iter().any(|f| f == "log") {
+            Scale::Log
+        } else {
+            Scale::Linear
+        };
+        if scale == Scale::Log && lo <= 0.0 {
+            return err(span, "a log-scale param needs lo > 0");
+        }
+        (
+            ParamKind::Real,
+            ParamDomain::Interval {
+                lo,
+                hi,
+                scale,
+                step: None,
+            },
+        )
+    };
+    Ok(ParamDecl {
+        name: name.to_owned(),
+        kind,
+        domain,
+        default: ParamValue::Number(if int { v.round() } else { v }),
+    })
+}
+
+/// Whether a param value lies in its domain.
+pub fn param_in_domain(v: &ParamValue, d: &ParamDomain) -> bool {
+    match (v, d) {
+        (ParamValue::Number(x), ParamDomain::Interval { lo, hi, .. }) => (*lo..=*hi).contains(x),
+        (ParamValue::Number(x), ParamDomain::Integers { lo, hi }) => {
+            x.fract() == 0.0 && (*lo as f64..=*hi as f64).contains(x)
+        }
+        (ParamValue::Vector(z), ParamDomain::Disc { radius }) => {
+            z.len() == 2 && z[0].hypot(z[1]) <= *radius
+        }
+        (ParamValue::Vector(x), ParamDomain::Boxed { lo, hi }) => {
+            x.len() == lo.len()
+                && x.iter()
+                    .zip(lo)
+                    .zip(hi)
+                    .all(|((x, l), h)| (*l..=*h).contains(x))
+        }
+        (v, ParamDomain::Options { options }) => {
+            serde_json::to_value(v).is_ok_and(|j| options.contains(&j))
+        }
+        (ParamValue::Bool(_), _) => true,
+        _ => false,
+    }
+}
+
+/// Replace calls to user functions by their bodies (with arguments substituted), so
+/// the expression compiler sees one closed formula.
+fn inline(cx: &Cx<'_>, node: &Node, bound: &[String]) -> R<Node> {
+    let mapped = |n: &Node| inline(cx, n, bound);
+    let expr = match &node.expr {
+        Expr::Call { func, args, kwargs } => {
+            if !bound.contains(func)
+                && let Some(Value::Func(f)) = cx.lookup(func)
+            {
+                if args.len() != f.vars.len() {
+                    return err(
+                        &node.span,
+                        format!(
+                            "`{func}` takes {} arguments, got {}",
+                            f.vars.len(),
+                            args.len()
+                        ),
+                    );
+                }
+                let args: Vec<Node> = args.iter().map(mapped).collect::<R<_>>()?;
+                let mut body = f.body.clone();
+                // Bake in the callee's captured values so its params resolve.
+                for (k, v) in &f.env {
+                    body = substitute(&body, k, &Node::real(*v));
+                }
+                return Ok(substitute_all(&body, &f.vars, &args));
+            }
+            Expr::Call {
+                func: func.clone(),
+                args: args.iter().map(mapped).collect::<R<_>>()?,
+                kwargs: kwargs.clone(),
+            }
+        }
+        Expr::Unary { op, arg } => Expr::Unary {
+            op: *op,
+            arg: Box::new(mapped(arg)?),
+        },
+        Expr::Binary { op, lhs, rhs } => Expr::Binary {
+            op: *op,
+            lhs: Box::new(mapped(lhs)?),
+            rhs: Box::new(mapped(rhs)?),
+        },
+        Expr::Tuple(xs) => Expr::Tuple(xs.iter().map(mapped).collect::<R<_>>()?),
+        Expr::Abs(x) => Expr::Abs(Box::new(mapped(x)?)),
+        other => other.clone(),
+    };
+    Ok(Node::new(expr, node.span.clone()))
+}
+
+fn substitute(node: &Node, name: &str, with: &Node) -> Node {
+    substitute_all(node, &[name.to_owned()], std::slice::from_ref(with))
+}
+
+/// Simultaneous substitution of `names[i]` by `with[i]`.
+fn substitute_all(node: &Node, names: &[String], with: &[Node]) -> Node {
+    let go = |n: &Node| substitute_all(n, names, with);
+    let expr = match &node.expr {
+        Expr::Ident(s) => {
+            if let Some(i) = names.iter().position(|n| n == s) {
+                return Node::new(Expr::Tuple(vec![with[i].clone()]), node.span.clone())
+                    .unwrap_paren();
+            }
+            return node.clone();
+        }
+        Expr::Call { func, args, kwargs } => Expr::Call {
+            func: func.clone(),
+            args: args.iter().map(go).collect(),
+            kwargs: kwargs.iter().map(|(k, v)| (k.clone(), go(v))).collect(),
+        },
+        Expr::Unary { op, arg } => Expr::Unary {
+            op: *op,
+            arg: Box::new(go(arg)),
+        },
+        Expr::Binary { op, lhs, rhs } => Expr::Binary {
+            op: *op,
+            lhs: Box::new(go(lhs)),
+            rhs: Box::new(go(rhs)),
+        },
+        Expr::Tuple(xs) => Expr::Tuple(xs.iter().map(go).collect()),
+        Expr::Matrix(rows) => {
+            Expr::Matrix(rows.iter().map(|r| r.iter().map(go).collect()).collect())
+        }
+        Expr::Abs(x) => Expr::Abs(Box::new(go(x))),
+        other => other.clone(),
+    };
+    Node::new(expr, node.span.clone())
+}
+
+trait UnwrapParen {
+    fn unwrap_paren(self) -> Node;
+}
+
+impl UnwrapParen for Node {
+    /// A one-element tuple is just grouping.
+    fn unwrap_paren(self) -> Node {
+        match self.expr {
+            Expr::Tuple(mut xs) if xs.len() == 1 => xs.pop().expect("one element"),
+            other => Node::new(other, self.span),
+        }
+    }
+}
+
+fn eval(cx: &mut Cx<'_>, n: &Node) -> R<Value> {
+    let sp = &n.span;
+    match &n.expr {
+        Expr::Int(k) => Ok(Value::Int(*k)),
+        Expr::Real(x) => Ok(Value::Real(*x)),
+        Expr::Str(s) => Ok(Value::Str(s.as_str().into())),
+        Expr::Ident(name) => ident(cx, name, sp),
+        Expr::Tuple(xs) => {
+            let vs: Vec<Value> = xs.iter().map(|x| eval(cx, x)).collect::<R<_>>()?;
+            Ok(if vs.len() == 1 {
+                vs.into_iter().next().expect("one")
+            } else {
+                Value::Tuple(Arc::new(vs))
+            })
+        }
+        Expr::Matrix(rows) => {
+            let mut data: Vec<Vec<f64>> = Vec::with_capacity(rows.len());
+            for r in rows {
+                let mut row = Vec::with_capacity(r.len());
+                for x in r {
+                    let v = eval(cx, x)?;
+                    row.push(v.as_f64().ok_or_else(|| EvalError {
+                        message: format!(
+                            "matrix entries must be real numbers, not {}",
+                            v.type_name()
+                        ),
+                        span: x.span.clone(),
+                        hint: None,
+                    })?);
+                }
+                data.push(row);
+            }
+            Matrix::from_rows(&data)
+                .map(|m| Value::Matrix(Arc::new(m)))
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        Expr::Cycles(cycles) => {
+            let mut p = Perm::identity();
+            for c in cycles.iter().rev() {
+                let pts: Vec<usize> = c.iter().map(|&k| (k as usize).saturating_sub(1)).collect();
+                if c.iter().any(|&k| k < 1) {
+                    return err(sp, "cycle entries start at 1");
+                }
+                let q = Perm::cycle(&pts).or_else(|e| err(sp, e.to_string()))?;
+                p = &q * &p;
+            }
+            if let Some(g) = cx.group.clone()
+                && let Some(i) = g.element(&p.to_string())
+            {
+                return Ok(Value::Elem(g, i));
+            }
+            Ok(Value::Perm(Arc::new(p)))
+        }
+        Expr::Abs(x) => {
+            let v = eval(cx, x)?;
+            match v {
+                Value::Matrix(m) => m.det().map(Value::Real).or_else(|e| err(sp, e.to_string())),
+                Value::Group(g) => Ok(Value::Int(g.order() as i64)),
+                Value::Subgroup(_, h) => Ok(Value::Int(h.order() as i64)),
+                Value::Tuple(xs) => Ok(Value::Real(
+                    xs.iter()
+                        .filter_map(|x| x.as_complex())
+                        .map(|z| z.norm_sqr())
+                        .sum::<f64>()
+                        .sqrt(),
+                )),
+                other => match other.as_complex() {
+                    Some(z) => Ok(Value::Real(z.norm())),
+                    None => err(sp, format!("|…| is not defined for {}", other.type_name())),
+                },
+            }
+        }
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            arg,
+        } => {
+            let v = eval(cx, arg)?;
+            match v {
+                Value::Int(k) => Ok(Value::Int(-k)),
+                Value::Matrix(m) => Ok(Value::Matrix(Arc::new(m.scale(-1.0)))),
+                Value::Elem(g, i) if g.label(g.element("-1").unwrap_or(usize::MAX)).is_empty() => {
+                    Ok(Value::Elem(g, i))
+                }
+                Value::Elem(g, i) => match g.element("-1") {
+                    Some(m) => Ok(Value::Elem(g.clone(), g.mul(m, i))),
+                    None => err(sp, "this group has no −1"),
+                },
+                other => other
+                    .as_complex()
+                    .map(|z| num(-z))
+                    .ok_or(())
+                    .or_else(|_| err(sp, format!("cannot negate {}", other.type_name()))),
+            }
+        }
+        Expr::Binary { op, lhs, rhs } => {
+            if op.is_comparison() {
+                let (a, b) = (eval(cx, lhs)?, eval(cx, rhs)?);
+                return compare(*op, &a, &b, None, sp).map(|(ok, _)| Value::Bool(ok));
+            }
+            let a = eval(cx, lhs)?;
+            // Group context flows into the right operand of G / H and products of elements.
+            let saved = cx.group.clone();
+            if let Value::Group(g) | Value::Elem(g, _) = &a {
+                cx.group = Some(g.clone());
+            }
+            let b = eval(cx, rhs);
+            cx.group = saved;
+            binary(*op, a, b?, sp)
+        }
+        Expr::Call { func, args, kwargs } => call(cx, func, args, kwargs, sp),
+        Expr::Index { base, args } => {
+            // ZZ[i], ZZ[w]: rings of integers (P0 exposes them by name only).
+            let _ = (base, args);
+            err(
+                sp,
+                "rings like ZZ[i] are not available as values yet (P0); use the Rings explorer",
+            )
+        }
+        Expr::Over { .. } => err(
+            sp,
+            "polynomials `… over GF(p)` are not available as values yet (P0)",
+        ),
+    }
+}
+
+fn ident(cx: &mut Cx<'_>, name: &str, sp: &Range<usize>) -> R<Value> {
+    if let Some(v) = cx.lookup(name) {
+        return Ok(v);
+    }
+    match name {
+        "pi" => return Ok(Value::Real(std::f64::consts::PI)),
+        "e" => return Ok(Value::Real(std::f64::consts::E)),
+        "oo" => return Ok(Value::Real(f64::INFINITY)),
+        "true" => return Ok(Value::Bool(true)),
+        "false" => return Ok(Value::Bool(false)),
+        "Q8" => return Ok(Value::Group(Arc::new(FiniteGroup::quaternion()))),
+        "V4" => return Ok(Value::Group(Arc::new(FiniteGroup::klein()))),
+        _ => {}
+    }
+    if let Some(g) = &cx.group
+        && let Some(i) = g.element(name)
+    {
+        return Ok(Value::Elem(g.clone(), i));
+    }
+    if name == "i" {
+        return Ok(Value::Complex(C::new(0.0, 1.0)));
+    }
+    Err(EvalError {
+        message: format!("`{name}` is not defined"),
+        span: sp.clone(),
+        hint: Some(
+            "define it in a cell above, e.g. `".to_owned() + name + " = …`, or declare a param",
+        ),
+    })
+}
+
+fn binary(op: BinaryOp, a: Value, b: Value, sp: &Range<usize>) -> R<Value> {
+    use BinaryOp::*;
+    match (&a, &b) {
+        (Value::Int(x), Value::Int(y)) => {
+            let r = match op {
+                Add => x.checked_add(*y),
+                Sub => x.checked_sub(*y),
+                Mul | Cross => x.checked_mul(*y),
+                Div => {
+                    return if *y == 0 {
+                        err(sp, "division by zero")
+                    } else if x % y == 0 {
+                        Ok(Value::Int(x / y))
+                    } else {
+                        Ok(Value::Real(*x as f64 / *y as f64))
+                    };
+                }
+                Pow if *y >= 0 => u32::try_from(*y).ok().and_then(|e| x.checked_pow(e)),
+                Pow => return Ok(Value::Real((*x as f64).powf(*y as f64))),
+                _ => None,
+            };
+            return Ok(r.map(Value::Int).unwrap_or_else(|| {
+                let (x, y) = (*x as f64, *y as f64);
+                Value::Real(match op {
+                    Add => x + y,
+                    Sub => x - y,
+                    Pow => x.powf(y),
+                    _ => x * y,
+                })
+            }));
+        }
+        (Value::Matrix(m), Value::Matrix(n)) => {
+            let r = match op {
+                Add => m.add(n),
+                Sub => m.sub(n),
+                Mul => m.matmul(n),
+                _ => return err(sp, format!("`{}` is not defined for matrices", op.symbol())),
+            };
+            return r
+                .map(|m| Value::Matrix(Arc::new(m)))
+                .or_else(|e| err(sp, e.to_string()));
+        }
+        (Value::Matrix(m), s) | (s, Value::Matrix(m))
+            if s.as_f64().is_some() && matches!(op, Mul) =>
+        {
+            return Ok(Value::Matrix(Arc::new(
+                m.scale(s.as_f64().expect("checked")),
+            )));
+        }
+        (Value::Matrix(m), k) if matches!(op, Pow) => {
+            let Some(k) = k.as_int() else {
+                return err(sp, "matrix powers need an integer exponent");
+            };
+            let base = if k < 0 {
+                m.inverse().or_else(|e| err(sp, e.to_string()))?
+            } else {
+                (**m).clone()
+            };
+            let mut acc = Matrix::identity(m.rows());
+            for _ in 0..k.unsigned_abs() {
+                acc = acc.matmul(&base).or_else(|e| err(sp, e.to_string()))?;
+            }
+            return Ok(Value::Matrix(Arc::new(acc)));
+        }
+        (Value::Elem(g, x), Value::Elem(h, y)) if Arc::ptr_eq(g, h) && matches!(op, Mul) => {
+            return Ok(Value::Elem(g.clone(), g.mul(*x, *y)));
+        }
+        (Value::Elem(g, x), k) if matches!(op, Pow) => {
+            let Some(k) = k.as_int() else {
+                return err(sp, "element powers need an integer exponent");
+            };
+            return Ok(Value::Elem(g.clone(), g.pow(*x, k)));
+        }
+        (Value::Perm(p), Value::Perm(q)) if matches!(op, Mul) => {
+            return Ok(Value::Perm(Arc::new(&**p * &**q)));
+        }
+        (Value::Perm(p), k) if matches!(op, Pow) => {
+            let Some(k) = k.as_int() else {
+                return err(sp, "permutation powers need an integer exponent");
+            };
+            return Ok(Value::Perm(Arc::new(p.pow(k))));
+        }
+        (Value::Group(g), Value::Group(h)) if matches!(op, Mul | Cross) => {
+            return FiniteGroup::direct_product(g, h)
+                .map(|p| Value::Group(Arc::new(p)))
+                .or_else(|e| err(sp, e.to_string()));
+        }
+        (Value::Group(g), Value::Subgroup(g2, h)) if matches!(op, Div) && Arc::ptr_eq(g, g2) => {
+            return g
+                .quotient(h)
+                .map(|q| Value::Group(Arc::new(q)))
+                .or_else(|e| err(sp, e.to_string()));
+        }
+        (Value::Group(g), Value::Elem(g2, x)) if matches!(op, Div) && Arc::ptr_eq(g, g2) => {
+            let h = g.subgroup(&[*x]);
+            return g
+                .quotient(&h)
+                .map(|q| Value::Group(Arc::new(q)))
+                .or_else(|e| err(sp, e.to_string()));
+        }
+        (Value::Tuple(xs), Value::Tuple(ys)) if matches!(op, Add | Sub) && xs.len() == ys.len() => {
+            let v: Vec<Value> = xs
+                .iter()
+                .cloned()
+                .zip(ys.iter().cloned())
+                .map(|(x, y)| binary(op, x, y, sp))
+                .collect::<R<_>>()?;
+            return Ok(Value::Tuple(Arc::new(v)));
+        }
+        (s, Value::Tuple(ys)) | (Value::Tuple(ys), s) if s.is_numeric() && matches!(op, Mul) => {
+            let v: Vec<Value> = ys
+                .iter()
+                .cloned()
+                .map(|y| binary(op, s.clone(), y, sp))
+                .collect::<R<_>>()?;
+            return Ok(Value::Tuple(Arc::new(v)));
+        }
+        _ => {}
+    }
+    let (Some(x), Some(y)) = (a.as_complex(), b.as_complex()) else {
+        return err(
+            sp,
+            format!(
+                "`{}` is not defined for {} and {}",
+                op.symbol(),
+                a.type_name(),
+                b.type_name()
+            ),
+        );
+    };
+    let z = match op {
+        Add => x + y,
+        Sub => x - y,
+        Mul | Cross => x * y,
+        Div => {
+            if y == C::new(0.0, 0.0) {
+                return err(sp, "division by zero");
+            }
+            x / y
+        }
+        Pow => {
+            if x.im == 0.0 && y.im == 0.0 && (x.re >= 0.0 || y.re.fract() == 0.0) {
+                C::new(x.re.powf(y.re), 0.0)
+            } else {
+                theorize_expr::functions::cpow(x, y)
+            }
+        }
+        _ => return err(sp, "unsupported operator"),
+    };
+    Ok(num(z))
+}
+
+/// Compare two values; returns (holds, error magnitude when numeric).
+fn compare(
+    op: BinaryOp,
+    a: &Value,
+    b: &Value,
+    tol: Option<f64>,
+    sp: &Range<usize>,
+) -> R<(bool, Option<f64>)> {
+    use BinaryOp::*;
+    let approx = matches!(op, Approx);
+    let eq = |a: &Value, b: &Value| -> R<(bool, Option<f64>)> {
+        match (a, b) {
+            (Value::Int(x), Value::Int(y)) if !approx => Ok((x == y, Some((x - y).abs() as f64))),
+            (Value::Matrix(m), Value::Matrix(n)) => {
+                if m.rows() != n.rows() || m.cols() != n.cols() {
+                    return Ok((false, None));
+                }
+                let d = m.sub(n).map(|d| d.norm_fro()).unwrap_or(f64::INFINITY);
+                let scale = m.norm_fro().max(n.norm_fro()).max(1.0);
+                Ok((d <= tol.unwrap_or(1e-9) * scale, Some(d)))
+            }
+            (Value::Elem(g, x), Value::Elem(h, y)) => Ok((Arc::ptr_eq(g, h) && x == y, None)),
+            (Value::Group(g), Value::Group(h)) => {
+                // Groups compare up to isomorphism, as identified.
+                let (ig, ih) = (g.identify(), h.identify());
+                Ok((
+                    g.order() == h.order() && ig.certain && ih.certain && ig.name == ih.name,
+                    None,
+                ))
+            }
+            (Value::Subgroup(g, x), Value::Subgroup(h, y)) => {
+                Ok((Arc::ptr_eq(g, h) && x.elements() == y.elements(), None))
+            }
+            (Value::Tuple(xs), Value::Tuple(ys)) => {
+                if xs.len() != ys.len() {
+                    return Ok((false, None));
+                }
+                let mut worst: f64 = 0.0;
+                for (x, y) in xs.iter().zip(ys.iter()) {
+                    let (ok, e) = compare(op, x, y, tol, sp)?;
+                    if !ok {
+                        return Ok((false, e));
+                    }
+                    worst = worst.max(e.unwrap_or(0.0));
+                }
+                Ok((true, Some(worst)))
+            }
+            (Value::Str(x), Value::Str(y)) => Ok((x == y, None)),
+            (Value::Bool(x), Value::Bool(y)) => Ok((x == y, None)),
+            _ => match (a.as_complex(), b.as_complex()) {
+                (Some(x), Some(y)) => {
+                    let d = (x - y).norm();
+                    let scale = x.norm().max(y.norm()).max(1.0);
+                    let t = tol.unwrap_or(if approx { 1e-9 } else { 1e-12 });
+                    Ok((d <= t * scale, Some(d)))
+                }
+                _ => err(
+                    sp,
+                    format!("cannot compare {} with {}", a.type_name(), b.type_name()),
+                ),
+            },
+        }
+    };
+    match op {
+        Eq | Approx => eq(a, b),
+        Ne => eq(a, b).map(|(ok, e)| (!ok, e)),
+        Lt | Le | Gt | Ge => {
+            let (Some(x), Some(y)) = (a.as_f64(), b.as_f64()) else {
+                return err(sp, format!("`{}` compares real numbers", op.symbol()));
+            };
+            let ok = match op {
+                Lt => x < y,
+                Le => x <= y,
+                Gt => x > y,
+                _ => x >= y,
+            };
+            Ok((ok, None))
+        }
+        _ => err(sp, "not a comparison"),
+    }
+}
+
+fn check(cx: &mut Cx<'_>, expr: &Node, label: String, text: String, tol: Option<f64>) -> CheckEval {
+    let mut c = CheckEval {
+        label,
+        expr: text,
+        status: CheckStatus::Error,
+        lhs: None,
+        rhs: None,
+        err: None,
+        tol,
+        message: None,
+    };
+    let res = (|| -> R<()> {
+        if let Expr::Binary { op, lhs, rhs } = &expr.expr
+            && op.is_comparison()
+        {
+            let (a, b) = (eval(cx, lhs)?, eval(cx, rhs)?);
+            c.lhs = Some(a.repr());
+            c.rhs = Some(b.repr());
+            let (ok, e) = compare(*op, &a, &b, tol, &expr.span)?;
+            c.err = e;
+            c.status = if ok {
+                CheckStatus::Pass
+            } else {
+                CheckStatus::Fail
+            };
+            return Ok(());
+        }
+        let v = eval(cx, expr)?;
+        c.lhs = Some(v.repr());
+        c.status = match v {
+            Value::Bool(true) => CheckStatus::Pass,
+            Value::Bool(false) => CheckStatus::Fail,
+            other => {
+                return err(
+                    &expr.span,
+                    format!(
+                        "a claim must be a comparison or true/false, not {}",
+                        other.type_name()
+                    ),
+                );
+            }
+        };
+        Ok(())
+    })();
+    if let Err(e) = res {
+        c.status = CheckStatus::Error;
+        c.message = Some(e.message);
+    }
+    c
+}
+
+// ── builtin calls ────────────────────────────────────────────────────────────
+
+fn call(
+    cx: &mut Cx<'_>,
+    func: &str,
+    args: &[Node],
+    kwargs: &[(String, Node)],
+    sp: &Range<usize>,
+) -> R<Value> {
+    // User functions: evaluate numerically at the given point.
+    if let Some(Value::Func(f)) = cx.lookup(func) {
+        let vals: Vec<Value> = args.iter().map(|a| eval(cx, a)).collect::<R<_>>()?;
+        return apply_func(&f, &vals, sp);
+    }
+
+    // Group-aware calls evaluate their later arguments with the group in scope.
+    let group_scoped = matches!(
+        func,
+        "subgroup"
+            | "order"
+            | "normal"
+            | "index"
+            | "centralizer"
+            | "centraliser"
+            | "conj"
+            | "cosets"
+    );
+    let mut vals = Vec::with_capacity(args.len());
+    let saved = cx.group.clone();
+    for a in args {
+        let v = eval(cx, a)?;
+        if group_scoped && let Value::Group(g) | Value::Subgroup(g, _) = &v {
+            cx.group = Some(g.clone());
+        }
+        vals.push(v);
+    }
+    cx.group = saved;
+    let _ = kwargs;
+
+    let arity = |n: usize| -> R<()> {
+        if vals.len() == n {
+            Ok(())
+        } else {
+            err(
+                sp,
+                format!(
+                    "`{func}` takes {n} argument{}",
+                    if n == 1 { "" } else { "s" }
+                ),
+            )
+        }
+    };
+    let int_arg = |i: usize| -> R<i64> {
+        vals.get(i)
+            .and_then(Value::as_int)
+            .ok_or_else(|| EvalError {
+                message: format!("`{func}` needs an integer"),
+                span: sp.clone(),
+                hint: None,
+            })
+    };
+    let usize_arg = |i: usize| -> R<usize> {
+        let k = int_arg(i)?;
+        usize::try_from(k).map_err(|_| EvalError {
+            message: format!("`{func}` needs a non-negative integer"),
+            span: sp.clone(),
+            hint: None,
+        })
+    };
+    let matrix_arg = || -> R<Arc<Matrix>> {
+        match vals.first() {
+            Some(Value::Matrix(m)) => Ok(m.clone()),
+            _ => err(sp, format!("`{func}` needs a matrix")),
+        }
+    };
+    let group_arg = |i: usize| -> R<Arc<FiniteGroup>> {
+        match vals.get(i) {
+            Some(Value::Group(g)) => Ok(g.clone()),
+            _ => err(sp, format!("`{func}` needs a group")),
+        }
+    };
+    let ge = |r: Result<FiniteGroup, theorize_math::groups::GroupError>| {
+        r.map(|g| Value::Group(Arc::new(g)))
+            .or_else(|e| err(sp, e.to_string()))
+    };
+
+    match func {
+        // groups
+        "Z" | "C" => {
+            arity(1)?;
+            ge(FiniteGroup::cyclic(usize_arg(0)?))
+        }
+        "D" => {
+            arity(1)?;
+            ge(FiniteGroup::dihedral(usize_arg(0)?))
+        }
+        "S" => {
+            arity(1)?;
+            ge(FiniteGroup::symmetric(usize_arg(0)?))
+        }
+        "A" => {
+            arity(1)?;
+            ge(FiniteGroup::alternating(usize_arg(0)?))
+        }
+        "Dic" => {
+            arity(1)?;
+            ge(FiniteGroup::dicyclic(usize_arg(0)?))
+        }
+        "group" => {
+            let mut perms = Vec::new();
+            for v in &vals {
+                match v {
+                    Value::Perm(p) => perms.push((**p).clone()),
+                    _ => {
+                        return err(
+                            sp,
+                            "group(…) takes permutations in cycle notation, e.g. group((1 2 3), (1 2))",
+                        );
+                    }
+                }
+            }
+            ge(FiniteGroup::from_permutations(&perms))
+        }
+        "subgroup" => {
+            let g = group_arg(0)?;
+            let mut gens = Vec::new();
+            for v in &vals[1..] {
+                gens.push(as_element(&g, v, sp)?);
+            }
+            Ok(Value::Subgroup(g.clone(), Arc::new(g.subgroup(&gens))))
+        }
+        "center" | "centre" => {
+            let g = group_arg(0)?;
+            Ok(Value::Subgroup(g.clone(), Arc::new(g.centre())))
+        }
+        "derived" | "commutator" if vals.len() == 1 => {
+            let g = group_arg(0)?;
+            Ok(Value::Subgroup(g.clone(), Arc::new(g.derived_subgroup())))
+        }
+        "order" => match vals.as_slice() {
+            [Value::Group(g)] => Ok(Value::Int(g.order() as i64)),
+            [Value::Subgroup(_, h)] => Ok(Value::Int(h.order() as i64)),
+            [Value::Elem(g, x)] => Ok(Value::Int(g.element_order(*x) as i64)),
+            [Value::Perm(p)] => Ok(p
+                .order()
+                .to_string()
+                .parse()
+                .map(Value::Int)
+                .unwrap_or(Value::Real(f64::INFINITY))),
+            [Value::Zmod(z)] => Ok(Value::Int(z.modulus() as i64)),
+            [Value::Field(f)] => Ok(f
+                .order()
+                .to_string()
+                .parse()
+                .map(Value::Int)
+                .unwrap_or(Value::Real(f64::INFINITY))),
+            [Value::Group(g), x] => Ok(Value::Int(g.element_order(as_element(g, x, sp)?) as i64)),
+            _ => err(sp, "order(…) takes a group, subgroup, element or ring"),
+        },
+        "abelian" => match vals.as_slice() {
+            [Value::Group(g)] => Ok(Value::Bool(g.is_abelian())),
+            [Value::Subgroup(g, h)] => Ok(Value::Bool(g.is_abelian_subgroup(h))),
+            _ => err(sp, "abelian(…) takes a group or subgroup"),
+        },
+        "cyclic" => {
+            let g = group_arg(0)?;
+            Ok(Value::Bool(g.is_cyclic()))
+        }
+        "solvable" => {
+            let g = group_arg(0)?;
+            Ok(Value::Bool(g.is_solvable()))
+        }
+        "nilpotent" => {
+            let g = group_arg(0)?;
+            Ok(Value::Bool(g.is_nilpotent()))
+        }
+        "normal" => match vals.as_slice() {
+            [Value::Subgroup(g, h)] | [Value::Subgroup(g, h), Value::Group(_)] => {
+                Ok(Value::Bool(g.is_normal(h)))
+            }
+            _ => err(sp, "normal(H) or normal(H, G) takes a subgroup"),
+        },
+        "index" => match vals.as_slice() {
+            [Value::Subgroup(g, h)] | [Value::Group(_), Value::Subgroup(g, h)] => {
+                Ok(Value::Int(g.index(h) as i64))
+            }
+            _ => err(sp, "index(G, H) takes a group and a subgroup"),
+        },
+        "classes" => {
+            let g = group_arg(0)?;
+            Ok(Value::Int(g.conjugacy_classes().classes.len() as i64))
+        }
+        "subgroups" => {
+            let g = group_arg(0)?;
+            Ok(Value::Int(g.subgroups().len() as i64))
+        }
+        "normals" | "normal_subgroups" => {
+            let g = group_arg(0)?;
+            Ok(Value::Int(g.normal_subgroups().len() as i64))
+        }
+        "exponent" => {
+            let g = group_arg(0)?;
+            Ok(Value::Int(g.exponent() as i64))
+        }
+        "identify" | "iso" => match vals.as_slice() {
+            [Value::Group(g)] => Ok(Value::Str(g.identify().name.into())),
+            [Value::Subgroup(g, h)] => Ok(Value::Str(g.identify_subgroup(h).name.into())),
+            _ => err(sp, "identify(…) takes a group or subgroup"),
+        },
+        "inv" if matches!(vals.first(), Some(Value::Elem(..))) => {
+            let Some(Value::Elem(g, x)) = vals.first() else {
+                unreachable!()
+            };
+            Ok(Value::Elem(g.clone(), g.inv(*x)))
+        }
+
+        // linear algebra
+        "det" => {
+            arity(1)?;
+            matrix_arg()?
+                .det()
+                .map(Value::Real)
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        "tr" | "trace" => {
+            arity(1)?;
+            matrix_arg()?
+                .trace()
+                .map(Value::Real)
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        "rank" => {
+            arity(1)?;
+            matrix_arg()?
+                .rank(None)
+                .map(|r| Value::Int(r as i64))
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        "inv" => {
+            arity(1)?;
+            matrix_arg()?
+                .inverse()
+                .map(|m| Value::Matrix(Arc::new(m)))
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        "transpose" | "T" => {
+            arity(1)?;
+            Ok(Value::Matrix(Arc::new(matrix_arg()?.transpose())))
+        }
+        "eig" | "eigenvalues" => {
+            arity(1)?;
+            let mut ev = matrix_arg()?
+                .eigenvalues()
+                .or_else(|e| err(sp, e.to_string()))?;
+            ev.sort_by(|a, b| b.re.total_cmp(&a.re).then(b.im.total_cmp(&a.im)));
+            Ok(Value::Tuple(Arc::new(
+                ev.into_iter().map(|z| num(clean(z))).collect(),
+            )))
+        }
+        "svd" | "singular_values" => {
+            arity(1)?;
+            let s = matrix_arg()?
+                .singular_values()
+                .or_else(|e| err(sp, e.to_string()))?;
+            Ok(Value::Tuple(Arc::new(
+                s.into_iter().map(Value::Real).collect(),
+            )))
+        }
+        "norm" => match vals.as_slice() {
+            [Value::Matrix(m)] => m
+                .norm_2()
+                .map(Value::Real)
+                .or_else(|e| err(sp, e.to_string())),
+            [Value::Tuple(xs)] => Ok(Value::Real(
+                xs.iter()
+                    .filter_map(Value::as_complex)
+                    .map(|z| z.norm_sqr())
+                    .sum::<f64>()
+                    .sqrt(),
+            )),
+            [x] if x.is_numeric() => Ok(Value::Real(
+                x.as_complex().map(|z| z.norm()).unwrap_or(f64::NAN),
+            )),
+            _ => err(sp, "norm(…) takes a matrix, vector or number"),
+        },
+        "I" | "eye" => {
+            arity(1)?;
+            Ok(Value::Matrix(Arc::new(Matrix::identity(usize_arg(0)?))))
+        }
+
+        // rings and number theory
+        "Zmod" => {
+            arity(1)?;
+            Zmod::new(int_arg(0)?.max(0) as u64)
+                .map(|z| Value::Zmod(Arc::new(z)))
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        "GF" => {
+            arity(1)?;
+            let q = int_arg(0)?;
+            let Some((p, k)) = prime_power(q.max(0) as u64) else {
+                return err(sp, format!("GF(q) needs a prime power, and {q} is not one"));
+            };
+            FiniteField::new(p, k)
+                .map(|f| Value::Field(Arc::new(f)))
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        "units" => match vals.as_slice() {
+            [Value::Zmod(z)] => z
+                .units()
+                .map(|u| Value::Int(u.len() as i64))
+                .or_else(|e| err(sp, e.to_string())),
+            [Value::Field(f)] => Ok(f
+                .order()
+                .to_string()
+                .parse::<i64>()
+                .map(|q| Value::Int(q - 1))
+                .unwrap_or(Value::Real(f64::INFINITY))),
+            _ => err(sp, "units(R) takes Zmod(n) or GF(q)"),
+        },
+        "unitgroup" => match vals.as_slice() {
+            [Value::Zmod(z)] => Ok(Value::Str(z.unit_group().describe().into())),
+            _ => err(sp, "unitgroup(R) takes Zmod(n)"),
+        },
+        "phi" | "totient" => {
+            arity(1)?;
+            rings(
+                theorize_math::rings::euler_phi(int_arg(0)?.max(0) as u64),
+                sp,
+            )
+        }
+        "gcd" => {
+            arity(2)?;
+            Ok(Value::Int(theorize_math::rings::gcd(
+                int_arg(0)?.unsigned_abs(),
+                int_arg(1)?.unsigned_abs(),
+            ) as i64))
+        }
+        "lcm" => {
+            arity(2)?;
+            rings(
+                theorize_math::rings::lcm(int_arg(0)?.unsigned_abs(), int_arg(1)?.unsigned_abs()),
+                sp,
+            )
+        }
+        "isprime" | "prime" => {
+            arity(1)?;
+            Ok(Value::Bool(
+                int_arg(0)? > 1 && theorize_math::rings::is_prime(int_arg(0)? as u64),
+            ))
+        }
+        "legendre" | "jacobi" => {
+            arity(2)?;
+            rings(
+                theorize_math::rings::jacobi(int_arg(0)? as i128, int_arg(1)?.max(0) as u64),
+                sp,
+            )
+            .map(|v| match v {
+                Value::Int(k) => Value::Int(k),
+                o => o,
+            })
+        }
+        "factor" => {
+            arity(1)?;
+            let n = int_arg(0)?;
+            if n < 2 {
+                return err(sp, "factor(n) needs n ≥ 2");
+            }
+            let f = theorize_math::rings::factor(n as u64).or_else(|e| err(sp, e.to_string()))?;
+            Ok(Value::Str(fmt_factorization(&f).into()))
+        }
+        "mod" if vals.len() == 2 && vals.iter().all(|v| v.as_int().is_some()) => {
+            Ok(Value::Int(int_arg(0)?.rem_euclid(int_arg(1)?.max(1))))
+        }
+
+        // calculus on expression objects
+        "d" | "grad" | "jacobian" | "hessian" => calculus(cx, func, args, &vals, sp),
+
+        // scalar functions
+        _ => scalar_call(func, &vals, sp),
+    }
+}
+
+fn rings<T: TryInto<i64>>(
+    r: Result<T, theorize_math::rings::RingError>,
+    sp: &Range<usize>,
+) -> R<Value> {
+    match r {
+        Ok(v) => v
+            .try_into()
+            .map(Value::Int)
+            .or_else(|_| err(sp, "result too large")),
+        Err(e) => err(sp, e.to_string()),
+    }
+}
+
+fn clean(z: C) -> C {
+    let s = z.norm().max(1.0) * 1e-12;
+    C::new(
+        if z.re.abs() < s { 0.0 } else { z.re },
+        if z.im.abs() < s { 0.0 } else { z.im },
+    )
+}
+
+fn prime_power(q: u64) -> Option<(u64, usize)> {
+    if q < 2 {
+        return None;
+    }
+    match theorize_math::rings::factor(q).ok()?.as_slice() {
+        [(p, k)] => Some((*p, *k as usize)),
+        _ => None,
+    }
+}
+
+fn fmt_factorization(f: &[(u64, u32)]) -> String {
+    f.iter()
+        .map(|(p, k)| {
+            if *k == 1 {
+                p.to_string()
+            } else {
+                format!("{p}^{k}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+fn as_element(g: &Arc<FiniteGroup>, v: &Value, sp: &Range<usize>) -> R<usize> {
+    match v {
+        Value::Elem(h, x) if Arc::ptr_eq(g, h) => Ok(*x),
+        Value::Elem(h, x) => g.element(h.label(*x)).ok_or(()).or_else(|_| {
+            err(
+                sp,
+                format!("{} is not an element of {}", h.label(*x), g.name()),
+            )
+        }),
+        Value::Perm(p) => g
+            .element(&p.to_string())
+            .ok_or(())
+            .or_else(|_| err(sp, format!("{p} is not in {}", g.name()))),
+        Value::Int(k) if g.is_additive() => g
+            .element(&k.rem_euclid(g.order() as i64).to_string())
+            .ok_or(())
+            .or_else(|_| err(sp, "not an element")),
+        other => err(
+            sp,
+            format!("{} is not an element of {}", other.repr(), g.name()),
+        ),
+    }
+}
+
+fn apply_func(f: &FuncDef, vals: &[Value], sp: &Range<usize>) -> R<Value> {
+    // A single tuple argument spreads: F((1, 0)) = F(1, 0).
+    let flat: Vec<Value> = match vals {
+        [Value::Tuple(xs)] if f.vars.len() == xs.len() && xs.len() > 1 => {
+            xs.iter().cloned().collect()
+        }
+        _ => vals.to_vec(),
+    };
+    if flat.len() != f.vars.len() {
+        return err(
+            sp,
+            format!(
+                "`{}` takes {} arguments, got {}",
+                f.name,
+                f.vars.len(),
+                flat.len()
+            ),
+        );
+    }
+    match f.kind {
+        FuncKind::Complex => {
+            let z = flat[0]
+                .as_complex()
+                .ok_or(())
+                .or_else(|_| err(sp, "complex functions take a number"))?;
+            Ok(num(f.complex().or_else(|e| err(sp, e))?.eval(z)))
+        }
+        FuncKind::Real | FuncKind::Map if !matches!(f.body.expr, Expr::Tuple(_)) => {
+            let x: Vec<f64> = flat
+                .iter()
+                .map(|v| v.as_f64())
+                .collect::<Option<_>>()
+                .ok_or(())
+                .or_else(|_| err(sp, "real functions take real numbers"))?;
+            Ok(Value::Real(f.real().or_else(|e| err(sp, e))?.eval(&x)))
+        }
+        _ => {
+            let x: Vec<f64> = flat
+                .iter()
+                .map(|v| v.as_f64())
+                .collect::<Option<_>>()
+                .ok_or(())
+                .or_else(|_| err(sp, "this function takes real numbers"))?;
+            let v = f.vector().or_else(|e| err(sp, e))?.eval(&x);
+            Ok(Value::Tuple(Arc::new(
+                v.into_iter().map(Value::Real).collect(),
+            )))
+        }
+    }
+}
+
+fn calculus(
+    cx: &mut Cx<'_>,
+    func: &str,
+    args: &[Node],
+    vals: &[Value],
+    sp: &Range<usize>,
+) -> R<Value> {
+    let Some(Value::Func(f)) = vals.first() else {
+        return err(
+            sp,
+            format!("`{func}` takes a function defined in a cell, e.g. {func}(f)"),
+        );
+    };
+    let vars: Vec<&str> = f.vars.iter().map(String::as_str).collect();
+    let point = |i: usize| -> R<Vec<f64>> {
+        match vals.get(i) {
+            Some(Value::Tuple(xs)) => xs
+                .iter()
+                .map(|v| v.as_f64())
+                .collect::<Option<_>>()
+                .ok_or(())
+                .or_else(|_| err(sp, "the point must be real")),
+            Some(v) if v.as_f64().is_some() => Ok(vec![v.as_f64().expect("checked")]),
+            _ => err(sp, format!("{func}(f, point) needs a point")),
+        }
+    };
+    let derived = |name: String, body: Node, kind: FuncKind| -> Value {
+        Value::Func(Arc::new(FuncDef {
+            name,
+            vars: f.vars.clone(),
+            env: f.env.clone(),
+            body: theorize_expr::simplify(&body),
+            kind,
+        }))
+    };
+    match func {
+        "d" => {
+            let var = match args.get(1).map(|a| &a.expr) {
+                Some(Expr::Ident(v)) if f.vars.contains(v) => v.clone(),
+                _ if f.vars.len() == 1 => f.vars[0].clone(),
+                _ => {
+                    return err(
+                        sp,
+                        format!(
+                            "write d({}, x) with one of its variables: {}",
+                            f.name,
+                            f.vars.join(", ")
+                        ),
+                    );
+                }
+            };
+            let _ = cx;
+            Ok(derived(
+                format!("∂{}/∂{var}", f.name),
+                theorize_expr::diff(&f.body, &var),
+                f.kind,
+            ))
+        }
+        "grad" => {
+            if f.kind != FuncKind::Real {
+                return err(sp, "grad(f) takes a real function f(x, y, …)");
+            }
+            let g = theorize_expr::gradient(&f.body, &vars);
+            let field = derived(
+                format!("∇{}", f.name),
+                Node::new(Expr::Tuple(g), sp.clone()),
+                FuncKind::Field,
+            );
+            if vals.len() > 1 {
+                apply_func(
+                    match &field {
+                        Value::Func(d) => d,
+                        _ => unreachable!(),
+                    },
+                    &[Value::Tuple(Arc::new(
+                        point(1)?.into_iter().map(Value::Real).collect(),
+                    ))],
+                    sp,
+                )
+            } else {
+                Ok(field)
+            }
+        }
+        "jacobian" | "hessian" => {
+            let rows = if func == "jacobian" {
+                theorize_expr::jacobian(&f.body, &vars)
+            } else {
+                theorize_expr::hessian(&f.body, &vars)
+            };
+            let p = point(1)?;
+            let mut data = Vec::with_capacity(rows.len());
+            for r in rows {
+                let mut row = Vec::with_capacity(r.len());
+                for e in r {
+                    let mut c = theorize_expr::compile_real(&e, &vars)
+                        .or_else(|e| err(sp, e.to_string()))?;
+                    c.bind_env(&|n| f.env.get(n).copied());
+                    row.push(c.eval(&p));
+                }
+                data.push(row);
+            }
+            Matrix::from_rows(&data)
+                .map(|m| Value::Matrix(Arc::new(m)))
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn scalar_call(func: &str, vals: &[Value], sp: &Range<usize>) -> R<Value> {
+    use theorize_expr::functions as fx;
+    let all_real = vals.iter().all(|v| v.as_f64().is_some());
+    match vals {
+        [x] if all_real => {
+            let x = x.as_f64().expect("real");
+            // Real functions that leave the reals (sqrt(-1), log(-1)) fall through to complex.
+            let out_of_domain = matches!(func, "sqrt" if x < 0.0)
+                || matches!(func, "log" | "ln" if x < 0.0)
+                || matches!(func, "asin" | "acos" if x.abs() > 1.0);
+            if !out_of_domain && let Some(f) = fx::real1(func) {
+                return Ok(Value::Real(f(x)));
+            }
+            if let Some(f) = fx::complex1(func) {
+                return Ok(num(clean(f(C::new(x, 0.0)))));
+            }
+        }
+        [x] => {
+            if let (Some(z), Some(f)) = (x.as_complex(), fx::complex1(func)) {
+                return Ok(num(f(z)));
+            }
+        }
+        [a, b] if all_real => {
+            if let Some(f) = fx::real2(func) {
+                return Ok(Value::Real(f(
+                    a.as_f64().expect("real"),
+                    b.as_f64().expect("real"),
+                )));
+            }
+        }
+        _ => {}
+    }
+    if theorize_expr::builtins::is_builtin_function(func) {
+        return err(
+            sp,
+            format!(
+                "`{func}` does not apply to {}",
+                vals.iter()
+                    .map(Value::type_name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
+    }
+    Err(EvalError {
+        message: format!("`{func}` is not a known function"),
+        span: sp.clone(),
+        hint: Some(format!("define it first, e.g. `{func}(x) = …`")),
+    })
+}
+
+// ── describing objects ───────────────────────────────────────────────────────
+
+fn describe(name: &str, v: &Value, reads: BTreeSet<String>) -> ObjectInfo {
+    let mut facts = Vec::new();
+    let mut views: Vec<&str> = vec![];
+    let mut queries: Vec<&str> = vec![];
+    let mut ty = TypeRef::new(v.type_name());
+    let mut summary = String::new();
+    match v {
+        Value::Bool(_) | Value::Int(_) | Value::Real(_) | Value::Complex(_) | Value::Str(_) => {
+            summary = format!("{} · {}", v.type_name(), v.repr());
+            facts.push(Fact::exact("value", "value", v.repr()));
+        }
+        Value::Tuple(xs) => {
+            ty = ty.with("dim", xs.len());
+            summary = format!("Vector · {}", v.repr());
+        }
+        Value::Perm(p) => {
+            summary = format!("Permutation · {p}");
+            facts.push(Fact::exact("order", "order", p.order().to_string()));
+            facts.push(Fact::exact("even", "even", p.is_even()));
+        }
+        Value::Matrix(m) => {
+            let (r, c) = (m.rows(), m.cols());
+            ty = ty.with("n", r).with("m", c).with("ring", "R");
+            summary = format!("Linear map · {r}×{c}");
+            if r == c {
+                if let Ok(d) = m.det() {
+                    facts.push(Fact::numeric("det", "det", round(d), 1e-12));
+                }
+                if let Ok(t) = m.trace() {
+                    facts.push(Fact::numeric("trace", "trace", round(t), 1e-12));
+                }
+                if let Ok(ev) = m.eigenvalues() {
+                    let mut ev: Vec<C> = ev.into_iter().map(clean).collect();
+                    ev.sort_by(|a, b| b.re.total_cmp(&a.re).then(b.im.total_cmp(&a.im)));
+                    facts.push(Fact::numeric(
+                        "eigenvalues",
+                        "eigenvalues",
+                        ev.iter()
+                            .map(|z| fmt_complex(*z))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        1e-9,
+                    ));
+                }
+                facts.push(Fact::exact("symmetric", "symmetric", m.is_symmetric(1e-12)));
+            }
+            if let Ok(k) = m.rank(None) {
+                facts.push(Fact::numeric("rank", "rank", k, 0.0));
+            }
+            views = if r == c && (r == 2 || r == 3) {
+                vec!["linear-map", "matrix"]
+            } else {
+                vec!["matrix", "spectrum"]
+            };
+            queries = vec!["structure.analysis", "spectrum.eigen", "exact.jordan"];
+        }
+        Value::Func(f) => {
+            ty = ty.with("dim", f.vars.len());
+            let latex = theorize_expr::to_latex(&f.body);
+            let what = match f.kind {
+                FuncKind::Real => "Real function",
+                FuncKind::Complex => "Complex function",
+                FuncKind::Field => "Vector field",
+                FuncKind::Map => "Map",
+                FuncKind::Curve => "Curve",
+            };
+            summary = format!("{what} of {}", f.vars.join(", "));
+            facts.push(Fact::exact("formula", "formula", latex));
+            (views, queries) = match (f.kind, f.vars.len()) {
+                (FuncKind::Real, 1) => (vec!["plot"], vec!["sample.grid1d"]),
+                (FuncKind::Real, 2) => (
+                    vec!["contour", "surface"],
+                    vec!["sample.grid2d", "contour", "analysis.criticalPoints"],
+                ),
+                (FuncKind::Complex, _) => (
+                    vec!["domain-colouring"],
+                    vec!["sample.grid2d", "analysis.zerosPoles", "expr.compile"],
+                ),
+                (FuncKind::Field, 2) => (
+                    vec!["phase"],
+                    vec![
+                        "sample.grid2d",
+                        "trajectory",
+                        "analysis.fixedPoints",
+                        "analysis.limitCycles",
+                        "nullclines",
+                        "streamlines",
+                    ],
+                ),
+                (FuncKind::Map, 1) => (vec!["cobweb", "orbit"], vec!["orbit", "cobweb"]),
+                (FuncKind::Curve, _) => (vec!["curve"], vec!["sample.curve"]),
+                _ => (vec![], vec![]),
+            };
+        }
+        Value::Group(g) => group_facts(
+            g,
+            &mut facts,
+            &mut ty,
+            &mut views,
+            &mut queries,
+            &mut summary,
+        ),
+        Value::Elem(g, x) => {
+            summary = format!("Element of {} · order {}", g.name(), g.element_order(*x));
+            facts.push(Fact::exact("order", "order", g.element_order(*x)));
+            facts.push(Fact::exact(
+                "class_size",
+                "conjugacy class size",
+                g.conjugacy_class(*x).len(),
+            ));
+        }
+        Value::Subgroup(g, h) => {
+            let id = g.identify_subgroup(h);
+            summary = format!(
+                "Subgroup of {} · order {} · index {}{}",
+                g.name(),
+                h.order(),
+                g.index(h),
+                if g.is_normal(h) { " · normal" } else { "" }
+            );
+            facts.push(Fact::exact("order", "order", h.order()));
+            facts.push(Fact::exact("index", "index", g.index(h)));
+            facts.push(Fact::exact("normal", "normal", g.is_normal(h)));
+            facts.push(Fact::exact("iso", "isomorphic to", id.name.clone()));
+            if g.is_normal(h)
+                && let Ok(q) = g.identify_quotient(h)
+            {
+                facts.push(Fact::exact("quotient", "quotient", q.name));
+            }
+            views = vec!["cayley", "table", "lattice"];
+            queries = vec!["structure.cosets"];
+        }
+        Value::Zmod(z) => {
+            let n = z.modulus();
+            let units = z.units().map(|u| u.len()).unwrap_or(0);
+            summary = format!("Ring ℤ/{n} · {units} units");
+            facts.push(Fact::exact("order", "order", n));
+            facts.push(Fact::exact("units", "units", units));
+            facts.push(Fact::exact(
+                "unit_group",
+                "unit group",
+                z.unit_group().describe(),
+            ));
+            facts.push(Fact::exact(
+                "field",
+                "field",
+                n > 1 && theorize_math::rings::is_prime(n),
+            ));
+            views = vec!["table"];
+            queries = vec!["structure.table"];
+        }
+        Value::Field(f) => {
+            summary = format!("Field 𝔽{}", f.order());
+            facts.push(Fact::exact("order", "order", f.order().to_string()));
+            views = vec!["table"];
+            queries = vec!["structure.table"];
+        }
+    }
+    let _ = name;
+    ObjectInfo {
+        ty,
+        latex: match v {
+            Value::Func(f) => Some(theorize_expr::to_latex(&f.body)),
+            _ => None,
+        },
+        summary,
+        facts,
+        views: views.into_iter().map(str::to_owned).collect(),
+        queries: queries.into_iter().map(str::to_owned).collect(),
+        reads,
+    }
+}
+
+fn group_facts(
+    g: &FiniteGroup,
+    facts: &mut Vec<Fact>,
+    ty: &mut TypeRef,
+    views: &mut Vec<&str>,
+    queries: &mut Vec<&str>,
+    summary: &mut String,
+) {
+    let f = g.facts();
+    *ty = TypeRef::new("Group").with("order", f.order).with(
+        "repr",
+        if g.permutations().is_some() {
+            "permutation"
+        } else {
+            "table"
+        },
+    );
+    *summary = format!(
+        "Group · order {} · {}{}",
+        f.order,
+        if f.abelian { "abelian" } else { "non-abelian" },
+        if f.identification.certain {
+            format!(" · ≅ {}", f.identification.name)
+        } else {
+            String::new()
+        }
+    );
+    facts.push(Fact::exact("order", "order", f.order));
+    facts.push(Fact::exact("abelian", "abelian", f.abelian));
+    facts.push(Fact::exact(
+        "iso",
+        "isomorphic to",
+        f.identification.name.clone(),
+    ));
+    facts.push(Fact::exact("centre", "centre size", f.centre_order));
+    facts.push(Fact::exact("classes", "conjugacy classes", f.class_count));
+    facts.push(Fact::exact(
+        "class_equation",
+        "class equation",
+        f.class_equation.clone(),
+    ));
+    facts.push(Fact::exact("subgroups", "subgroups", f.subgroup_count));
+    facts.push(Fact::exact(
+        "normal_subgroups",
+        "normal subgroups",
+        f.normal_subgroup_count,
+    ));
+    facts.push(Fact::exact("exponent", "exponent", f.exponent));
+    facts.push(Fact::exact("solvable", "solvable", f.solvable));
+    *views = vec!["cayley", "table", "lattice"];
+    *queries = vec![
+        "structure.table",
+        "structure.classes",
+        "structure.subgroups",
+        "structure.cayley",
+        "structure.cosets",
+    ];
+}
+
+fn round(x: f64) -> f64 {
+    let r = (x * 1e12).round() / 1e12;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+// ── queries ──────────────────────────────────────────────────────────────────
+
+/// A query answer: JSON payload plus binary arrays.
+pub struct Answer {
+    pub payload: Json,
+    pub buffers: Vec<ArrayRef>,
+    pub frames: Vec<Vec<u8>>,
+    pub warnings: Vec<String>,
+}
+
+impl Answer {
+    fn json(payload: Json) -> Answer {
+        Answer {
+            payload,
+            buffers: vec![],
+            frames: vec![],
+            warnings: vec![],
+        }
+    }
+
+    /// Attach an f64 array; returns its buffer index for the payload.
+    fn push_f64(&mut self, data: &[f64], shape: &[u64]) -> u32 {
+        let idx = self.frames.len() as u32;
+        let mut bytes = Vec::with_capacity(data.len() * 8);
+        for x in data {
+            bytes.extend_from_slice(&x.to_le_bytes());
+        }
+        self.frames.push(bytes);
+        self.buffers.push(ArrayRef {
+            buffer: idx,
+            dtype: ArrayDType::F64,
+            shape: shape.to_vec(),
+            byte_offset: 0,
+        });
+        idx
+    }
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> Json {
+    serde_json::to_value(v).unwrap_or(Json::Null)
+}
+
+fn ode_rect(region: Option<&Region>, default: f64) -> theorize_math::ode::Rect {
+    match region {
+        Some(r) if r.lo.len() >= 2 && r.hi.len() >= 2 => {
+            theorize_math::ode::Rect::new(r.lo[0], r.hi[0], r.lo[1], r.hi[1])
+        }
+        _ => theorize_math::ode::Rect::new(-default, default, -default, default),
+    }
+}
+
+fn arg_f64(args: &Json, key: &str) -> Option<f64> {
+    args.get(key).and_then(Json::as_f64)
+}
+
+fn arg_point(args: &Json, key: &str) -> Option<[f64; 2]> {
+    let a = args.get(key)?.as_array()?;
+    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])
+}
+
+/// Answer `kind` on value `v`.
+pub fn query(
+    v: &Value,
+    kind: &str,
+    args: &Json,
+    region: Option<&Region>,
+    resolution: Option<&[u32]>,
+    _env: &dyn Env,
+) -> Result<Answer, String> {
+    let res = |d: u32| -> (usize, usize) {
+        match resolution {
+            Some([nx, ny, ..]) => ((*nx).clamp(2, 2048) as usize, (*ny).clamp(2, 2048) as usize),
+            Some([n]) => ((*n).clamp(2, 1 << 16) as usize, 1),
+            _ => (d as usize, d as usize),
+        }
+    };
+    let unsupported = || Err(format!("{} does not answer `{kind}`", v.type_name()));
+    match v {
+        Value::Func(f) => match (f.kind, kind) {
+            (FuncKind::Real, "sample.grid1d") => {
+                let (n, _) = res(512);
+                let (lo, hi) = region.map(|r| (r.lo[0], r.hi[0])).unwrap_or((-5.0, 5.0));
+                let g = f.real()?;
+                let xs: Vec<f64> = (0..n)
+                    .map(|i| lo + (hi - lo) * i as f64 / (n - 1) as f64)
+                    .collect();
+                let ys: Vec<f64> = xs.iter().map(|x| g.eval(&[*x])).collect();
+                let mut a = Answer::json(Json::Null);
+                let bx = a.push_f64(&xs, &[n as u64]);
+                let by = a.push_f64(&ys, &[n as u64]);
+                a.payload = json!({ "x": bx, "y": by });
+                Ok(a)
+            }
+            (FuncKind::Real | FuncKind::Field | FuncKind::Complex, "sample.grid2d") => {
+                let (nx, ny) = res(128);
+                let r = ode_rect(region, 3.0);
+                let xs = |i: usize| r.x_min + (r.x_max - r.x_min) * i as f64 / (nx - 1) as f64;
+                let ys = |j: usize| r.y_min + (r.y_max - r.y_min) * j as f64 / (ny - 1) as f64;
+                let mut a = Answer::json(Json::Null);
+                let (data, k): (Vec<f64>, u64) = match f.kind {
+                    FuncKind::Real if f.vars.len() == 2 => {
+                        let g = f.real()?;
+                        (
+                            (0..ny)
+                                .flat_map(|j| (0..nx).map(move |i| (i, j)))
+                                .map(|(i, j)| g.eval(&[xs(i), ys(j)]))
+                                .collect(),
+                            1,
+                        )
+                    }
+                    FuncKind::Field if f.vars.len() == 2 => {
+                        let g = f.vector()?;
+                        let mut out = Vec::with_capacity(nx * ny * 2);
+                        for j in 0..ny {
+                            for i in 0..nx {
+                                out.extend(g.eval(&[xs(i), ys(j)]));
+                            }
+                        }
+                        (out, 2)
+                    }
+                    FuncKind::Complex => {
+                        let g = f.complex()?;
+                        let mut out = Vec::with_capacity(nx * ny * 2);
+                        for j in 0..ny {
+                            for i in 0..nx {
+                                let z = g.eval(C::new(xs(i), ys(j)));
+                                out.push(z.re);
+                                out.push(z.im);
+                            }
+                        }
+                        (out, 2)
+                    }
+                    _ => return unsupported(),
+                };
+                let shape: Vec<u64> = if k == 1 {
+                    vec![ny as u64, nx as u64]
+                } else {
+                    vec![ny as u64, nx as u64, k]
+                };
+                let b = a.push_f64(&data, &shape);
+                a.payload = json!({ "values": b, "region": { "lo": [r.x_min, r.y_min], "hi": [r.x_max, r.y_max] } });
+                Ok(a)
+            }
+            (FuncKind::Field, "trajectory") => {
+                let field = f.field2()?;
+                let p0 = arg_point(args, "start").ok_or("trajectory needs args.start = [x, y]")?;
+                let mut opts = theorize_math::ode::TrajectoryOptions::default();
+                if let Some(t) = arg_f64(args, "t") {
+                    opts.t_forward = t;
+                }
+                if let Some(t) = arg_f64(args, "tBack") {
+                    opts.t_backward = t;
+                }
+                let tr = theorize_math::ode::trajectory_2d(field, p0, &opts);
+                Ok(Answer::json(to_json(&tr)))
+            }
+            (FuncKind::Field, "analysis.fixedPoints") => {
+                let fp = theorize_math::ode::find_fixed_points(
+                    f.field2()?,
+                    &ode_rect(region, 3.0),
+                    &Default::default(),
+                );
+                Ok(Answer::json(
+                    json!({ "method": "newton-grid", "items": to_json(&fp) }),
+                ))
+            }
+            (FuncKind::Field, "analysis.limitCycles") => {
+                let origin = arg_point(args, "origin").unwrap_or([0.0, 0.0]);
+                let dir = arg_point(args, "direction").unwrap_or([1.0, 0.0]);
+                let section =
+                    theorize_math::ode::Section::new(origin, dir).ok_or("bad section direction")?;
+                let cycles = theorize_math::ode::find_limit_cycles(
+                    f.field2()?,
+                    &section,
+                    &Default::default(),
+                );
+                Ok(Answer::json(
+                    json!({ "method": "poincare-return-map", "items": to_json(&cycles) }),
+                ))
+            }
+            (FuncKind::Field, "nullclines") => {
+                let (nx, ny) = res(160);
+                Ok(Answer::json(to_json(&theorize_math::ode::nullclines(
+                    f.field2()?,
+                    &ode_rect(region, 3.0),
+                    nx,
+                    ny,
+                ))))
+            }
+            (FuncKind::Field, "streamlines") => {
+                let mut opts = theorize_math::ode::StreamlineOptions::default();
+                if let Some(d) = arg_f64(args, "dsep") {
+                    opts.dsep = d;
+                }
+                Ok(Answer::json(to_json(&theorize_math::ode::streamlines(
+                    f.field2()?,
+                    &ode_rect(region, 3.0),
+                    &opts,
+                ))))
+            }
+            (FuncKind::Real, "contour") if f.vars.len() == 2 => {
+                let (nx, ny) = res(160);
+                let g = f.real()?;
+                let level = arg_f64(args, "level").unwrap_or(0.0);
+                let curves = theorize_math::ode::contour_fn(
+                    |x, y| g.eval(&[x, y]),
+                    &ode_rect(region, 3.0),
+                    nx,
+                    ny,
+                    level,
+                );
+                Ok(Answer::json(to_json(&curves)))
+            }
+            (FuncKind::Real, "analysis.criticalPoints") if f.vars.len() == 2 => {
+                let g = f.real()?;
+                let r = ode_rect(region, 3.0);
+                let rect = theorize_math::linalg::calculus::Rect {
+                    x0: r.x_min,
+                    x1: r.x_max,
+                    y0: r.y_min,
+                    y1: r.y_max,
+                };
+                let cp = theorize_math::linalg::calculus::critical_points(
+                    &|x, y| g.eval(&[x, y]),
+                    &rect,
+                    &Default::default(),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(Answer::json(
+                    json!({ "method": "newton-grid", "result": to_json(&cp) }),
+                ))
+            }
+            (FuncKind::Complex, "analysis.zerosPoles") => {
+                let g = f.complex()?;
+                let s = theorize_math::complex::zeros_and_poles(
+                    |z| g.eval(z),
+                    &ode_rect(region, 3.0),
+                    &Default::default(),
+                );
+                Ok(Answer::json(
+                    json!({ "method": "log-modulus+newton", "items": to_json(&s) }),
+                ))
+            }
+            (FuncKind::Complex, "expr.compile") => {
+                let params: Vec<String> = f.env.keys().cloned().collect();
+                let glsl = theorize_expr::to_glsl(
+                    &f.body,
+                    &theorize_expr::GlslOptions::complex(&f.vars[0], &params),
+                )
+                .map_err(|e| e.to_string())?;
+                let values: Vec<f64> = params.iter().map(|p| f.env[p]).collect();
+                Ok(Answer::json(
+                    json!({ "glsl": glsl, "params": params, "values": values }),
+                ))
+            }
+            (FuncKind::Map, "orbit" | "cobweb") if f.vars.len() == 1 => {
+                let g = f.real()?;
+                let x0 = arg_f64(args, "x0").unwrap_or(0.1);
+                let n = arg_f64(args, "n").unwrap_or(100.0).clamp(1.0, 1e6) as usize;
+                let h = |x: f64| g.eval(&[x]);
+                Ok(Answer::json(if kind == "orbit" {
+                    json!({ "orbit": theorize_math::ode::orbit(h, x0, n) })
+                } else {
+                    json!({ "cobweb": theorize_math::ode::cobweb(h, x0, n) })
+                }))
+            }
+            (FuncKind::Curve, "sample.curve") => {
+                let (n, _) = res(512);
+                let (lo, hi) = (
+                    arg_f64(args, "t0").unwrap_or(0.0),
+                    arg_f64(args, "t1").unwrap_or(std::f64::consts::TAU),
+                );
+                let g = f.vector()?;
+                let pts: Vec<Vec<f64>> = (0..n)
+                    .map(|i| g.eval(&[lo + (hi - lo) * i as f64 / (n - 1) as f64]))
+                    .collect();
+                Ok(Answer::json(json!({ "points": pts })))
+            }
+            _ => unsupported(),
+        },
+        Value::Matrix(m) => match kind {
+            "structure.analysis" => {
+                let data: Vec<f64> = (0..m.rows())
+                    .flat_map(|i| (0..m.cols()).map(move |j| (i, j)))
+                    .map(|(i, j)| m.get(i, j).unwrap_or(f64::NAN))
+                    .collect();
+                match (m.rows(), m.cols()) {
+                    (2, 2) => {
+                        let a = theorize_math::linalg::geometry::analyze2(&[
+                            data[0], data[1], data[2], data[3],
+                        ])
+                        .map_err(|e| e.to_string())?;
+                        Ok(Answer::json(
+                            json!({ "description": a.description.clone(), "analysis": to_json(&a) }),
+                        ))
+                    }
+                    (3, 3) => {
+                        let arr: [f64; 9] = data.try_into().map_err(|_| "3×3")?;
+                        let a = theorize_math::linalg::geometry::analyze3(&arr)
+                            .map_err(|e| e.to_string())?;
+                        Ok(Answer::json(
+                            json!({ "description": a.description.clone(), "analysis": to_json(&a) }),
+                        ))
+                    }
+                    _ => {
+                        Err("structure.analysis is for 2×2 and 3×3 maps; use spectrum.eigen".into())
+                    }
+                }
+            }
+            "spectrum.eigen" => {
+                let e = m.eigen().map_err(|e| e.to_string())?;
+                Ok(Answer::json(to_json(&e)))
+            }
+            "exact.jordan" => {
+                let rows: Vec<Vec<f64>> = (0..m.rows())
+                    .map(|i| {
+                        (0..m.cols())
+                            .map(|j| m.get(i, j).unwrap_or(f64::NAN))
+                            .collect()
+                    })
+                    .collect();
+                let rm = theorize_math::linalg::RatMatrix::from_matrix(
+                    &Matrix::from_rows(&rows).map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(Answer::json(to_json(
+                    &rm.jordan().map_err(|e| e.to_string())?,
+                )))
+            }
+            _ => unsupported(),
+        },
+        Value::Group(g) => group_query(g, None, kind, args),
+        Value::Subgroup(g, h) => group_query(g, Some(h), kind, args),
+        Value::Zmod(z) if kind == "structure.table" => {
+            let op = args.get("op").and_then(Json::as_str).unwrap_or("mul");
+            let t = if op == "add" {
+                z.addition_table()
+            } else {
+                z.multiplication_table()
+            }
+            .map_err(|e| e.to_string())?;
+            Ok(Answer::json(to_json(&t)))
+        }
+        _ => unsupported(),
+    }
+}
+
+fn group_query(
+    g: &FiniteGroup,
+    h: Option<&Subgroup>,
+    kind: &str,
+    args: &Json,
+) -> Result<Answer, String> {
+    match kind {
+        "structure.table" => Ok(Answer::json(
+            json!({ "labels": g.labels(), "table": g.table() }),
+        )),
+        "structure.classes" => {
+            let c = g.conjugacy_classes();
+            Ok(Answer::json(
+                json!({ "classes": c.classes, "classOf": c.class_of }),
+            ))
+        }
+        "structure.subgroups" => {
+            let lat = g.subgroups();
+            let layout = g.lattice_layout(
+                &lat,
+                args.get("byClass").and_then(Json::as_bool).unwrap_or(false),
+            );
+            Ok(Answer::json(
+                json!({ "lattice": to_json(&lat), "layout": to_json(&layout), "hasse": lat.hasse_edges() }),
+            ))
+        }
+        "structure.cayley" => {
+            let gens: Vec<usize> = match args.get("generators").and_then(Json::as_array) {
+                Some(a) => a
+                    .iter()
+                    .filter_map(|x| x.as_str().and_then(|s| g.element(s)))
+                    .collect(),
+                None => g.generators().to_vec(),
+            };
+            let graph = g.cayley_graph(&gens);
+            let dim = args.get("dim").and_then(Json::as_u64).unwrap_or(2) as usize;
+            let layout = g.cayley_layout(LayoutKind::Symmetric, &gens, dim.clamp(2, 3));
+            Ok(Answer::json(
+                json!({ "graph": to_json(&graph), "positions": layout, "labels": g.labels() }),
+            ))
+        }
+        "structure.cosets" => {
+            let h = match h {
+                Some(h) => h.clone(),
+                None => {
+                    let gens: Vec<usize> = args
+                        .get("subgroup")
+                        .and_then(Json::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str().and_then(|s| g.element(s)))
+                                .collect()
+                        })
+                        .ok_or("structure.cosets on a group needs args.subgroup = [elements]")?;
+                    g.subgroup(&gens)
+                }
+            };
+            let side = if args.get("side").and_then(Json::as_str) == Some("right") {
+                theorize_math::groups::CosetSide::Right
+            } else {
+                theorize_math::groups::CosetSide::Left
+            };
+            Ok(Answer::json(
+                json!({ "cosets": to_json(&g.cosets(&h, side)), "normal": g.is_normal(&h) }),
+            ))
+        }
+        _ => Err(format!("Group does not answer `{kind}`")),
+    }
+}

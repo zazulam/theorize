@@ -1,0 +1,14 @@
+[package]
+name = "theorize-expr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Theorize expression language: tokenizer, parser, AST, evaluator, symbolic differentiation, LaTeX and GLSL output"
+
+[dependencies]
+num-complex.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

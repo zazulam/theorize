@@ -1,0 +1,15 @@
+[package]
+name = "theorize-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+theorize-expr.workspace = true
+theorize-native = { version = "0.0.1", path = "../theorize-native" }
+theorize-schema = { workspace = true, default-features = false }
+wasm-bindgen = "0.2.130"
+
+[lib]
+crate-type = ["cdylib", "rlib"]

@@ -1,0 +1,29 @@
+[package]
+name = "theorize-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+futures-util = "0.3.34"
+hex = "0.4.3"
+jiff = "1.1.0"
+num-complex.workspace = true
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng = "0.10.0"
+sha2 = "0.11.3"
+theorize-expr.workspace = true
+theorize-math.workspace = true
+theorize-native = { version = "0.0.1", path = "../theorize-native" }
+theorize-schema.workspace = true
+thiserror.workspace = true
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-tungstenite = "0.30.0"
+toml = "1.2.3"
+tracing = "0.1.44"
+ulid = "3.0.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"

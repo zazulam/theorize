@@ -1,0 +1,396 @@
+//! Statements of native `th` cells (spec 04).
+//!
+//! One statement per logical line; `\` at a line end continues it; `#` starts
+//! a comment. Each line is parsed on its own, so a bad line yields a
+//! [`Diagnostic`] and the other lines still parse.
+//!
+//! ```text
+//! name = expr                          Bind
+//! f(x, y) = expr      f(z: CC) = expr  Func (discrete: false)
+//! f(n) := expr                         Func (discrete: true)
+//! check expr [, key=value]* ["label"]  Check, e.g. `check a ~= b, tol=1e-6 "close"`
+//! ```
+//!
+//! Inside cells identifiers are never split (`mu` is one name), any name may
+//! be called (`F(1, 2)`, `D(4)`), and function application needs brackets.
+//! In a function body the parameters are variables, so `x(y + 1)` multiplies.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use serde::{Deserialize, Serialize};
+
+use crate::ast::{Expr, Node};
+use crate::builtins;
+use crate::error::{Diagnostic, ParseError, Severity};
+use crate::parser::{ParseOptions, Parser};
+use crate::token::{Token, TokenKind, TokenizeOptions, tokenize};
+
+/// Declared type of a function parameter: `f(z: CC)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TypeHint {
+    /// `RR`
+    Real,
+    /// `CC`
+    Complex,
+    /// `ZZ`
+    Int,
+    /// Any other type name, kept verbatim.
+    Named(String),
+}
+
+impl TypeHint {
+    fn from_name(s: &str) -> Self {
+        match s {
+            "RR" => TypeHint::Real,
+            "CC" => TypeHint::Complex,
+            "ZZ" => TypeHint::Int,
+            s => TypeHint::Named(s.into()),
+        }
+    }
+}
+
+/// A `th` cell statement. `span` is the byte range of the whole logical line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Stmt {
+    /// `name = value`
+    Bind {
+        name: String,
+        value: Node,
+        span: Range<usize>,
+    },
+    /// `f(x, y) = body`, or `f(n) := body` when `discrete`.
+    Func {
+        name: String,
+        params: Vec<(String, Option<TypeHint>)>,
+        body: Node,
+        discrete: bool,
+        span: Range<usize>,
+    },
+    /// `check expr`, with keyword options such as `tol=1e-6` and an optional
+    /// trailing string label.
+    Check {
+        expr: Node,
+        label: Option<String>,
+        kwargs: Vec<(String, Node)>,
+        span: Range<usize>,
+    },
+}
+
+impl Stmt {
+    /// Byte range of the statement's line.
+    pub fn span(&self) -> &Range<usize> {
+        match self {
+            Stmt::Bind { span, .. } | Stmt::Func { span, .. } | Stmt::Check { span, .. } => span,
+        }
+    }
+}
+
+/// The name a statement defines (`None` for checks).
+pub fn defined_name(stmt: &Stmt) -> Option<&str> {
+    match stmt {
+        Stmt::Bind { name, .. } | Stmt::Func { name, .. } => Some(name),
+        Stmt::Check { .. } => None,
+    }
+}
+
+/// Names a statement reads: identifiers in value position that are not
+/// built-in constants (`pi e i oo Q8 ZZ QQ RR CC NN`) or function parameters,
+/// and called names that are not built-in functions. Keyword-argument names
+/// are not reads; bare flag words after the third argument of `param(…)`
+/// (`log`, `int`) are not reads either.
+///
+/// Group generator names such as `r` in `subgroup(D(4), r^2)` are reported as
+/// reads; the engine resolves them in context.
+pub fn free_names(stmt: &Stmt) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    match stmt {
+        Stmt::Bind { value, .. } => collect(value, &BTreeSet::new(), &mut out),
+        Stmt::Func { params, body, .. } => {
+            let bound = params.iter().map(|p| p.0.clone()).collect();
+            collect(body, &bound, &mut out);
+        }
+        Stmt::Check { expr, kwargs, .. } => {
+            collect(expr, &BTreeSet::new(), &mut out);
+            for (_, v) in kwargs {
+                collect(v, &BTreeSet::new(), &mut out);
+            }
+        }
+    }
+    out
+}
+
+fn collect(n: &Node, bound: &BTreeSet<String>, out: &mut BTreeSet<String>) {
+    match &n.expr {
+        Expr::Ident(s) => {
+            if !bound.contains(s) && !builtins::is_builtin_constant(s) {
+                out.insert(s.clone());
+            }
+        }
+        Expr::Call { func, args, kwargs } => {
+            if !bound.contains(func) && !builtins::is_builtin_function(func) {
+                out.insert(func.clone());
+            }
+            for (k, a) in args.iter().enumerate() {
+                if func == "param" && k >= 3 && a.as_ident().is_some() {
+                    continue;
+                }
+                collect(a, bound, out);
+            }
+            for (_, v) in kwargs {
+                collect(v, bound, out);
+            }
+        }
+        _ => {
+            for c in n.children() {
+                collect(c, bound, out);
+            }
+        }
+    }
+}
+
+/// Split a cell into logical lines (byte ranges), joining `\` continuations.
+fn logical_lines(src: &str) -> Vec<Range<usize>> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    let mut in_str = false;
+    let mut in_comment = false;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\n' {
+            // continuation if the last non-space byte before the newline is `\`
+            // outside a comment or string
+            let mut j = i;
+            while j > start && matches!(b[j - 1], b' ' | b'\t' | b'\r') {
+                j -= 1;
+            }
+            let cont = !in_comment
+                && !in_str
+                && j > start
+                && b[j - 1] == b'\\'
+                && !(j >= 2 && b[j - 2] == b'\\');
+            in_str = false;
+            in_comment = false;
+            if !cont {
+                out.push(start..i);
+                start = i + 1;
+            }
+        } else if in_str {
+            if c == b'\\' {
+                i += 1;
+            } else if c == b'"' {
+                in_str = false;
+            }
+        } else if !in_comment {
+            if c == b'"' {
+                in_str = true;
+            } else if c == b'#' {
+                in_comment = true;
+            }
+        }
+        i += 1;
+    }
+    out.push(start..b.len());
+    out
+}
+
+/// Parse a `th` cell. Returns the statements that parsed and diagnostics for
+/// the lines that did not (plus warnings, e.g. a name defined twice).
+pub fn parse_cell(src: &str) -> (Vec<Stmt>, Vec<Diagnostic>) {
+    let mut stmts = Vec::new();
+    let mut diags = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for line in logical_lines(src) {
+        let text = &src[line.clone()];
+        let toks = match tokenize(text, &TokenizeOptions::default()) {
+            Ok(t) => shift(t, line.start),
+            Err(e) => {
+                diags.push(shift_err(e, line.start).into());
+                continue;
+            }
+        };
+        if toks.len() == 1 {
+            continue; // blank or comment-only line
+        }
+        let span = toks[0].span.start..toks[toks.len() - 2].span.end;
+        match parse_stmt(&toks, span) {
+            Ok(stmt) => {
+                if let Some(name) = defined_name(&stmt)
+                    && !seen.insert(name.to_string())
+                {
+                    diags.push(Diagnostic {
+                        severity: Severity::Error,
+                        message: format!("“{name}” is already defined in this cell"),
+                        span: stmt.span().clone(),
+                    });
+                    continue;
+                }
+                stmts.push(stmt);
+            }
+            Err(e) => diags.push(e.into()),
+        }
+    }
+    (stmts, diags)
+}
+
+fn shift(mut toks: Vec<Token>, by: usize) -> Vec<Token> {
+    for t in &mut toks {
+        t.span = t.span.start + by..t.span.end + by;
+    }
+    toks
+}
+
+fn shift_err(mut e: ParseError, by: usize) -> ParseError {
+    e.span = e.span.start + by..e.span.end + by;
+    e
+}
+
+fn parse_stmt(toks: &[Token], span: Range<usize>) -> Result<Stmt, ParseError> {
+    use TokenKind as K;
+    let first = &toks[0];
+    let name = match &first.kind {
+        K::Ident(s) => s.clone(),
+        _ => return Err(not_a_statement(first)),
+    };
+    match &toks[1].kind {
+        K::Eq => {
+            let mut p = Parser::new(toks, 2, &ParseOptions::cell(&[]));
+            let value = p.expr()?;
+            p.expect_end()?;
+            return Ok(Stmt::Bind { name, value, span });
+        }
+        K::ColonEq => {
+            return Err(ParseError::new(
+                "“:=” defines a discrete map and needs parameters: f(n) := …",
+                toks[1].span.clone(),
+            ));
+        }
+        K::LParen => {
+            if let Some(stmt) = try_func(toks, &name, span.clone())? {
+                return Ok(stmt);
+            }
+        }
+        _ => {}
+    }
+    if name == "check" {
+        let mut p = Parser::new(toks, 1, &ParseOptions::cell(&[]));
+        let expr = p.expr()?;
+        let mut kwargs = Vec::new();
+        while p.at(&K::Comma) {
+            p.next();
+            let k = p.next();
+            let K::Ident(key) = &k.kind else {
+                return Err(ParseError::new(
+                    "Expected an option such as tol=1e-6 after “,”",
+                    k.span.clone(),
+                ));
+            };
+            p.expect(K::Eq)?;
+            kwargs.push((key.clone(), p.expr()?));
+        }
+        let label = match &p.peek().kind {
+            K::Str(s) => {
+                let s = s.clone();
+                p.next();
+                Some(s)
+            }
+            _ => None,
+        };
+        p.expect_end()?;
+        return Ok(Stmt::Check {
+            expr,
+            label,
+            kwargs,
+            span,
+        });
+    }
+    Err(not_a_statement(first))
+}
+
+fn not_a_statement(t: &Token) -> ParseError {
+    ParseError::new(
+        "A line must be a definition (x = …, f(x) = …, f(n) := …) or a check (check …)",
+        t.span.clone(),
+    )
+}
+
+/// `name(params) = body` or `name(params) := body`; `Ok(None)` if the line is
+/// not shaped like a function definition.
+fn try_func(toks: &[Token], name: &str, span: Range<usize>) -> Result<Option<Stmt>, ParseError> {
+    use TokenKind as K;
+    // find the matching `)`
+    let mut depth = 0;
+    let mut close = None;
+    for (k, t) in toks.iter().enumerate().skip(1) {
+        match t.kind {
+            K::LParen => depth += 1,
+            K::RParen => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(k);
+                    break;
+                }
+            }
+            K::End => break,
+            _ => {}
+        }
+    }
+    let Some(close) = close else { return Ok(None) };
+    let discrete = match toks[close + 1].kind {
+        K::Eq => false,
+        K::ColonEq => true,
+        _ => return Ok(None),
+    };
+    let mut params: Vec<(String, Option<TypeHint>)> = Vec::new();
+    let mut k = 2;
+    while k < close {
+        let K::Ident(p) = &toks[k].kind else {
+            return Err(ParseError::new(
+                "Function parameters must be names: f(x, y) = …",
+                toks[k].span.clone(),
+            ));
+        };
+        if params.iter().any(|q| &q.0 == p) {
+            return Err(ParseError::new(
+                format!("Parameter “{p}” appears twice"),
+                toks[k].span.clone(),
+            ));
+        }
+        k += 1;
+        let mut hint = None;
+        if toks[k].kind == K::Colon {
+            let K::Ident(ty) = &toks[k + 1].kind else {
+                return Err(ParseError::new(
+                    "Expected a type such as RR or CC after “:”",
+                    toks[k + 1].span.clone(),
+                ));
+            };
+            hint = Some(TypeHint::from_name(ty));
+            k += 2;
+        }
+        params.push((p.clone(), hint));
+        match toks[k].kind {
+            K::Comma => k += 1,
+            _ if k == close => {}
+            _ => {
+                return Err(ParseError::new(
+                    "Expected “,” between parameters",
+                    toks[k].span.clone(),
+                ));
+            }
+        }
+    }
+    let vars: Vec<&str> = params.iter().map(|p| p.0.as_str()).collect();
+    let mut p = Parser::new(toks, close + 2, &ParseOptions::cell(&vars));
+    let body = p.expr()?;
+    p.expect_end()?;
+    Ok(Some(Stmt::Func {
+        name: name.into(),
+        params,
+        body,
+        discrete,
+        span,
+    }))
+}
