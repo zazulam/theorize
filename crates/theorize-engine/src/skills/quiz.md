@@ -13,13 +13,20 @@ the one they finished most recently).
 2. **Plan** 4–6 questions. Mix:
    - *calculations* with fresh numbers (never reuse numbers from the lesson or an earlier
      quiz, so they can't be remembered);
-   - *concept questions* (multiple choice or true/false, answer stored as a string such
-     as `q3 = "b"`) that test understanding, the kind a good examiner asks orally: why a
-     method works, what changes if…, which statement is false;
+   - *concept questions* (multiple choice or true/false) that test understanding, the
+     kind a good examiner asks orally: why a method works, what changes if…, which
+     statement is false. Make every distractor a real misconception ("multiplied the
+     derivatives", "confused P(A|B) with P(B|A)"), not filler. Tell the learner the exact
+     form to type: `q3 = "b"` (a letter in quotes) or `q4 = true` (no quotes). Compare
+     forgivingly: native `check lower(q3) == "b"`; Python
+     `th.check(str(q3).strip().strip("()").lower() == "b", "q3")`. When the options are
+     numbers, ask for the value itself instead of a letter;
    - one question that combines two ideas.
    Adapt: in round 1 cover the lesson broadly. Later rounds weight towards what they got
    wrong or found slow (ask about the same idea from a different angle, not the same
-   question), and step up difficulty on what they got right. If they've got everything
+   question: if they forgot the inner derivative, ask for a slope from a table of values;
+   split a multi-step computation into one question per step to find the step that
+   fails), and step up difficulty on what they got right. If they've got everything
    right twice, say so and suggest the next lesson.
 3. **Write** the quiz with `write_quiz {lesson, text}` in the lesson format below. The
    engine checks it: every solution must make its exercise pass and the quiz must run as
@@ -27,12 +34,43 @@ the one they finished most recently).
    learner a quiz the engine hasn't accepted.
 4. **Hand over**: tell them the quiz is ready (its path) and to press **Submit** when
    done. Don't reveal answers.
-5. **After they submit** (they'll tell you, or `quiz_history` shows a new attempt):
-   go through it like an oral exam. For each miss, ask them to explain their thinking
+5. **After they submit**, look at *how* each miss failed first: a right idea typed in the
+   wrong form ("false" for `false`, 2 decimal places instead of 3) is your check's fault.
+   Say so, count it as right in the chat, and fix the format next round. Then (they'll tell you, or `quiz_history` shows a new attempt):
+   go through the rest like an oral exam. For each miss, ask them to explain their thinking
    before you explain, find the misconception, and teach it briefly with a small
    example (you can run cells or point to the lesson section). Ask one or two follow-up
    questions in the chat ("so what would happen if…?") and react to their answers. Then
    offer the next round, adapted to what you learned.
+
+## Robust checks
+
+A check must accept every correct answer a beginner could type and reject the mistakes
+they actually make. The engine proves your own solution passes and that a nonsense answer
+fails; it can't see the rest, so test each check in your head against (1) the answer as
+you'd write it, (2) the answer rounded as the prompt allows, and (3) the two most likely
+wrong answers.
+
+- **Tolerance follows the precision you ask for.** Say in the prompt what's accepted ("an
+  expression like `acos(…)` or a decimal to 3 places"), then use
+  `check q1 ~= 3*pi/4, tol=1e-3 "…"` (native: `, tol=…` comes before the label) or
+  `th.check.approx(float(q1), 0.75, tol=1e-3, label="…")`. Any number your solution
+  shows rounded must pass. Simulation answers need at least 4 standard errors of slack.
+- **Check the answer, not a property**, unless several answers are valid; if you check a
+  property, make sure no wrong value has it too (`(1-2x)e^{-2x} ≈ 0` holds for x = 50).
+- **Functions:** evaluate at 3–4 points, including a negative and a non-integer, avoiding
+  points where common mistakes agree with the answer (x = 0, roots). Write expected
+  values inline (`check q2(1.5) ~= …`); don't define a reference function in the check
+  cell.
+- **Vectors in Python:** `a = np.asarray(q, dtype=float)`, check `a.shape == (n,)` before
+  `np.allclose(a, expected, atol=…)`, or a single number can broadcast.
+- **"Handles extreme inputs" checks** must break the naive version (`exp` overflows above
+  about 709: use scores of 1000, not 500).
+- **The right answer must not equal a naive guess** (the prior, the input unchanged, the
+  product of the given numbers).
+- **Label every claim** with the question name or what it tests, never the value. An
+  unlabelled claim shows its own code, which gives the answer away; the engine refuses
+  them. For multiple choice the label is just the name (`"q3"`): naming the idea is a hint.
 
 ## Quiz format
 
@@ -71,7 +109,7 @@ q2 = ???
 ```
 
 ```th {check=q2 hide=code}
-check q2 == "b" "|kv| = |k||v|"
+check lower(q2) == "b" "q2"
 ```
 
 ::: solution
@@ -83,8 +121,15 @@ q2 = "b"
 :::
 ````
 
-Rules: one answer name per question, named like the exercise (`q1`, `q2`, …); the answer
+A quiz is standalone: nothing from the lesson is defined (not `np`, not the lesson's
+helpers). Put what the learner may use in a visible setup cell before the first
+exercise, and say so. Write the quiz in the lesson's language: native `th` for `th`
+lessons, Python for Python lessons (a Python check can't reliably read a native answer).
+Names are defined once per quiz; use `_`-prefixed names for temporaries (private to their
+cell). Native tuples index from 1 (`v[1]`); `dot(u, w)`, `norm(v)`, `lower(text)` are
+built in.
+
+Rules: check cells always have `hide=code`; one answer name per question, named like the exercise (`q1`, `q2`, …); the answer
 cell holds exactly `??? ` placeholders; check labels say what is tested, never the value;
-use `~=` for floating point; Python cells (```` ```python ````, `th.check(...)`) when the
-native language can't do it; a hint (`::: hint`) is optional. Write prompts in plain,
+use `~=` with a tolerance for numbers; a hint (`::: hint`) is optional. Write prompts in plain,
 encouraging language for someone learning from scratch.

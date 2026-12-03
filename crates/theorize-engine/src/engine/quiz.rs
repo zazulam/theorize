@@ -136,6 +136,12 @@ impl Engine {
     /// waiting, and with its solutions filled in every question is right. Returns the
     /// problems (empty when it's good).
     pub fn validate_quiz(&mut self, text: &str) -> Result<Vec<String>> {
+        self.validate_quiz_as(text, text)
+    }
+
+    /// [`Engine::validate_quiz`], counting lines in `original` (the author's text, before
+    /// the engine added front matter).
+    pub fn validate_quiz_as(&mut self, text: &str, original: &str) -> Result<Vec<String>> {
         let ix = crate::docs::index("quiz.md", text);
         let n = ix
             .doc
@@ -147,10 +153,24 @@ impl Engine {
             return Ok(vec!["a quiz needs at least one `::: exercise`".into()]);
         }
         let (solved, mut problems) = super::lessons::solved_text("quiz.md", text);
+        let wrong = super::lessons::wrong_text("quiz.md", text);
+        // Quiz checks are hidden: their code would give the answers away.
+        for b in &ix.doc.blocks {
+            if let Block::Cell(c) = b
+                && let Some(x) = &c.check_for
+                && c.options.hide != theorize_schema::document::HidePolicy::Code
+            {
+                problems.push(format!("exercise `{x}`: its check cell needs `hide=code`"));
+            }
+        }
         let dir = self.workspace().state_dir().join("tmp");
         std::fs::create_dir_all(&dir)?;
         let stamp = theorize_schema::RunId::new();
-        for (pass, body) in [("as written", text), ("solved", solved.as_str())] {
+        for (pass, body) in [
+            ("as written", text),
+            ("solved", solved.as_str()),
+            ("wrong answers", wrong.as_str()),
+        ] {
             let rel = format!(
                 ".theorize/tmp/quiz-{}-{}.md",
                 stamp.as_str(),
@@ -158,7 +178,7 @@ impl Engine {
             );
             let abs = self.workspace().resolve(&rel)?;
             std::fs::write(&abs, crate::engine::lessons::strip_engine_ids(body))?;
-            let result = super::lessons::judge(self, &rel, pass);
+            let result = super::lessons::judge(self, &rel, pass, original);
             if let Ok(id) = self.open_document(&DocRef::Path { path: rel.clone() }) {
                 self.close_document(&id);
             }
@@ -193,7 +213,10 @@ impl Engine {
             "---\ntheorize: 1\nquiz: {lesson}\n---\n{}",
             body.trim_start()
         );
-        let problems = self.validate_quiz(&full)?;
+        // Line numbers in messages count from the author's text: pad it to line up.
+        let pad = full.lines().count() - body.trim_start().lines().count();
+        let original = format!("{}{}", "\n".repeat(pad), body.trim_start());
+        let problems = self.validate_quiz_as(&full, &original)?;
         if !problems.is_empty() {
             return Ok(Err(problems));
         }

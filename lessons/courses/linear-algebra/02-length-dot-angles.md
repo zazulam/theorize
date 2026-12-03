@@ -66,8 +66,9 @@ The **dot product** of two vectors multiplies matching components and adds the r
 
 $$u \cdot w = u_1 w_1 + u_2 w_2 \qquad (\text{and } {}+ u_3 w_3 \text{ in space}).$$
 
-The answer is a *number*, not a vector. Theorize has no built-in dot product for pairs,
-so we define one for vectors in the plane, taking the four components:
+The answer is a *number*, not a vector. Theorize has `dot(u, w)` built in, but to see
+the arithmetic we'll write our own for vectors in the plane, taking the four components
+(our definition takes over the name `dot` in this lesson):
 
 ```th
 dot(u1, u2, w1, w2) = u1*w1 + u2*w2

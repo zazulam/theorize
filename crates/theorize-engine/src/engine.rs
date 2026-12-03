@@ -100,6 +100,8 @@ struct DocState {
     checks: BTreeMap<CheckId, Check>,
     /// Source hash each cell last ran with.
     last_run_hash: HashMap<CellId, String>,
+    /// How each cell's last execution ended.
+    last_status: HashMap<CellId, ExecStatus>,
     /// Python cells: params read by top-level code in their last run.
     py_reads: HashMap<CellId, BTreeSet<String>>,
     /// Python cells that have run in the current host process.
@@ -129,6 +131,7 @@ impl DocState {
             params: BTreeMap::new(),
             checks: BTreeMap::new(),
             last_run_hash: HashMap::new(),
+            last_status: HashMap::new(),
             py_reads: HashMap::new(),
             host_ran: BTreeSet::new(),
             dirty: false,
@@ -570,6 +573,39 @@ impl Engine {
         Ok(id)
     }
 
+    /// A cell's names: defined and read (static analysis).
+    pub fn cell_names(&self, doc: &DocId, cell: &CellId) -> Option<(Vec<String>, Vec<String>)> {
+        let a = self.docs.get(doc)?.analysis.get(cell)?;
+        Some((
+            a.defines.to_vec(),
+            a.reads.iter().cloned().collect(),
+        ))
+    }
+
+    /// How a cell's last execution ended, if it has run since the document was opened.
+    pub fn cell_status(&self, doc: &DocId, cell: &CellId) -> Option<ExecStatus> {
+        self.docs.get(doc)?.last_status.get(cell).copied()
+    }
+
+    /// Mark a cell's current claims stale (it didn't run this time).
+    fn stale_checks(&mut self, doc: &DocId, cell: &CellId) -> Result<()> {
+        let Some(st) = self.docs.get_mut(doc) else {
+            return Ok(());
+        };
+        let mut changed = Vec::new();
+        for c in st.checks.values_mut() {
+            if &c.cell == cell && c.status != theorize_schema::records::CheckStatus::Stale {
+                c.status = theorize_schema::records::CheckStatus::Stale;
+                changed.push(c.clone());
+            }
+        }
+        for c in changed {
+            self.records.put_check(&c)?;
+            self.emit(EngineMsg::CheckUpdate { check: c });
+        }
+        Ok(())
+    }
+
     pub fn document(&self, id: &DocId) -> Option<&Document> {
         self.docs.get(id).map(|d| &d.ix.doc)
     }
@@ -810,6 +846,11 @@ impl Engine {
             if status == ExecStatus::Error {
                 any_error = true;
             }
+            if status == ExecStatus::Skipped {
+                // Claims a skipped cell made on an earlier run no longer hold: an answer
+                // that now fails must not keep its old ✓.
+                self.stale_checks(id, cell_id)?;
+            }
             if unanswered {
                 // `???` rarely parses, so take the names from the assignments' left sides too.
                 let mut names = assigned_names(&cell.source);
@@ -858,6 +899,7 @@ impl Engine {
             if let Some(st) = self.docs.get_mut(id) {
                 st.last_run_hash
                     .insert(cell_id.clone(), exec.source_hash.clone());
+                st.last_status.insert(cell_id.clone(), exec.status);
             }
             self.emit(EngineMsg::CellDone {
                 doc: id.clone(),

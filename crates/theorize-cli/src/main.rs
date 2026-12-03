@@ -149,6 +149,15 @@ fn quiz_command(ws: Workspace, action: QuizAction) -> Result<ExitCode> {
             }
         }
         QuizAction::History { lesson } => {
+            if engine
+                .open_document(&DocRef::Path {
+                    path: lesson.clone(),
+                })
+                .is_err()
+            {
+                eprintln!("no lesson at `{lesson}`");
+                return Ok(ExitCode::FAILURE);
+            }
             for q in engine.quizzes_of(&lesson) {
                 println!(
                     "{}  {} questions, {} attempts{}",

@@ -127,7 +127,15 @@ impl Engine {
                     .iter()
                     .filter(|c| check_cells.contains(&&c.cell))
                     .collect();
-                let status = if unanswered || claims.is_empty() {
+                // An answer that fails to run is wrong (its checks were skipped).
+                let answer_failed = cells.iter().any(|c| {
+                    c.answer_for.as_deref() == Some(&x.id)
+                        && self.cell_status(doc, &c.id)
+                            == Some(theorize_schema::records::ExecStatus::Error)
+                });
+                let status = if answer_failed && !unanswered {
+                    ExerciseStatus::Wrong
+                } else if unanswered || claims.is_empty() {
                     ExerciseStatus::Todo
                 } else if claims.iter().all(|c| c.status == CheckStatus::Pass) {
                     ExerciseStatus::Done
@@ -144,6 +152,27 @@ impl Engine {
             })
             .collect()
     }
+}
+
+/// A lesson's text with `???` in its answer cells replaced by [`WRONG_ANSWER`].
+pub fn wrong_text(path: &str, text: &str) -> String {
+    let ix = crate::docs::index(path, text);
+    let mut out = text.to_owned();
+    let mut ranges: Vec<_> = ix
+        .doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Cell(c) if c.answer_for.is_some() => Some(c.source_range),
+            _ => None,
+        })
+        .collect();
+    ranges.sort_by_key(|r| std::cmp::Reverse(r.start));
+    for r in ranges {
+        let src = out[r.start..r.end].replace("???", WRONG_ANSWER);
+        out.replace_range(r.start..r.end, &src);
+    }
+    out
 }
 
 /// A lesson's text with each answer cell's `???` replaced by the code of its exercise's
@@ -275,11 +304,23 @@ pub fn check_lessons(
         }
         fixes.push((l.path.clone(), problems));
     }
-    for (pass, dir) in [("as written", &plain), ("solved", &solved)] {
+    let wrong = tmp.join("wrong");
+    copy_tree(root, &wrong)?;
+    for (path, _) in &fixes {
+        if let Ok(t) = std::fs::read_to_string(root.join(path)) {
+            std::fs::write(wrong.join(path), wrong_text(path, &t))?;
+        }
+    }
+    for (pass, dir) in [
+        ("as written", &plain),
+        ("solved", &solved),
+        ("wrong answers", &wrong),
+    ] {
         let mut engine = Engine::open(crate::workspace::Workspace::open(dir)?)?;
         for (path, problems) in fixes.iter_mut() {
             progress(&format!("{path} ({pass})"));
-            problems.extend(judge(&mut engine, path, pass)?);
+            let original = std::fs::read_to_string(root.join(&*path)).unwrap_or_default();
+            problems.extend(judge(&mut engine, path, pass, &original)?);
         }
     }
     for (path, problems) in fixes {
@@ -370,10 +411,18 @@ pub fn has_engine_ids(text: &str) -> bool {
         || ["{#c_", "{#v_", "{#f_"].iter().any(|p| text.contains(p))
 }
 
-/// Run a lesson or quiz `pass` ("as written" or "solved") and say what's wrong: errors,
-/// failing claims (outside exercises when as written), and exercises not in the state the
-/// pass expects (to do as written, done when solved).
-pub fn judge(engine: &mut Engine, path: &str, pass: &str) -> Result<Vec<String>> {
+/// The wrong answer the "wrong answers" pass puts in place of `???`.
+pub const WRONG_ANSWER: &str = "-987654.321";
+
+/// Run a lesson or quiz `pass` and say what's wrong. Passes:
+/// - "as written": no cell fails, every claim outside exercises passes, every exercise
+///   waits for its answer; and the exercises are well formed (labelled claims, check
+///   cells that read the answer);
+/// - "solved" (solutions in the answer cells): every exercise is done;
+/// - "wrong answers" (`???` replaced by [`WRONG_ANSWER`]): no exercise is done.
+///
+/// Line numbers are counted in `original`, the text as its author wrote it.
+pub fn judge(engine: &mut Engine, path: &str, pass: &str, original: &str) -> Result<Vec<String>> {
     use theorize_schema::records::ExecStatus;
     let mut problems = Vec::new();
     let id = match engine.open_document(&DocRef::Path {
@@ -385,9 +434,12 @@ pub fn judge(engine: &mut Engine, path: &str, pass: &str) -> Result<Vec<String>>
             return Ok(problems);
         }
     };
-    for d in engine.diagnostics(&id) {
-        if d.severity == theorize_schema::document::Severity::Error {
-            problems.push(format!("{pass}: {}", d.message));
+    let wrong_pass = pass == "wrong answers";
+    if !wrong_pass {
+        for d in engine.diagnostics(&id) {
+            if d.severity == theorize_schema::document::Severity::Error {
+                problems.push(format!("{pass}: {}", d.message));
+            }
         }
     }
     let run = match engine.run_document(&id) {
@@ -397,31 +449,66 @@ pub fn judge(engine: &mut Engine, path: &str, pass: &str) -> Result<Vec<String>>
             return Ok(problems);
         }
     };
-    let doc = engine.document(&id).cloned();
-    let line_of = |cell: &theorize_schema::CellId| {
-        doc.as_ref()
-            .and_then(|d| {
-                d.blocks.iter().find_map(|b| match b {
-                    Block::Cell(c) if &c.id == cell => Some(c.range.start),
-                    _ => None,
-                })
-            })
-            .map(|off| {
-                engine
-                    .document_text(&id)
-                    .map(|t| t[..off].lines().count() + 1)
-                    .unwrap_or(0)
-            })
-            .unwrap_or(0)
+    let Some(doc) = engine.document(&id).cloned() else {
+        return Ok(problems);
     };
-    let exercise_cells: Vec<theorize_schema::CellId> = doc
+    // Cells by position, with the line each starts on in the author's text.
+    let orig = crate::docs::index(path, original).doc;
+    let orig_text = original;
+    let orig_lines: Vec<usize> = orig
+        .blocks
         .iter()
-        .flat_map(|d| &d.blocks)
         .filter_map(|b| match b {
-            Block::Cell(c) if c.check_for.is_some() || c.answer_for.is_some() => Some(c.id.clone()),
+            Block::Cell(c) => Some(
+                orig_text[..c.range.start.min(orig_text.len())]
+                    .lines()
+                    .count()
+                    + 1,
+            ),
             _ => None,
         })
         .collect();
+    let cells: Vec<&theorize_schema::document::CellBlock> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Cell(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    let where_ = |cell: &theorize_schema::CellId| -> String {
+        let Some(k) = cells.iter().position(|c| &c.id == cell) else {
+            return "a cell".into();
+        };
+        let c = cells[k];
+        let line = orig_lines.get(k).copied().unwrap_or(0);
+        match (&c.answer_for, &c.check_for) {
+            (Some(x), _) if pass == "solved" => {
+                format!("exercise `{x}`: the solution's code (line {line})")
+            }
+            (Some(x), _) => format!("exercise `{x}`: the answer cell (line {line})"),
+            (_, Some(x)) => format!("exercise `{x}`: the check cell (line {line})"),
+            _ => format!("the cell at line {line}"),
+        }
+    };
+    let exercise_cells: Vec<theorize_schema::CellId> = cells
+        .iter()
+        .filter(|c| c.check_for.is_some() || c.answer_for.is_some())
+        .map(|c| c.id.clone())
+        .collect();
+
+    if wrong_pass {
+        for x in engine.exercise_progress(&id) {
+            if x.status == ExerciseStatus::Done {
+                problems.push(format!(
+                    "exercise `{}`: the wrong answer {WRONG_ANSWER} passes its check, so the check doesn't really test the answer",
+                    x.id
+                ));
+            }
+        }
+        return Ok(problems);
+    }
+
     for e in engine.records().executions(&run.id)? {
         if e.status == ExecStatus::Error {
             let msg = e
@@ -434,19 +521,16 @@ pub fn judge(engine: &mut Engine, path: &str, pass: &str) -> Result<Vec<String>>
                     _ => None,
                 })
                 .unwrap_or_default();
-            problems.push(format!(
-                "{pass}: cell at line {} failed: {msg}",
-                line_of(&e.cell)
-            ));
+            problems.push(format!("{pass}: {} failed: {msg}", where_(&e.cell)));
         }
     }
     for c in engine.checks(&id) {
         let in_exercise = exercise_cells.contains(&c.cell);
         if c.status != CheckStatus::Pass && (pass == "solved" || !in_exercise) {
             problems.push(format!(
-                "{pass}: claim “{}” (line {}) is {:?}{}",
+                "{pass}: claim “{}” in {} is {:?}{}",
                 c.label,
-                line_of(&c.cell),
+                where_(&c.cell),
                 c.status,
                 match (&c.lhs, &c.rhs) {
                     (Some(l), Some(r)) => format!(": {l} vs {r}"),
@@ -456,6 +540,20 @@ pub fn judge(engine: &mut Engine, path: &str, pass: &str) -> Result<Vec<String>>
                         .map(|m| format!(": {m}"))
                         .unwrap_or_default(),
                 }
+            ));
+        }
+        // An unlabelled claim shows its own code, which gives the answer away.
+        let checking = cells
+            .iter()
+            .any(|x| x.id == c.cell && x.check_for.is_some());
+        if pass == "solved"
+            && checking
+            && (c.label.trim().is_empty() || c.label.trim() == c.expr.trim())
+        {
+            problems.push(format!(
+                "{}: give the claim `{}` a label saying what it tests (unlabelled, it shows its code, which gives the answer away)",
+                where_(&c.cell),
+                c.expr.trim()
             ));
         }
     }
@@ -470,6 +568,34 @@ pub fn judge(engine: &mut Engine, path: &str, pass: &str) -> Result<Vec<String>>
                 "{pass}: exercise `{}` is {:?}, expected {:?}",
                 x.id, x.status, want
             ));
+        }
+    }
+    // Check cells must read what the learner defines.
+    if pass == "as written" {
+        for a in cells.iter().filter(|c| c.answer_for.is_some()) {
+            let x = a.answer_for.as_deref().unwrap_or("");
+            let defined = engine
+                .cell_names(&id, &a.id)
+                .map(|n| n.0)
+                .unwrap_or_default();
+            let reads = cells
+                .iter()
+                .filter(|c| c.check_for.as_deref() == Some(x))
+                .any(|c| {
+                    engine
+                        .cell_names(&id, &c.id)
+                        .is_some_and(|(_, r)| r.iter().any(|n| defined.contains(n)))
+                });
+            if !defined.is_empty() && !reads {
+                problems.push(format!(
+                    "exercise `{x}`: its check cell never reads {}, so it can't test the answer",
+                    defined
+                        .iter()
+                        .map(|n| format!("`{n}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
         }
     }
     Ok(problems)

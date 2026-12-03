@@ -39,6 +39,14 @@ wasm:
 app:
     cd crates/theorize-app && cargo tauri build
 
+# A signed, notarized Theorize.app and DMG (see RELEASING.md).
+release:
+    scripts/macos-release.sh
+
+# Signed but not notarized (a quick local check of signing).
+sign:
+    scripts/macos-release.sh --sign-only
+
 # Run the app against the Vite dev server.
 dev:
     cd web && (npx vite --port 5173 &) && cd ../crates/theorize-app && cargo run

@@ -760,3 +760,48 @@ fn quizzes_are_checked_before_writing_and_scored_on_submit() {
             .contains(l)
     );
 }
+
+#[test]
+fn infinity_is_not_approximately_finite() {
+    let (_tmp, mut e, doc) = setup(
+        "# I\n\n```th\ncheck exp(1000) ~= 0.5 \"overflow\"\ncheck 2 ~= 2.0000000001 \"close\"\n```\n",
+    );
+    e.run_document(&doc).unwrap();
+    assert_eq!(status(&e, &doc, "overflow"), CheckStatus::Fail);
+    assert_eq!(status(&e, &doc, "close"), CheckStatus::Pass);
+}
+
+#[test]
+fn quiz_validation_catches_weak_checks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("t")).unwrap();
+    std::fs::create_dir_all(tmp.path().join("courses/c")).unwrap();
+    std::fs::write(tmp.path().join("courses/c/01-l.md"), "# L\n").unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let quiz = |check: &str, hide: &str| {
+        format!(
+            "# Q\n\n::: exercise {{#q1}}\nStore 5 as `q1`.\n:::\n\n```th {{answer=q1}}\nq1 = ???\n```\n\n```th {{check=q1{hide}}}\n{check}\n```\n\n::: solution\n```th\nq1 = 5\n```\n:::\n"
+        )
+    };
+    let problems = |e: &mut Engine, t: String| {
+        e.write_quiz("courses/c/01-l.md", &t, None)
+            .unwrap()
+            .expect_err("refused")
+    };
+    let p = problems(&mut e, quiz("check 7 == 7 \"q1\"", " hide=code"));
+    assert!(p.iter().any(|m| m.contains("never reads")), "{p:?}");
+    assert!(p.iter().any(|m| m.contains("wrong answer")), "{p:?}");
+    let p = problems(&mut e, quiz("check q1 == 5", " hide=code"));
+    assert!(p.iter().any(|m| m.contains("label")), "{p:?}");
+    let p = problems(&mut e, quiz("check q1 == 5 \"q1\"", ""));
+    assert!(p.iter().any(|m| m.contains("hide=code")), "{p:?}");
+    assert!(
+        e.write_quiz(
+            "courses/c/01-l.md",
+            &quiz("check q1 == 5 \"q1\"", " hide=code"),
+            None
+        )
+        .unwrap()
+        .is_ok()
+    );
+}

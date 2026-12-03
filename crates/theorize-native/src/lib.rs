@@ -1312,7 +1312,7 @@ fn compare(
                 }
                 let d = m.sub(n).map(|d| d.norm_fro()).unwrap_or(f64::INFINITY);
                 let scale = m.norm_fro().max(n.norm_fro()).max(1.0);
-                Ok((d <= tol.unwrap_or(1e-9) * scale, Some(d)))
+                Ok((d.is_finite() && d <= tol.unwrap_or(1e-9) * scale, Some(d)))
             }
             (Value::Elem(g, x), Value::Elem(h, y)) => Ok((Arc::ptr_eq(g, h) && x == y, None)),
             (Value::Perm(p), Value::Perm(q)) => {
@@ -1346,12 +1346,15 @@ fn compare(
             }
             (Value::Str(x), Value::Str(y)) => Ok((x == y, None)),
             (Value::Bool(x), Value::Bool(y)) => Ok((x == y, None)),
+            // `"false" == false`: a wrong answer, not an error.
+            (Value::Str(_), Value::Bool(_)) | (Value::Bool(_), Value::Str(_)) => Ok((false, None)),
             _ => match (a.as_complex(), b.as_complex()) {
                 (Some(x), Some(y)) => {
                     let d = (x - y).norm();
                     let scale = x.norm().max(y.norm()).max(1.0);
                     let t = tol.unwrap_or(if approx { 1e-9 } else { 1e-12 });
-                    Ok((d <= t * scale, Some(d)))
+                    // Infinity is not close to anything finite (inf ≤ tol·inf would say so).
+                    Ok((x == y || (d.is_finite() && d <= t * scale), Some(d)))
                 }
                 _ => err(
                     sp,
@@ -1741,6 +1744,13 @@ fn call(
                 s.into_iter().map(Value::Real).collect(),
             )))
         }
+        "lower" => match vals.as_slice() {
+            [Value::Str(t)] => Ok(Value::Str(t.trim().to_lowercase().into())),
+            _ => err(
+                sp,
+                "lower(text) takes one piece of text, e.g. lower(\"B\") is \"b\"",
+            ),
+        },
         "dot" => match vals.as_slice() {
             [Value::Tuple(a), Value::Tuple(b)] if a.len() == b.len() => {
                 let mut acc = Value::Int(0);

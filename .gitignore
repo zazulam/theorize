@@ -9,3 +9,19 @@
 
 # Tauri regenerates its schemas on build
 crates/theorize-app/gen/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Secrets and signing material: never commit
+.env
+.env.*
+*.p12
+*.p8
+*.pem
+*.key
+*.cer
+*.mobileprovision
+AuthKey_*.p8
+*.keychain-db

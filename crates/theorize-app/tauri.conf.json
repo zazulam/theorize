@@ -43,7 +43,11 @@
     "category": "Education",
     "shortDescription": "An integrated maths environment",
     "macOS": {
-      "minimumSystemVersion": "13.0"
-    }
+      "minimumSystemVersion": "13.0",
+      "hardenedRuntime": true
+    },
+    "publisher": "Theorize",
+    "copyright": "© 2026 The Theorize authors",
+    "longDescription": "Theorize is an integrated maths environment: write mathematics as live documents mixing prose, typeset maths and code, explore every object in interactive views, check claims as you go, learn with built-in courses and quizzes, and work alongside your AI agent."
   }
 }
