@@ -43,11 +43,19 @@ jobs:
         shell: bash
         run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
 
+      # A fresh test Python on every run, outside target/: the Rust cache keeps target/
+      # but trims it, which can leave a cached environment half there.
+      - name: Test Python
+        shell: bash
+        run: |
+          uv venv --quiet --python 3.12 "$RUNNER_TEMP/test-python"
+          if [ "$RUNNER_OS" = Windows ]; then PY="$RUNNER_TEMP/test-python/Scripts/python.exe"; else PY="$RUNNER_TEMP/test-python/bin/python"; fi
+          uv pip install --quiet --python "$PY" numpy sympy
+          echo "THEORIZE_TEST_PYTHON=$PY" >> "$GITHUB_ENV"
+
       - name: Rust tests
         run: cargo test --workspace
 
       - name: Python tests
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then PY=target/test-python/Scripts/python.exe; else PY=target/test-python/bin/python; fi
-          "$PY" -m unittest discover -s python/tests
+        shell: pwsh
+        run: '& $env:THEORIZE_TEST_PYTHON -m unittest discover -s python/tests'
