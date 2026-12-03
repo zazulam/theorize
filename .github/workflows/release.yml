@@ -62,6 +62,7 @@ jobs:
           if [ -n "$APPLE_API_KEY_P8" ]; then
             export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
             printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH"
+            unset APPLE_ID APPLE_PASSWORD
           else
             unset APPLE_API_ISSUER APPLE_API_KEY
           fi
