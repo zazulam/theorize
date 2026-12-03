@@ -103,6 +103,9 @@ enum Command {
 
 #[derive(clap::Subcommand)]
 enum LessonsAction {
+    /// For lesson authors: remove engine IDs from course files (opening a course in the
+    /// app writes them; the bundled courses are kept without).
+    Clean,
     /// Each course's lessons and your progress through their exercises.
     List,
     /// For lesson authors: run every lesson as written and with its solutions filled in,
@@ -147,6 +150,31 @@ fn lessons_command(ws: Workspace, action: Option<LessonsAction>) -> Result<ExitC
                     println!("  {:<44} {marks}", l.title);
                 }
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        LessonsAction::Clean => {
+            use theorize_engine::engine::lessons::{has_engine_ids, strip_engine_ids};
+            let mut n = 0;
+            let mut stack = vec![ws.root.join("courses")];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if p.extension().is_some_and(|x| x == "md") {
+                        let t = std::fs::read_to_string(&p)?;
+                        if has_engine_ids(&t) {
+                            std::fs::write(&p, strip_engine_ids(&t))?;
+                            println!(
+                                "cleaned {}",
+                                p.strip_prefix(&ws.root).unwrap_or(&p).display()
+                            );
+                            n += 1;
+                        }
+                    }
+                }
+            }
+            println!("{n} files cleaned");
             Ok(ExitCode::SUCCESS)
         }
         LessonsAction::Check { course, json } => {

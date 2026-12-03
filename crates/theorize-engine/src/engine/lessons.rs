@@ -258,9 +258,14 @@ pub fn check_lessons(
         .flat_map(|c| &c.lessons)
     {
         let mut problems = Vec::new();
-        match std::fs::read_to_string(plain.join(&l.path)) {
+        match std::fs::read_to_string(root.join(&l.path)) {
             Ok(text) => {
-                let (s, p) = solved_text(&l.path, &text);
+                let (s, mut p) = solved_text(&l.path, &text);
+                if has_engine_ids(&text) {
+                    p.push(
+                        "the file has engine IDs (`theorize lessons clean` removes them)".into(),
+                    );
+                }
                 std::fs::write(solved.join(&l.path), s)?;
                 problems = p;
             }
@@ -406,4 +411,69 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Remove engine IDs (`id: doc_…`, `{#c_…}`, `{#v_…}`, `{#f_…}`) from a lesson's text,
+/// keeping exercise names and other attributes. Course files are kept ID-free so that
+/// every copy gets fresh IDs.
+pub fn strip_engine_ids(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_front = false;
+    for (n, line) in text.split_inclusive('\n').enumerate() {
+        let t = line.trim_end();
+        if n == 0 && t == "---" {
+            in_front = true;
+        } else if in_front && t == "---" {
+            in_front = false;
+        } else if in_front && t.starts_with("id: doc_") {
+            continue;
+        }
+        let mut l = line.to_owned();
+        for p in ["#c_", "#v_", "#f_"] {
+            while let Some(a) = l.find(p) {
+                let end = l[a..]
+                    .find(|c: char| c.is_whitespace() || c == '}')
+                    .map_or(l.len(), |e| a + e);
+                let mut start = a;
+                // `{#c_… key=v}` → `{key=v}`; `{#c_…}` → nothing
+                let after = l[end..].trim_start_matches(' ');
+                if l[..a].ends_with('{') && after.starts_with('}') {
+                    start = a - 1;
+                    let close = end + (l[end..].len() - after.len()) + 1;
+                    let before = l[..start].trim_end_matches(' ').len();
+                    l.replace_range(before..close, "");
+                    continue;
+                }
+                let end = if l[end..].starts_with(' ') {
+                    end + 1
+                } else {
+                    end
+                };
+                l.replace_range(start..end, "");
+            }
+        }
+        out.push_str(&l);
+    }
+    out
+}
+
+/// Whether a course file carries engine IDs.
+pub fn has_engine_ids(text: &str) -> bool {
+    text.lines().any(|l| l.starts_with("id: doc_"))
+        || ["{#c_", "{#v_", "{#f_"].iter().any(|p| text.contains(p))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn engine_ids_are_stripped_and_exercise_names_kept() {
+        let t = "---\nid: doc_01X\ntheorize: 1\n---\n# T\n\n```th {#c_01Y answer=sum}\ns = ???\n```\n\n```th {#c_01Z}\nx = 1\n```\n\n::: view {#v_01W of=\"F\" kind=\"phase\"}\n:::\n\n::: exercise {#sum title=\"A\"}\n:::\n";
+        let s = super::strip_engine_ids(t);
+        assert!(!super::has_engine_ids(&s), "{s}");
+        assert!(s.contains("```th {answer=sum}\n"), "{s}");
+        assert!(s.contains("```th\nx = 1"), "{s}");
+        assert!(s.contains("::: view {of=\"F\" kind=\"phase\"}"), "{s}");
+        assert!(s.contains("::: exercise {#sum title=\"A\"}"), "{s}");
+        assert!(s.starts_with("---\ntheorize: 1\n---\n"), "{s}");
+    }
 }

@@ -630,9 +630,7 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
                         ),
                     );
                 }
-                None if complex_hint || (vars.len() == 1 && (vars[0] == "z" || vars[0] == "w")) => {
-                    FuncKind::Complex
-                }
+                None if complex_hint || (vars.len() == 1 && vars[0] == "z") => FuncKind::Complex,
                 None if *discrete => FuncKind::Map,
                 None => FuncKind::Real,
             };
@@ -1080,7 +1078,8 @@ fn ident(cx: &mut Cx<'_>, name: &str, sp: &Range<usize>) -> R<Value> {
     }
     match name {
         "pi" => return Ok(Value::Real(std::f64::consts::PI)),
-        "e" => return Ok(Value::Real(std::f64::consts::E)),
+        // Inside a group (`order(D4, e)`) `e` is the identity.
+        "e" if cx.group.is_none() => return Ok(Value::Real(std::f64::consts::E)),
         "oo" => return Ok(Value::Real(f64::INFINITY)),
         "true" => return Ok(Value::Bool(true)),
         "false" => return Ok(Value::Bool(false)),
@@ -1092,6 +1091,12 @@ fn ident(cx: &mut Cx<'_>, name: &str, sp: &Range<usize>) -> R<Value> {
         && let Some(i) = g.element(name)
     {
         return Ok(Value::Elem(g.clone(), i));
+    }
+    if name == "e" {
+        return Ok(match &cx.group {
+            Some(g) => Value::Elem(g.clone(), g.identity()),
+            None => Value::Real(std::f64::consts::E),
+        });
     }
     if name == "i" {
         return Ok(Value::Complex(C::new(0.0, 1.0)));
@@ -1451,6 +1456,7 @@ fn call(
             | "centraliser"
             | "conj"
             | "cosets"
+            | "elem"
     );
     let mut vals = Vec::with_capacity(args.len());
     let saved = cx.group.clone();
@@ -1867,6 +1873,15 @@ fn call(
         "mod" if vals.len() == 2 && vals.iter().all(|v| v.as_int().is_some()) => {
             Ok(Value::Int(int_arg(0)?.rem_euclid(int_arg(1)?.max(1))))
         }
+
+        // `x = elem(D4, r*s)`: a group element as a value, to name and compare.
+        "elem" => match vals.as_slice() {
+            [Value::Group(_), v @ Value::Elem(..)] => Ok(v.clone()),
+            _ => err(
+                sp,
+                "elem(G, x) takes a group and one of its elements, e.g. elem(D4, r*s)",
+            ),
+        },
 
         // calculus on expression objects
         "d" | "grad" | "jacobian" | "hessian" => calculus(cx, func, args, &vals, sp),

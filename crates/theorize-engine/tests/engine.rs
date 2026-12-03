@@ -687,3 +687,13 @@ fn vectors_act_with_matrices_and_index_from_one() {
         assert_eq!(status(&e, &doc, l), CheckStatus::Pass, "{l}");
     }
 }
+
+#[test]
+fn group_elements_are_values_and_underscore_names_are_private() {
+    let text = "# G\n\n```th\nG = D(4)\nx = elem(G, r*s)\ny = elem(G, s*r^3)\ncheck x == y \"rs = sr^3\"\ncheck order(G, e) == 1 \"identity\"\n```\n\n```th\n_t = 1\n```\n\n```th\n_t = 2\n```\n";
+    let (_tmp, mut e, doc) = setup(text);
+    assert!(e.diagnostics(&doc).is_empty(), "{:?}", e.diagnostics(&doc));
+    e.run_document(&doc).unwrap();
+    assert_eq!(status(&e, &doc, "rs = sr^3"), CheckStatus::Pass);
+    assert_eq!(status(&e, &doc, "identity"), CheckStatus::Pass);
+}

@@ -1692,6 +1692,10 @@ fn analyse(st: &mut DocState) {
             }
             _ => CellAnalysis::default(),
         };
+        // `_names` are private to their cell: neither shared nor clashing.
+        let mut a = a;
+        a.defines.retain(|n| !n.starts_with('_'));
+        a.reads.retain(|n| !n.starts_with('_'));
         for n in &a.defines {
             match st.definer.get(n) {
                 Some(other) if other != &c.id => st.graph_diags.push(Diagnostic {
