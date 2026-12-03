@@ -682,6 +682,7 @@ fn vectors_act_with_matrices_and_index_from_one() {
         "index",
         "entry",
         "perm equality",
+        "partial derivative",
     ] {
         assert_eq!(status(&e, &doc, l), CheckStatus::Pass, "{l}");
     }
