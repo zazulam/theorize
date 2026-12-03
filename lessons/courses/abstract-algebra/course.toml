@@ -1,0 +1,14 @@
+title = "Abstract algebra"
+summary = "Symmetry, groups, permutations, subgroups and quotients, homomorphisms, rings and fields, and a first look at characters, starting from shapes you can see."
+order = 3
+lessons = [
+  "01-symmetry.md",
+  "02-groups.md",
+  "03-cyclic-groups.md",
+  "04-permutations.md",
+  "05-subgroups-lagrange.md",
+  "06-cosets-quotients.md",
+  "07-homomorphisms.md",
+  "08-rings-fields.md",
+  "09-characters.md",
+]
