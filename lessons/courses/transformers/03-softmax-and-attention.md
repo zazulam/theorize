@@ -7,7 +7,7 @@ Attention answers one question for one token: *of all the other tokens, which on
 should I listen to, and how much?* The answer is a list of weights, one per token,
 positive and adding up to 1, and the result is a **weighted average** of what those tokens
 have to say. Softmax is the function that makes the weights. This lesson takes one query
-at a time; lesson 3 does all of them at once with matrices.
+at a time; lesson 4 does all of them at once with matrices.
 
 ## Softmax, again
 

@@ -9,7 +9,7 @@ every position at once: from "h" predict "e", from "he" predict "l", from "hel" 
 "l", and so on, all in a single pass. But that only works if position $i$ **cannot see**
 positions after $i$. Otherwise the answer is right there and the model learns to copy it.
 
-Attention as built in lesson 3 lets every token look at every other. This lesson adds a
+Attention as built in lesson 4 lets every token look at every other. This lesson adds a
 **mask** that blocks the future.
 
 ## Blocking the future with $-\infty$

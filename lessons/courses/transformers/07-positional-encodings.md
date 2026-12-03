@@ -3,7 +3,7 @@ theorize: 1
 ---
 # Positional encodings
 
-At the end of lesson 3 we found that attention ignores order: shuffle the tokens and the
+At the end of lesson 4 we found that attention ignores order: shuffle the tokens and the
 outputs are shuffled the same way, nothing more. To attention a sentence is a **bag** of
 words. But "dog bites man" and "man bites dog" mean different things. This lesson gives
 every token a sense of *where* it is.
@@ -48,7 +48,7 @@ suggests.)
 There are two common choices for $p_t$:
 
 - **learned**: a table of $n_{\max}$ vectors, trained like the token embeddings
-  (lesson 8 does this);
+  (lesson 9 does this);
 - **sinusoidal**: a fixed formula, from the original transformer paper.
 
 The sinusoidal encoding uses waves of different frequencies. For position $t$ and pair

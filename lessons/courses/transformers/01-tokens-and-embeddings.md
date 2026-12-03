@@ -33,7 +33,7 @@ th.check("".join(itos[i] for i in hello) == "hello", "decoding the ids gives the
 ```
 
 Real models use bigger pieces than characters (common words and word fragments, about
-50,000 of them), but the idea is the same: a fixed vocabulary, and every piece of text
+50,000 of them; lesson 2 shows how they're chosen), but the idea is the same: a fixed vocabulary, and every piece of text
 becomes a list of ids. From now on, a "token" is just a whole number from $0$ to $V-1$.
 
 ::: exercise {#encode title="Encoding a word"}
@@ -86,7 +86,7 @@ equally far apart and at right angles. "cat" is as unlike "kitten" as it is unli
 An **embedding** gives each token a vector of some chosen length $d$ (the model width).
 Stack those vectors as the rows of a $V \times d$ matrix $E$; then token $i$'s vector is
 row $i$ of $E$. In a trained model $E$ is learned by gradient descent, like any other
-weight. To see what we want it to learn, here is one written by hand, for six words,
+weight (lesson 2 trains one). To see what we want it to learn, here is one written by hand, for six words,
 with $d = 4$ readable features:
 
 | | animal | young | vehicle | size |
@@ -143,7 +143,7 @@ th.check.approx(cosine(cat, cat), 1.0, label="a vector has cosine 1 with itself"
 
 All the similarities at once: normalise each row of $E$ to length 1, giving $\hat E$, and
 then $\hat E \hat E^\top$ is the $6 \times 6$ matrix of cosines. This "every row against
-every row" product is exactly the shape of computation attention does in lesson 3.
+every row" product is exactly the shape of computation attention does in lesson 4.
 
 The slider `young` scales the "young" feature. Drag it and watch the similarity matrix:
 at 0 a kitten is just a small cat; turned up, the young animals pull together and away

@@ -3,7 +3,7 @@ theorize: 1
 ---
 # Scaled dot-product attention
 
-Lesson 2 had one query looking at a few keys. In a transformer **every token** asks a
+Lesson 3 had one query looking at a few keys. In a transformer **every token** asks a
 question of **every token** at the same time, and the whole thing is three matrix
 products and a softmax:
 
@@ -76,7 +76,7 @@ th.check(not np.allclose(S, S.T), "S is not symmetric (W_Q ≠ W_K)")
 
 ## Softmax along each row, then average the values
 
-Each row of scores becomes a row of weights by softmax (lesson 2), giving the
+Each row of scores becomes a row of weights by softmax (lesson 3), giving the
 **attention matrix** $A$: row $i$ is how token $i$ divides its attention, so every row is
 positive and sums to 1. Token $i$'s output is the weighted average of the value rows,
 $o_i = \sum_j A_{ij} v_j$, and for all tokens at once that's $O = A V$.
@@ -116,7 +116,7 @@ $q \cdot k = \sum_{m=1}^{d_k} q_m k_m$ is a sum of $d_k$ independent such terms,
 $$\operatorname{Var}(q \cdot k) = d_k, \qquad \text{standard deviation} = \sqrt{d_k}.$$
 
 Real models use $d_k = 64$ or more, so raw scores are spread over a range of $\pm 8$ or so,
-and softmax of numbers that far apart is nearly one-hot (lesson 2: small temperature).
+and softmax of numbers that far apart is nearly one-hot (lesson 3: small temperature).
 Dividing by $\sqrt{d_k}$ brings the variance back to 1, whatever $d_k$ is.
 
 ```python
@@ -279,7 +279,7 @@ For independent $a$, $b$ with mean 0, $\operatorname{Var}(ab) = E[a^2 b^2] = E[a
 Each term $q_m k_m$ has variance $\sigma_q^2 \sigma_k^2 = 4 \cdot 0.25 = 1$, and there are
 64 independent terms, so the variance is $64$. The two scales cancel here, but in general
 the variance is $d_k \sigma_q^2 \sigma_k^2$: dividing by $\sqrt{d_k}$ only removes the $d_k$,
-which is why models also keep $q$ and $k$ at a sensible scale (lesson 7's layer norm).
+which is why models also keep $q$ and $k$ at a sensible scale (lesson 8's layer norm).
 
 ```python
 var_qk = 64 * 2**2 * 0.5**2
@@ -350,7 +350,7 @@ the scores become $P S P^\top$, softmax of each row commutes with reordering, so
 $A \mapsto P A P^\top$, and the output is $P A P^\top P V = P A V$ because $P^\top P = I$.
 
 So as far as attention is concerned, "dog bites man" and "man bites dog" are the same
-bag of words. Lesson 6 fixes that with positional encodings.
+bag of words. Lesson 7 fixes that with positional encodings.
 
 ```python
 perm = [2, 0, 3, 1]

@@ -64,7 +64,7 @@ ln_out = layer_norm(ln_in)
 th.check(np.allclose(layer_norm(7 * x4 - 3, eps=0), layer_norm(x4, eps=0)), "LN(7x − 3) = LN(x)")
 ```
 
-This keeps the numbers flowing through a deep stack at a steady size, which (lesson 3)
+This keeps the numbers flowing through a deep stack at a steady size, which (lesson 4)
 keeps attention scores in the range where softmax still learns. It acts on each token
 separately: it never mixes tokens.
 
@@ -137,7 +137,7 @@ th.check(input_grad(30, True, 0.5) > 1.0, "30 residual layers: it arrives intact
 
 ## A whole block
 
-Now assemble: multi-head attention (lesson 5, here with biases) plus the pieces above.
+Now assemble: multi-head attention (lesson 6, here with biases) plus the pieces above.
 The parameters are stored the way torch stores them, so that we can compare with torch
 next: a linear layer keeps its weight as (out × in) and computes $x W^\top + b$.
 

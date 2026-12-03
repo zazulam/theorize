@@ -9,7 +9,7 @@ sequence of six digits**. Shown `3 1 4 1 5 9`, the model must output `9 5 1 4 1 
 
 Output position $i$ must copy the input digit at position $5 - i$. So a token has to find
 another token **by its position**, which is exactly what a query–key match can do (lesson
-5 built a "previous token" head by hand). We'll train the model with gradient descent,
+6 built a "previous token" head by hand). We'll train the model with gradient descent,
 watch the loss fall, then open it up and look at the attention pattern it learned.
 
 ## The data
@@ -34,18 +34,18 @@ th.check(torch.equal(Y_train[:, 0], X_train[:, 5]), "output position 0 is input 
 
 ## The model
 
-One block from lesson 7 between an embedding and a read-out:
+One block from lesson 8 between an embedding and a read-out:
 
 1. **embed**: each digit gets a learned vector (a $10 \times d$ table), plus a learned
-   **position** vector (a $6 \times d$ table, lesson 6's learned option);
+   **position** vector (a $6 \times d$ table, lesson 7's learned option);
 2. **one transformer block**: layer norm, single-head attention, residual; layer norm,
    MLP, residual;
 3. **read out**: a final layer norm and a linear map to 10 scores per position, one per
    digit, turned into probabilities by softmax.
 
-We write the attention out by hand (as in lesson 3) rather than using
+We write the attention out by hand (as in lesson 4) rather than using
 `torch.nn.MultiheadAttention`, so the model can keep its attention matrix for us to look
-at afterwards. Two switches, `causal` (lesson 4's mask) and `positions`, are for the
+at afterwards. Two switches, `causal` (lesson 5's mask) and `positions`, are for the
 exercises.
 
 ```python
@@ -324,7 +324,7 @@ acc_causal = accuracy_by_position(causal_net, X_test)
 ::: exercise {#nopos title="Without positions"}
 Train a model **without position vectors**, `make_model(positions=False)`, and store its
 overall test accuracy (the mean over all positions) as `acc_nopos`. Then explain the
-result using what lesson 3 showed about attention and order.
+result using what lesson 4 showed about attention and order.
 :::
 
 ```python {answer=nopos}
@@ -336,7 +336,7 @@ th.check(0 <= acc_nopos < 0.5, "without positions the model can't reverse")
 ```
 
 ::: hint
-Lesson 3, last exercise: without positions, shuffling the input just shuffles the output.
+Lesson 4, last exercise: without positions, shuffling the input just shuffles the output.
 What does that say about the output at position $i$, as a function of the whole input?
 :::
 

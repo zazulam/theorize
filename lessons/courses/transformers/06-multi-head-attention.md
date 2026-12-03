@@ -51,7 +51,7 @@ the head's output at $i$ is (roughly) "what the previous token was".
 is the token one-hot, so $q_i \cdot k_j = c$ exactly when tokens $i$ and $j$ are the same
 letter. Its value is the position one-hot: "where else does my letter occur?"
 
-The sizes of the queries control how sharp the attention is (lesson 2). Drag `sharp`
+The sizes of the queries control how sharp the attention is (lesson 3). Drag `sharp`
 ($c$) and watch both patterns.
 
 ```python
