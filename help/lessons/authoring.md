@@ -61,6 +61,10 @@ s = (1, 8)
   `theorize lessons check` puts that code in the answer cell to prove the exercise can
   be solved.
 
+A name can be defined in only one cell of a lesson, and that includes loop variables
+and imports' names: give temporaries a leading underscore (`_i`, `_rng`), which keeps them
+private to their cell.
+
 In Python the answer can be a function to write: `def my_softmax(z):` with `???` as its
 body. Code blocks inside an exercise prompt are shown, not run: put setup the exercise
 needs in a cell before it.

@@ -97,8 +97,12 @@ class Ensemble:
         self._hand = None
         if trees is not None:
             self._hand = {"trees": [_flatten(t) for t in trees], "base": float(base),
-                          "lr": float(learning_rate), "kind": kind or ("boosting" if len(trees) > 1 else "tree")}
+                          "lr": float(learning_rate),
+                          "kind": {"tree": "decision tree", "forest": "random forest"}.get(kind, kind)
+                          or ("boosting" if len(trees) > 1 else "decision tree")}
         self.task = task or self._guess_task()
+        if self._hand is not None and self.data is not None:
+            self._fill_from_data()
 
     # ── what it is ──────────────────────────────────────────────────────────
 
@@ -214,10 +218,10 @@ class Ensemble:
         if self._hand is not None:
             h = self._hand
             trees = h["trees"][:upto] if upto is not None else h["trees"]
-            if h["kind"] == "random forest":
-                out = np.mean([_predict_tree(t, X) for t in trees], axis=0) if trees else np.zeros(len(X))
-            else:
-                out = h["base"] + h["lr"] * sum((_predict_tree(t, X) for t in trees), np.zeros(len(X)))
+            if h["kind"] in ("random forest", "decision tree"):
+                # Tree and forest leaves hold predictions (probabilities, for classifiers).
+                return np.mean([_predict_tree(t, X) for t in trees], axis=0) if trees else np.zeros(len(X))
+            out = h["base"] + h["lr"] * sum((_predict_tree(t, X) for t in trees), np.zeros(len(X)))
             return 1 / (1 + np.exp(-out)) if self.task == "classification" else out
         m = self.model
         mod = type(m).__module__ or ""
@@ -240,6 +244,30 @@ class Ensemble:
                 return _binary(m.predict_proba(X, num_iteration=upto))
             return _binary(np.asarray(m.predict(X, num_iteration=upto), dtype=float))
         raise ValueError("staged predictions go through staged()")
+
+    def _fill_from_data(self):
+        """Hand-built trees: count the training rows reaching each node, and give
+        question nodes the count-weighted average of their leaves (what the tree predicts
+        on average there), so covers and contributions' bias mean what they should."""
+        X = self.data[0]
+        for t in self._hand["trees"]:
+            counts = np.bincount(_route(t, X), minlength=len(t)).astype(float)
+
+            def fill(i):
+                n = t[i]
+                if n["feature"] is None:
+                    n["cover"] = n["cover"] if n["cover"] is not None else counts[i]
+                    return n["cover"], n["value"] * n["cover"]
+                cl, sl = fill(n["left"])
+                cr, sr = fill(n["right"])
+                c = cl + cr
+                if n["cover"] is None:
+                    n["cover"] = c
+                if not n.get("_given_value"):
+                    n["value"] = sr / c + sl / c if c else n["value"]
+                return c, sl + sr
+
+            fill(0)
 
     def _raw_predict(self, X):
         m = self.model
@@ -382,7 +410,10 @@ class Ensemble:
             import xgboost
 
             b = m.get_booster() if hasattr(m, "get_booster") else m
-            c = np.asarray(b.predict(xgboost.DMatrix(x), pred_contribs=True))
+            # Early stopping: predict() stops at the best round, so contributions must too.
+            best = getattr(m, "best_iteration", None)
+            rng = (0, int(best) + 1) if best is not None else (0, 0)
+            c = np.asarray(b.predict(xgboost.DMatrix(x), pred_contribs=True, iteration_range=rng))
             c = c.reshape(-1, c.shape[-1]) if c.ndim > 2 else c
             row = c[-1] if c.shape[0] > 1 and self.n_classes > 2 else c[0]
             method = "TreeSHAP (XGBoost)"
@@ -513,7 +544,7 @@ class Ensemble:
                 raise ValueError("no trees")
             i = max(0, min(i, len(trees) - 1))
             return {"index": i, "count": len(trees), "nodes": trees[i], "features": self.features(),
-                    "value": "raw score (log-odds)" if self.task == "classification" and self.kind == "gradient boosting"
+                    "value": "raw score (log-odds)" if self.task == "classification" and self.kind in ("gradient boosting", "boosting")
                     else ("probability" if self.task == "classification" else "prediction")}, []
         if kind == "ensemble.pdp":
             return self.pdp(args.get("feature", 0), int(args.get("n", 30)), int(args.get("ice", 20))), []
@@ -651,21 +682,33 @@ def _flatten(tree):
         ri, rv = walk(n["right"])
         v = float(n["value"]) if "value" in n else (lv + rv) / 2
         flat[nid] = _node(nid, n["feature"], n["threshold"], li, ri, v, n.get("cover"), n.get("gain"))
+        flat[nid]["_given_value"] = "value" in n
         return nid, v
 
     walk(tree)
     return flat
 
 
+def _route(t, X):
+    """The leaf each row of X lands in."""
+    leaf = np.zeros(len(X), dtype=int)
+    stack = [(0, np.arange(len(X)))]
+    while stack:
+        i, rows = stack.pop()
+        n = t[i]
+        if n["feature"] is None or len(rows) == 0:
+            leaf[rows] = i
+            continue
+        col = X[rows, n["feature"]]
+        go = col <= n["threshold"] if n.get("op", "<=") == "<=" else col < n["threshold"]
+        stack.append((n["left"], rows[go]))
+        stack.append((n["right"], rows[~go]))
+    return leaf
+
+
 def _predict_tree(t, X):
-    out = np.empty(len(X))
-    for r, x in enumerate(X):
-        node = t[0]
-        while node["feature"] is not None:
-            left = x[node["feature"]] <= node["threshold"] if node.get("op", "<=") == "<=" else x[node["feature"]] < node["threshold"]
-            node = t[node["left"] if left else node["right"]]
-        out[r] = node["value"]
-    return out
+    values = np.array([n["value"] for n in t])
+    return values[_route(t, np.asarray(X, dtype=float))]
 
 
 def _depth(t):

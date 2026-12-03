@@ -1,0 +1,12 @@
+title = "Gradient boosting and tree ensembles"
+summary = "Decision trees grown by hand, why they overfit, random forests, and gradient boosting from residuals to XGBoost and LightGBM, then reading what a model learned. Follows the probability and machine learning course."
+order = 6
+lessons = [
+  "01-decision-trees.md",
+  "02-overfitting.md",
+  "03-bagging-random-forests.md",
+  "04-boosting.md",
+  "05-gradient-boosting.md",
+  "06-xgboost-lightgbm.md",
+  "07-reading-a-model.md",
+]

@@ -47,6 +47,32 @@ class HandBuilt(unittest.TestCase):
         self.assertEqual(tree["nodes"][0]["feature"], 1)
 
 
+class HandBuiltFixes(unittest.TestCase):
+    def test_single_classification_tree_leaves_are_probabilities(self):
+        X, y = data()
+        yc = (X[:, 0] > 0).astype(int)
+        t = {"feature": 0, "threshold": 0.0, "left": {"value": 0.1}, "right": {"value": 0.9}}
+        e = Ensemble(trees=[t], data=(X, yc))
+        self.assertEqual(e.kind, "decision tree")
+        self.assertAlmostEqual(e.predict(np.array([[1.0, 0, 0]]))[0], 0.9)
+
+    def test_boosted_classifier_trees_are_log_odds(self):
+        X, _ = data()
+        yc = (X[:, 0] > 0).astype(int)
+        t = {"feature": 0, "threshold": 0.0, "left": {"value": -1.0}, "right": {"value": 1.0}}
+        e = Ensemble(trees=[t, t], base=0.0, learning_rate=0.5, data=(X, yc))
+        tree, _ = e._th_query("ensemble.tree", {})
+        self.assertEqual(tree["value"], "raw score (log-odds)")
+
+    def test_bias_is_the_average_prediction(self):
+        X, y = data()
+        t = {"feature": 0, "threshold": 1.0, "left": {"value": 0.0}, "right": {"value": 10.0}}
+        e = Ensemble(trees=[t], data=(X, y))
+        c = e.contrib([0.0, 0, 0])
+        self.assertAlmostEqual(c["bias"], float(e.predict(X).mean()))
+        self.assertAlmostEqual(c["bias"] + sum(c["contributions"]), 0.0)
+
+
 @unittest.skipUnless(HAVE["sklearn"], "scikit-learn not installed")
 class ScikitLearn(unittest.TestCase):
     def test_gradient_boosting(self):
@@ -91,6 +117,15 @@ class Boosters(unittest.TestCase):
             self.assertAlmostEqual(c["bias"] + sum(c["contributions"]), float(m.predict(X[7:8])[0]), places=5)
             self.assertEqual(len(e.trees()), 20)
             self.assertEqual(len(e.staged(X, 5)), 5)
+
+    def test_early_stopped_xgboost_contributions_add_up(self):
+        import xgboost
+
+        X, y = data()
+        m = xgboost.XGBRegressor(n_estimators=500, learning_rate=0.3, early_stopping_rounds=5)
+        m.fit(X[:200], y[:200], eval_set=[(X[200:], y[200:])], verbose=False)
+        c = Ensemble(m, data=(X[:200], y[:200])).contrib(X[200])
+        self.assertAlmostEqual(c["raw"], float(m.predict(X[200:201])[0]), places=5)
 
 
 if __name__ == "__main__":
