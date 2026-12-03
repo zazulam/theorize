@@ -14,4 +14,4 @@ backend = "light"
 mode = "reactive"
 
 [python]
-packs = ["core", "torch"]
+packs = ["core", "torch", "boost"]

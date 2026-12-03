@@ -47,7 +47,11 @@ impl HostProc {
             pythonpath.push(":");
             pythonpath.push(old);
         }
-        let mut child = Command::new(&env.python)
+        let mut cmd = Command::new(&env.python);
+        if let Some(fallback) = openmp_fallback(&env.python) {
+            cmd.env("DYLD_FALLBACK_LIBRARY_PATH", fallback);
+        }
+        let mut child = cmd
             .args(["-X", "utf8", "-u", "-m", "theorize.host"])
             .env("PYTHONPATH", pythonpath)
             .env("PYTHONDONTWRITEBYTECODE", "1")
@@ -440,4 +444,38 @@ impl Drop for Watchdog {
     fn drop(&mut self) {
         self.done.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+/// macOS: XGBoost and LightGBM wheels look for OpenMP (`libomp.dylib`) only where
+/// Homebrew puts it. scikit-learn ships its own copy; offering it as a fallback lets them
+/// load on Macs without `brew install libomp` (dyld tries the fallback path only after the
+/// libraries' own search fails, so a Homebrew copy still wins).
+fn openmp_fallback(python: &Path) -> Option<std::ffi::OsString> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let env_dir = python.parent()?.parent()?;
+    let lib = env_dir.join("lib");
+    let dylibs = std::fs::read_dir(&lib)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join("site-packages/sklearn/.dylibs"))
+        .find(|p| p.join("libomp.dylib").exists())?;
+    let mut v = dylibs.into_os_string();
+    match std::env::var_os("DYLD_FALLBACK_LIBRARY_PATH") {
+        Some(old) => {
+            v.push(":");
+            v.push(old);
+        }
+        None => {
+            // dyld's defaults, which setting the variable would otherwise replace.
+            if let Some(home) = std::env::var_os("HOME") {
+                v.push(":");
+                v.push(home);
+                v.push("/lib");
+            }
+            v.push(":/usr/local/lib:/usr/lib");
+        }
+    }
+    Some(v)
 }

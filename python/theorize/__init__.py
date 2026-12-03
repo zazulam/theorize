@@ -35,6 +35,7 @@ from .objects import (
 
 from .algebra import Representation, actions, equivariance, symmetrize
 from .ml import Dataset, Model, OptimizerRun, load, optimize
+from .boost import Ensemble
 
 __version__ = "0.0.1"
 
@@ -104,7 +105,7 @@ __all__ = [
     "param", "check", "query", "fixed_points", "limit_cycle", "NoLimitCycle", "Param",
     "VectorField", "Function", "ComplexFunction", "Curve", "Map", "HostFunction",
     "grad", "jacobian", "hessian", "hvp",
-    "Dataset", "Model", "OptimizerRun", "optimize", "load",
+    "Dataset", "Model", "OptimizerRun", "optimize", "load", "Ensemble",
     "Representation", "actions", "equivariance", "symmetrize",
     "sin", "cos", "tan", "exp", "log", "sqrt", "sinh", "cosh", "tanh", "arctan", "pi", "e",
 ]

@@ -227,7 +227,7 @@ pub fn create_lessons(dest: String) -> Result<String, String> {
         let ws = Workspace::init(&root, Some("Lessons")).map_err(|e| e.to_string())?;
         let cfg = ws.root.join("theorize.toml");
         let mut toml = std::fs::read_to_string(&cfg).map_err(|e| e.to_string())?;
-        toml.push_str("\n[python]\npacks = [\"core\", \"torch\"]\n");
+        toml.push_str("\n[python]\npacks = [\"core\", \"torch\", \"boost\"]\n");
         std::fs::write(&cfg, toml).map_err(|e| e.to_string())?;
         ws
     };

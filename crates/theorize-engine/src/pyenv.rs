@@ -57,6 +57,10 @@ pub const HOST_FILES: &[(&str, &str)] = &[
         include_str!("../../../python/theorize/jupyter.py"),
     ),
     (
+        "theorize/boost.py",
+        include_str!("../../../python/theorize/boost.py"),
+    ),
+    (
         "theorize/ml.py",
         include_str!("../../../python/theorize/ml.py"),
     ),
@@ -75,6 +79,8 @@ pub fn pack_requirements(pack: &str) -> Vec<String> {
         "sage" => SAGE_PACK,
         "umap" => &["umap-learn"],
         "jupyter" => &["ipykernel"],
+        // Gradient boosting and tree ensembles (th.Ensemble; the course of that name).
+        "boost" => &["scikit-learn", "xgboost", "lightgbm"],
         // Anything else is a PyPI requirement as written (`"scipy>=1.13"`).
         other => return vec![other.to_owned()],
     };

@@ -288,6 +288,11 @@ class Host:
 
                     reply = {"type": "eval.result", "id": rid, "ok": True, "payload": sage_character_table(obj)}
                     frames_out = []
+                elif _tree_model(obj):
+                    from .boost import wrap
+
+                    payload, frames_out = wrap(obj)._th_query(kind, msg.get("args") or {})
+                    reply = {"type": "eval.result", "id": rid, "ok": True, "payload": payload}
                 elif hasattr(obj, "_th_query") and not isinstance(obj, type):
                     payload, frames_out = obj._th_query(kind, msg.get("args") or {})
                     reply = {"type": "eval.result", "id": rid, "ok": True, "payload": payload}
@@ -426,3 +431,11 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def _tree_model(obj):
+    if hasattr(obj, "_th_query"):
+        return False
+    from .boost import is_tree_model
+
+    return is_tree_model(obj)

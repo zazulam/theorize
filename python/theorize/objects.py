@@ -310,6 +310,13 @@ def describe(name, value, private=False):
         d.update(own(name))
         return d
 
+    # Fitted tree models (scikit-learn, XGBoost, LightGBM): structure views without data.
+    from .boost import is_tree_model, wrap
+
+    if is_tree_model(value):
+        d.update(wrap(value)._th_describe(name))
+        return d
+
     if _is_number(value):
         d["type"] = {"name": "Complex" if isinstance(value, complex) else ("Integer" if isinstance(value, numbers.Integral) else "Real"), "params": {}}
         d["summary"] = f"{type(value).__name__} · {value!r}"
