@@ -267,6 +267,14 @@ pub fn catalogue() -> Vec<Json> {
             true,
         ),
         tool(
+            "list_lessons",
+            "List lessons",
+            "The workspace's courses and lessons with the learner's progress on each exercise (todo, done, wrong).",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
             "compare_runs",
             "Compare runs",
             "What changed between two runs of a scratchpad: code per cell, params, claims (✗ → ✓), objects' facts, snapshots. `a` and `b` are run IDs, run numbers as the app shows them (1 is the first run), or `latest`.",
@@ -329,9 +337,8 @@ pub fn call_with(
 ) -> R<ToolOut> {
     let need = match name {
         "workspace_info" | "list_documents" | "read_document" | "list_objects"
-        | "inspect_object" | "list_checks" | "list_runs" | "list_proposals" | "compare_runs" => {
-            Need::Read
-        }
+        | "inspect_object" | "list_checks" | "list_runs" | "list_proposals" | "compare_runs"
+        | "list_lessons" => Need::Read,
         "query" | "snapshot_view" | "run_document" | "run_cell" | "export_document" => Need::Query,
         "set_param" | "sweep" => Need::Params,
         "create_document" | "propose_edit" | "add_cell" | "add_check" => Need::Propose,
@@ -367,6 +374,7 @@ pub fn call_with(
         "sweep" => sweep(e, a),
         "list_checks" => list_checks(e, a),
         "list_runs" => list_runs(e, a),
+        "list_lessons" => list_lessons(e),
         "compare_runs" => compare_runs(e, a),
         "export_document" => export_document(e, a),
         "list_proposals" => list_proposals(e, a),
@@ -1230,6 +1238,39 @@ fn list_checks(e: &mut Engine, a: &Json) -> R<ToolOut> {
         s
     })
     .with(json!({ "claims": claims })))
+}
+
+fn list_lessons(e: &mut Engine) -> R<ToolOut> {
+    use theorize_schema::protocol::ExerciseStatus;
+    let courses = e.lessons()?;
+    if courses.is_empty() {
+        return Ok(ToolOut::text("No courses in this workspace."));
+    }
+    let mut out = String::new();
+    for c in courses {
+        out.push_str(&format!("{} ({})\n", c.title, c.path));
+        for l in c.lessons {
+            let marks: Vec<String> = l
+                .exercises
+                .iter()
+                .map(|x| {
+                    let m = match x.status {
+                        ExerciseStatus::Done => "✓",
+                        ExerciseStatus::Wrong => "✗",
+                        ExerciseStatus::Todo => "·",
+                    };
+                    format!("{m}{}", x.id)
+                })
+                .collect();
+            out.push_str(&format!(
+                "  {} — {}  {}\n",
+                l.path,
+                l.title,
+                marks.join(" ")
+            ));
+        }
+    }
+    Ok(ToolOut::text(out))
 }
 
 fn list_runs(e: &mut Engine, a: &Json) -> R<ToolOut> {
