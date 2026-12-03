@@ -14,7 +14,7 @@
   <img src="assets/readme/phase-plane.gif" width="880" alt="Dragging a parameter through a Hopf bifurcation: the phase plane and the claims update live">
 </p>
 
-Theorize is a desktop app (macOS) for doing mathematics the way you'd do it on paper,
+Theorize is a desktop app (macOS, Linux and Windows) for doing mathematics the way you'd do it on paper,
 with a computer that understands what you wrote:
 
 - **Live scratchpads**: Markdown with typeset maths and cells, in Theorize's own maths
@@ -34,17 +34,25 @@ with a computer that understands what you wrote:
 
 ## Install
 
-**Download** the latest `Theorize_<version>_arm64.dmg` from
-[Releases](../../releases), open it and drag Theorize to Applications. Builds are signed
-and notarized by Apple. Requires macOS 13 or later on Apple silicon.
+Download the latest build from [Releases](../../releases):
+
+| | File | |
+|---|---|---|
+| **macOS** 13+, Apple silicon | `Theorize_<version>_arm64.dmg` | Open it and drag Theorize to Applications. Signed and notarized by Apple. |
+| **Windows** 10/11, x64 | `Theorize_<version>_x64-setup.exe` | Run the installer. It isn't code-signed yet, so SmartScreen may warn: choose **More info → Run anyway**. |
+| **Linux** x64 (Ubuntu 22.04+, Debian 12+, Fedora…) | `.deb`, `.rpm` or `.AppImage` | `sudo apt install ./Theorize_<version>_amd64.deb`, `sudo dnf install ./Theorize-<version>-1.x86_64.rpm`, or `chmod +x` the AppImage and run it. |
+
+Shortcuts shown with ⌘ use Ctrl on Windows and Linux.
 
 On first launch, choose **Lessons** to start learning, an **example**, or **New
 workspace** (any folder; Theorize adds a `theorize.toml` and keeps its state in
 `.theorize/`).
 
 **Python** is only needed for Python cells. The first time a workspace runs one,
-Theorize sets up an environment for you with [uv](https://docs.astral.sh/uv/)
-(`brew install uv`), shared by workspaces with the same packages. To use an environment
+Theorize sets up an environment for you with [uv](https://docs.astral.sh/uv/), shared by
+workspaces with the same packages. Install uv once: `brew install uv` on macOS,
+`curl -LsSf https://astral.sh/uv/install.sh | sh` on Linux, or `winget install astral-sh.uv`
+on Windows. To use an environment
 you already have, set it in the workspace's `theorize.toml`:
 
 ```toml
@@ -194,6 +202,22 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 cd web && npm ci && cd ..
 ```
 
+On **Linux**, install Rust, Node 22+, [just](https://just.systems) and uv the same way
+(your package manager or their installers), plus the WebKitGTK libraries Tauri needs, e.g. on
+Ubuntu/Debian:
+
+```sh
+sudo apt install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+```
+
+On **Windows**, install the [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+("Desktop development with C++") and [Git for Windows](https://git-scm.com/download/win), then
+`winget install Rustlang.Rustup OpenJS.NodeJS.LTS Casey.Just astral-sh.uv`. Run `just` from
+Git Bash: its recipes are shell commands.
+Then, on both, the same `rustup target add` / `cargo install` / `npm ci` steps as above.
+`just app` builds the platform's installers (`.deb`, `.rpm` and AppImage on Linux; an
+installer `.exe` and `.msi` on Windows) under `target/release/bundle/`.
+
 `just e2e` also drives [Google Chrome](https://www.google.com/chrome/), which must be
 installed. If you'll commit, turn on the secret scan as well:
 
@@ -205,7 +229,7 @@ git config core.hooksPath .githooks        # refuses commits that add secrets
 Then:
 
 ```sh
-just app      # the app: target/release/bundle/macos/Theorize.app
+just app      # the app and its installers, under target/release/bundle/
 just dev      # the app against the Vite dev server, with hot reload
 just build    # the CLI: target/release/theorize
 ```
@@ -232,7 +256,7 @@ For the web UI in a browser (with `theorize` installed as above): `theorize serv
 | `theorize-mcp` | the MCP server: tools, resources, permissions |
 | `theorize-cli` | the `theorize` binary |
 | `theorize-wasm` | WebAssembly bindings of the native runtime for the app |
-| `theorize-app` | the macOS app (Tauri 2): the engine in-process, launcher, Python setup |
+| `theorize-app` | the desktop app (Tauri 2) for macOS, Linux and Windows: the engine in-process, launcher, Python setup |
 | `theorize-agents` | the agent panel's backend: an ACP client for agents, MCP over local HTTP for their tools, permission prompts |
 | `python/theorize` | the Python host and the `th` API (embedded in the engine; no install needed) |
 | `web/` | the app's UI (React 19, TypeScript, CodeMirror 6, KaTeX; Canvas2D/WebGL views), generated types in `web/src/schema/generated` |
