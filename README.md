@@ -226,4 +226,4 @@ For the web UI in a browser: `theorize serve --http 127.0.0.1:7357` in a workspa
 
 ## License
 
-Dual-licensed under MIT or Apache-2.0, at your option.
+[MIT](LICENSE).

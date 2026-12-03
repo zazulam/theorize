@@ -21,7 +21,7 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 theorize-render = { path = "../theorize-render" }
 theorize-expr.workspace = true
 theorize-math.workspace = true
-theorize-native = { version = "0.0.1", path = "../theorize-native" }
+theorize-native = { version = "0.1.0", path = "../theorize-native" }
 theorize-schema.workspace = true
 theorize-pyast = { path = "../theorize-pyast" }
 thiserror.workspace = true

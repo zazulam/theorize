@@ -11,7 +11,7 @@ futures-util = "0.3.34"
 serde_json.workspace = true
 theorize-engine.workspace = true
 theorize-agents = { path = "../theorize-agents" }
-theorize-mcp = { version = "0.0.1", path = "../theorize-mcp" }
+theorize-mcp = { version = "0.1.0", path = "../theorize-mcp" }
 theorize-schema.workspace = true
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "net"] }
 tokio-tungstenite = "0.30.0"

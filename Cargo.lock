@@ -4771,7 +4771,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-agents"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4787,7 +4787,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-app"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "jiff 1.1.0",
  "serde",
@@ -4805,7 +4805,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-cli"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4822,7 +4822,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-engine"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -4854,7 +4854,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-expr"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "num-complex",
  "proptest",
@@ -4864,7 +4864,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-math"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "faer",
  "malachite",
@@ -4876,7 +4876,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-mcp"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "jiff 1.1.0",
@@ -4891,7 +4891,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-native"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "num-complex",
  "serde",
@@ -4903,7 +4903,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-pyast"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ruff_python_ast",
  "ruff_python_parser",
@@ -4913,7 +4913,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-render"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "num-complex",
  "serde",
@@ -4927,7 +4927,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-schema"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -4938,7 +4938,7 @@ dependencies = [
 
 [[package]]
 name = "theorize-wasm"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "theorize-expr",

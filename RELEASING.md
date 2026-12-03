@@ -35,12 +35,28 @@ secrets (Settings → Secrets and variables → Actions):
 
 | Secret | What |
 |---|---|
-| `APPLE_CERTIFICATE` | the Developer ID Application certificate exported from Keychain Access as `.p12`, base64-encoded: `base64 -i cert.p12 \| pbcopy` |
+| `APPLE_CERTIFICATE` | the Developer ID Application certificate with its private key, exported from Keychain Access as `.p12`, base64-encoded |
 | `APPLE_CERTIFICATE_PASSWORD` | the password you gave the `.p12` |
 | `APPLE_SIGNING_IDENTITY` | `Developer ID Application: Your Name (TEAMID)` |
-| `APPLE_API_ISSUER` | App Store Connect → Users and Access → Integrations → Team Keys: the issuer ID |
-| `APPLE_API_KEY` | the key ID of an API key with the Developer role |
-| `APPLE_API_KEY_P8` | the contents of that key's `.p8` file |
+| `APPLE_TEAM_ID` | your 10-character Team ID |
+| `APPLE_ID` | your Apple ID email (for notarization) |
+| `APPLE_PASSWORD` | an app-specific password for it, from [appleid.apple.com](https://appleid.apple.com) |
+
+Instead of `APPLE_ID`/`APPLE_PASSWORD`, an App Store Connect API key works too:
+`APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_P8` (the `.p8` file's contents).
+
+Setting the certificate from a terminal (the value never touches the repository):
+
+```sh
+base64 -i ~/Desktop/DeveloperID.p12 | gh secret set APPLE_CERTIFICATE
+gh secret set APPLE_CERTIFICATE_PASSWORD   # prompts for the value
+gh secret set APPLE_ID
+gh secret set APPLE_PASSWORD
+```
+
+**Actions → release → Run workflow** does a dry run (build, sign, notarize; the DMG is
+kept as an artifact). Pushing a tag (`git tag v0.1.0 && git push origin v0.1.0`) makes the
+draft release.
 
 Delete the exported `.p12` and `.p8` files once they're stored as secrets. The repository
 ignores those file types and scans for secrets, but they're best not left lying around.
