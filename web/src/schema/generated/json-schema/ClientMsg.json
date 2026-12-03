@@ -313,6 +313,64 @@
       ]
     },
     {
+      "description": "Run a quiz and record the attempt (`quiz.result`).",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "quiz.submit"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "description": "A quiz's recorded attempts, oldest first (`quiz.attempts`).",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "quiz.attempts"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "description": "A built-in agent skill's instructions (`skill`), e.g. `quiz` for a lesson.",
+      "type": "object",
+      "properties": {
+        "lesson": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "skill.get"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ]
+    },
+    {
       "description": "Export the document as one HTML file (default `export/<name>.html`); `views` are\nbase64 PNGs of the live views by view ID (`doc.exported`).",
       "type": "object",
       "properties": {

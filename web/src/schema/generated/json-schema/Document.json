@@ -31,6 +31,14 @@
       "description": "Relative to the workspace root, `/`-separated.",
       "type": "string"
     },
+    "quiz": {
+      "description": "For a quiz: the lesson it tests (front matter `quiz: courses/…/01-vectors.md`).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "tags": {
       "type": "array",
       "default": [],

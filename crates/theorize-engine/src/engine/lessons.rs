@@ -66,7 +66,9 @@ impl Engine {
                             .document(&id)
                             .map(|d| d.title.clone())
                             .unwrap_or_default();
+                        let quizzes = self.quizzes_of(&lp);
                         lessons.push(Lesson {
+                            quizzes,
                             exercises: self.exercise_progress(&id),
                             path: lp,
                             title,
@@ -78,6 +80,7 @@ impl Engine {
                         path: lp,
                         doc: None,
                         exercises: vec![],
+                        quizzes: vec![],
                     }),
                 }
             }
@@ -236,7 +239,6 @@ pub fn check_lessons(
     only: Option<&str>,
     mut progress: impl FnMut(&str),
 ) -> Result<Vec<LessonCheck>> {
-    use theorize_schema::records::ExecStatus;
     let tmp = std::env::temp_dir().join(format!("theorize-lessons-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let (plain, solved) = (tmp.join("as-written"), tmp.join("solved"));
@@ -277,102 +279,7 @@ pub fn check_lessons(
         let mut engine = Engine::open(crate::workspace::Workspace::open(dir)?)?;
         for (path, problems) in fixes.iter_mut() {
             progress(&format!("{path} ({pass})"));
-            let id = match engine.open_document(&DocRef::Path { path: path.clone() }) {
-                Ok(id) => id,
-                Err(e) => {
-                    problems.push(format!("{pass}: {e}"));
-                    continue;
-                }
-            };
-            for d in engine.diagnostics(&id) {
-                if d.severity == theorize_schema::document::Severity::Error {
-                    problems.push(format!("{pass}: {}", d.message));
-                }
-            }
-            let run = match engine.run_document(&id) {
-                Ok(r) => r,
-                Err(e) => {
-                    problems.push(format!("{pass}: run failed: {e}"));
-                    continue;
-                }
-            };
-            let doc = engine.document(&id).cloned();
-            let line_of = |cell: &theorize_schema::CellId| {
-                doc.as_ref()
-                    .and_then(|d| {
-                        d.blocks.iter().find_map(|b| match b {
-                            Block::Cell(c) if &c.id == cell => Some(c.range.start),
-                            _ => None,
-                        })
-                    })
-                    .map(|off| {
-                        engine
-                            .document_text(&id)
-                            .map(|t| t[..off].lines().count() + 1)
-                            .unwrap_or(0)
-                    })
-                    .unwrap_or(0)
-            };
-            let exercise_cells: Vec<theorize_schema::CellId> = doc
-                .iter()
-                .flat_map(|d| &d.blocks)
-                .filter_map(|b| match b {
-                    Block::Cell(c) if c.check_for.is_some() || c.answer_for.is_some() => {
-                        Some(c.id.clone())
-                    }
-                    _ => None,
-                })
-                .collect();
-            for e in engine.records().executions(&run.id)? {
-                if e.status == ExecStatus::Error {
-                    let msg = e
-                        .outputs
-                        .iter()
-                        .find_map(|o| match o {
-                            theorize_schema::records::CellOutput::Error { error } => {
-                                Some(format!("{}: {}", error.name, error.message))
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or_default();
-                    problems.push(format!(
-                        "{pass}: cell at line {} failed: {msg}",
-                        line_of(&e.cell)
-                    ));
-                }
-            }
-            for c in engine.checks(&id) {
-                let in_exercise = exercise_cells.contains(&c.cell);
-                if c.status != CheckStatus::Pass && (pass == "solved" || !in_exercise) {
-                    problems.push(format!(
-                        "{pass}: claim “{}” (line {}) is {:?}{}",
-                        c.label,
-                        line_of(&c.cell),
-                        c.status,
-                        match (&c.lhs, &c.rhs) {
-                            (Some(l), Some(r)) => format!(": {l} vs {r}"),
-                            _ => c
-                                .message
-                                .as_deref()
-                                .map(|m| format!(": {m}"))
-                                .unwrap_or_default(),
-                        }
-                    ));
-                }
-            }
-            for x in engine.exercise_progress(&id) {
-                let want = if pass == "solved" {
-                    ExerciseStatus::Done
-                } else {
-                    ExerciseStatus::Todo
-                };
-                if x.status != want {
-                    problems.push(format!(
-                        "{pass}: exercise `{}` is {:?}, expected {:?}",
-                        x.id, x.status, want
-                    ));
-                }
-            }
+            problems.extend(judge(&mut engine, path, pass)?);
         }
     }
     for (path, problems) in fixes {
@@ -461,6 +368,111 @@ pub fn strip_engine_ids(text: &str) -> String {
 pub fn has_engine_ids(text: &str) -> bool {
     text.lines().any(|l| l.starts_with("id: doc_"))
         || ["{#c_", "{#v_", "{#f_"].iter().any(|p| text.contains(p))
+}
+
+/// Run a lesson or quiz `pass` ("as written" or "solved") and say what's wrong: errors,
+/// failing claims (outside exercises when as written), and exercises not in the state the
+/// pass expects (to do as written, done when solved).
+pub fn judge(engine: &mut Engine, path: &str, pass: &str) -> Result<Vec<String>> {
+    use theorize_schema::records::ExecStatus;
+    let mut problems = Vec::new();
+    let id = match engine.open_document(&DocRef::Path {
+        path: path.to_owned(),
+    }) {
+        Ok(id) => id,
+        Err(e) => {
+            problems.push(format!("{pass}: {e}"));
+            return Ok(problems);
+        }
+    };
+    for d in engine.diagnostics(&id) {
+        if d.severity == theorize_schema::document::Severity::Error {
+            problems.push(format!("{pass}: {}", d.message));
+        }
+    }
+    let run = match engine.run_document(&id) {
+        Ok(r) => r,
+        Err(e) => {
+            problems.push(format!("{pass}: run failed: {e}"));
+            return Ok(problems);
+        }
+    };
+    let doc = engine.document(&id).cloned();
+    let line_of = |cell: &theorize_schema::CellId| {
+        doc.as_ref()
+            .and_then(|d| {
+                d.blocks.iter().find_map(|b| match b {
+                    Block::Cell(c) if &c.id == cell => Some(c.range.start),
+                    _ => None,
+                })
+            })
+            .map(|off| {
+                engine
+                    .document_text(&id)
+                    .map(|t| t[..off].lines().count() + 1)
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0)
+    };
+    let exercise_cells: Vec<theorize_schema::CellId> = doc
+        .iter()
+        .flat_map(|d| &d.blocks)
+        .filter_map(|b| match b {
+            Block::Cell(c) if c.check_for.is_some() || c.answer_for.is_some() => Some(c.id.clone()),
+            _ => None,
+        })
+        .collect();
+    for e in engine.records().executions(&run.id)? {
+        if e.status == ExecStatus::Error {
+            let msg = e
+                .outputs
+                .iter()
+                .find_map(|o| match o {
+                    theorize_schema::records::CellOutput::Error { error } => {
+                        Some(format!("{}: {}", error.name, error.message))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default();
+            problems.push(format!(
+                "{pass}: cell at line {} failed: {msg}",
+                line_of(&e.cell)
+            ));
+        }
+    }
+    for c in engine.checks(&id) {
+        let in_exercise = exercise_cells.contains(&c.cell);
+        if c.status != CheckStatus::Pass && (pass == "solved" || !in_exercise) {
+            problems.push(format!(
+                "{pass}: claim “{}” (line {}) is {:?}{}",
+                c.label,
+                line_of(&c.cell),
+                c.status,
+                match (&c.lhs, &c.rhs) {
+                    (Some(l), Some(r)) => format!(": {l} vs {r}"),
+                    _ => c
+                        .message
+                        .as_deref()
+                        .map(|m| format!(": {m}"))
+                        .unwrap_or_default(),
+                }
+            ));
+        }
+    }
+    for x in engine.exercise_progress(&id) {
+        let want = if pass == "solved" {
+            ExerciseStatus::Done
+        } else {
+            ExerciseStatus::Todo
+        };
+        if x.status != want {
+            problems.push(format!(
+                "{pass}: exercise `{}` is {:?}, expected {:?}",
+                x.id, x.status, want
+            ));
+        }
+    }
+    Ok(problems)
 }
 
 #[cfg(test)]

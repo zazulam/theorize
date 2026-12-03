@@ -267,6 +267,26 @@ pub fn catalogue() -> Vec<Json> {
             true,
         ),
         tool(
+            "quiz_history",
+            "Quiz history",
+            "Earlier quizzes on a lesson and every attempt: each question's prompt, the learner's answer and whether it was right. Read it before writing the next quiz.",
+            json!({ "lesson": { "type": "string", "description": "the lesson's path, e.g. courses/linear-algebra/01-vectors.md" } }),
+            &["lesson"],
+            true,
+        ),
+        tool(
+            "write_quiz",
+            "Write a quiz",
+            "Write a quiz on a lesson (lesson format: `::: exercise {#q1}`, an answer cell `answer=q1` holding `???`, a hidden check cell `check=q1 hide=code`, a `::: solution` whose first code block is the answer). The engine runs it as written and with the solutions filled in before writing; if anything fails it returns the problems and writes nothing. `replace` rewrites a quiz the learner hasn't submitted yet. Returns the quiz's path.",
+            json!({
+                "lesson": { "type": "string" },
+                "text": { "type": "string", "description": "the quiz in Markdown (front matter is added)" },
+                "replace": { "type": "string", "description": "path of an unsubmitted quiz to rewrite" }
+            }),
+            &["lesson", "text"],
+            false,
+        ),
+        tool(
             "list_lessons",
             "List lessons",
             "The workspace's courses and lessons with the learner's progress on each exercise (todo, done, wrong).",
@@ -338,8 +358,9 @@ pub fn call_with(
     let need = match name {
         "workspace_info" | "list_documents" | "read_document" | "list_objects"
         | "inspect_object" | "list_checks" | "list_runs" | "list_proposals" | "compare_runs"
-        | "list_lessons" => Need::Read,
-        "query" | "snapshot_view" | "run_document" | "run_cell" | "export_document" => Need::Query,
+        | "list_lessons" | "quiz_history" => Need::Read,
+        "query" | "snapshot_view" | "run_document" | "run_cell" | "export_document"
+        | "write_quiz" => Need::Query,
         "set_param" | "sweep" => Need::Params,
         "create_document" | "propose_edit" | "add_cell" | "add_check" => Need::Propose,
         _ => return Err(ToolError::Unknown),
@@ -375,6 +396,8 @@ pub fn call_with(
         "list_checks" => list_checks(e, a),
         "list_runs" => list_runs(e, a),
         "list_lessons" => list_lessons(e),
+        "quiz_history" => quiz_history(e, a),
+        "write_quiz" => write_quiz(e, a),
         "compare_runs" => compare_runs(e, a),
         "export_document" => export_document(e, a),
         "list_proposals" => list_proposals(e, a),
@@ -1238,6 +1261,62 @@ fn list_checks(e: &mut Engine, a: &Json) -> R<ToolOut> {
         s
     })
     .with(json!({ "claims": claims })))
+}
+
+fn quiz_history(e: &mut Engine, a: &Json) -> R<ToolOut> {
+    use theorize_schema::protocol::ExerciseStatus;
+    let lesson = str_arg(a, "lesson")?;
+    let quizzes = e.quizzes_of(lesson);
+    if quizzes.is_empty() {
+        return Ok(ToolOut::text(format!("No quizzes on {lesson} yet.")));
+    }
+    let mut out = String::new();
+    let attempts = e.records().lesson_quiz_attempts(lesson)?;
+    for q in &quizzes {
+        out.push_str(&format!(
+            "{} — {} questions, {} attempt(s){}\n",
+            q.path,
+            q.questions,
+            q.attempts,
+            q.best
+                .map(|b| format!(", best {b}/{}", q.questions))
+                .unwrap_or_default()
+        ));
+        for at in attempts.iter().filter(|at| at.doc == q.doc) {
+            out.push_str(&format!("  attempt {}: {}/{}\n", at.at, at.score, at.total));
+            for x in &at.questions {
+                let m = match x.status {
+                    ExerciseStatus::Done => "✓",
+                    ExerciseStatus::Wrong => "✗",
+                    ExerciseStatus::Todo => "·",
+                };
+                out.push_str(&format!(
+                    "    {m} {} {}: {}\n      answer: {}\n",
+                    x.id,
+                    x.title.as_deref().unwrap_or(""),
+                    x.prompt.replace('\n', " "),
+                    x.answer.replace('\n', " ⏎ ")
+                ));
+            }
+        }
+    }
+    Ok(ToolOut::text(out))
+}
+
+fn write_quiz(e: &mut Engine, a: &Json) -> R<ToolOut> {
+    let lesson = str_arg(a, "lesson")?;
+    let text = str_arg(a, "text")?;
+    let replace = a.get("replace").and_then(Json::as_str);
+    match e.write_quiz(lesson, text, replace)? {
+        Ok(path) => Ok(ToolOut::text(format!(
+            "Quiz written to {path}. The learner opens it from the Lessons panel and presses Submit when done."
+        ))
+        .with(json!({ "path": path }))),
+        Err(problems) => Ok(ToolOut::text(format!(
+            "Not written: fix these and call write_quiz again.\n- {}",
+            problems.join("\n- ")
+        ))),
+    }
 }
 
 fn list_lessons(e: &mut Engine) -> R<ToolOut> {

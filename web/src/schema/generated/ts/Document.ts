@@ -13,6 +13,10 @@ path: string, title: string, format: number, blocks: Array<Block>,
  */
 params: { [key in string]: JsonValue }, tags: Array<string>, 
 /**
+ * For a quiz: the lesson it tests (front matter `quiz: courses/…/01-vectors.md`).
+ */
+quiz: string | null, 
+/**
  * Hex SHA-256 of the file bytes.
  */
 hash: string, };

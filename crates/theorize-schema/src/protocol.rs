@@ -108,6 +108,19 @@ pub enum ClientMsg {
     /// The workspace's courses (`courses/*/course.toml`) and progress (`lessons`).
     #[serde(rename = "lessons.list")]
     LessonsList {},
+    /// Run a quiz and record the attempt (`quiz.result`).
+    #[serde(rename = "quiz.submit")]
+    QuizSubmit { doc: DocId },
+    /// A quiz's recorded attempts, oldest first (`quiz.attempts`).
+    #[serde(rename = "quiz.attempts")]
+    QuizAttempts { doc: DocId },
+    /// A built-in agent skill's instructions (`skill`), e.g. `quiz` for a lesson.
+    #[serde(rename = "skill.get")]
+    SkillGet {
+        name: String,
+        #[serde(default)]
+        lesson: Option<String>,
+    },
     /// Export the document as one HTML file (default `export/<name>.html`); `views` are
     /// base64 PNGs of the live views by view ID (`doc.exported`).
     #[serde(rename = "doc.export")]
@@ -366,6 +379,12 @@ pub enum EngineMsg {
     DocExported { path: String, bytes: u64 },
     #[serde(rename = "lessons")]
     Lessons { courses: Vec<Course> },
+    #[serde(rename = "quiz.result")]
+    QuizResult { attempt: QuizAttempt },
+    #[serde(rename = "quiz.attempts")]
+    QuizAttemptList { attempts: Vec<QuizAttempt> },
+    #[serde(rename = "skill")]
+    Skill { name: String, text: String },
     #[serde(rename = "agent.available")]
     AgentAvailable {
         agents: Vec<crate::agents::AgentInfo>,
@@ -468,6 +487,44 @@ pub struct Lesson {
     /// Missing when the file isn't there.
     pub doc: Option<DocId>,
     pub exercises: Vec<ExerciseProgress>,
+    /// Quizzes on this lesson (`quizzes/…`, front matter `quiz:`), oldest first.
+    #[serde(default)]
+    pub quizzes: Vec<QuizSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct QuizSummary {
+    pub path: String,
+    pub doc: DocId,
+    pub title: String,
+    pub questions: u32,
+    pub attempts: u32,
+    /// Best score so far (questions right), once attempted.
+    pub best: Option<u32>,
+}
+
+/// One submission of a quiz.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct QuizAttempt {
+    pub doc: DocId,
+    /// The quiz's path and the lesson it tests.
+    pub quiz: String,
+    pub lesson: String,
+    pub at: String,
+    pub score: u32,
+    pub total: u32,
+    pub questions: Vec<QuizQuestion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct QuizQuestion {
+    pub id: String,
+    pub title: Option<String>,
+    /// The prompt (Markdown).
+    pub prompt: String,
+    pub status: ExerciseStatus,
+    /// What the learner wrote in the answer cell.
+    pub answer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]

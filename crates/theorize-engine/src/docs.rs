@@ -37,6 +37,8 @@ struct FrontMatter {
     params: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     tags: Vec<String>,
+    #[serde(default)]
+    quiz: Option<String>,
 }
 
 /// Index `text` as the document at workspace-relative `path`.
@@ -372,6 +374,7 @@ pub fn index(path: &str, text: &str) -> Indexed {
             blocks,
             params: fm.params,
             tags: fm.tags,
+            quiz: fm.quiz,
             hash: sha256_hex(text.as_bytes()),
         },
         diagnostics: diags,

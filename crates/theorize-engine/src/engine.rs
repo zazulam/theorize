@@ -32,6 +32,7 @@ mod agents;
 pub mod jupyter;
 pub mod lessons;
 mod python;
+pub mod quiz;
 pub use agents::Need;
 
 /// Handles client messages the engine itself doesn't (the agent panel's `agent.*`),
@@ -271,6 +272,20 @@ impl Engine {
             }
             ClientMsg::DocList {} => EngineMsg::DocList {
                 docs: self.list_documents()?,
+            }
+            .into(),
+            ClientMsg::QuizSubmit { doc } => EngineMsg::QuizResult {
+                attempt: self.submit_quiz(&doc)?,
+            }
+            .into(),
+            ClientMsg::QuizAttempts { doc } => EngineMsg::QuizAttemptList {
+                attempts: self.records.quiz_attempts(&doc)?,
+            }
+            .into(),
+            ClientMsg::SkillGet { name, lesson } => EngineMsg::Skill {
+                text: quiz::skill(&name, lesson.as_deref())
+                    .ok_or_else(|| Error::Protocol(format!("no skill `{name}`")))?,
+                name,
             }
             .into(),
             ClientMsg::LessonsList {} => EngineMsg::Lessons {

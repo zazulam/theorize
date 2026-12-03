@@ -697,3 +697,66 @@ fn group_elements_are_values_and_underscore_names_are_private() {
     assert_eq!(status(&e, &doc, "rs = sr^3"), CheckStatus::Pass);
     assert_eq!(status(&e, &doc, "identity"), CheckStatus::Pass);
 }
+
+#[test]
+fn quizzes_are_checked_before_writing_and_scored_on_submit() {
+    let lesson = "# L\n\nSome lesson.\n";
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("t")).unwrap();
+    std::fs::create_dir_all(tmp.path().join("courses/c")).unwrap();
+    std::fs::write(
+        tmp.path().join("courses/c/course.toml"),
+        "title = \"C\"\nlessons = [\"01-l.md\"]\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("courses/c/01-l.md"), lesson).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let quiz = |ans: &str| {
+        format!(
+            "# Quiz: L\n\n::: exercise {{#q1 title=\"Add\"}}\nStore 2 + 3 as `q1`.\n:::\n\n```th {{answer=q1}}\nq1 = ???\n```\n\n```th {{check=q1 hide=code}}\ncheck q1 == 5 \"the sum\"\n```\n\n::: solution\n```th\nq1 = {ans}\n```\n:::\n\n::: exercise {{#q2}}\nTrue or false: 1 > 2. Store \"t\" or \"f\" as `q2`.\n:::\n\n```th {{answer=q2}}\nq2 = ???\n```\n\n```th {{check=q2 hide=code}}\ncheck q2 == \"f\" \"1 > 2 is false\"\n```\n\n::: solution\n```th\nq2 = \"f\"\n```\n:::\n"
+        )
+    };
+    let l = "courses/c/01-l.md";
+    let bad = e.write_quiz(l, &quiz("6"), None).unwrap();
+    let problems = bad.expect_err("a wrong solution is refused");
+    assert!(problems.iter().any(|p| p.contains("q1")), "{problems:?}");
+    assert!(!tmp.path().join("quizzes").exists());
+    let path = e
+        .write_quiz(l, &quiz("5"), None)
+        .unwrap()
+        .expect("accepted");
+    assert_eq!(path, "quizzes/c/01-l-1.md");
+    assert!(
+        std::fs::read_dir(tmp.path().join(".theorize/tmp"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+
+    let doc = e
+        .open_document(&DocRef::Path { path: path.clone() })
+        .unwrap();
+    let text = e.document_text(&doc).unwrap().to_owned();
+    let at = text.find("q1 = ???").unwrap();
+    let hash = e.document(&doc).unwrap().hash.clone();
+    let edit = TextEdit {
+        range: theorize_schema::document::TextRange {
+            start: at,
+            end: at + 8,
+        },
+        text: "q1 = 2 + 3".into(),
+    };
+    e.edit_document(&doc, &[edit], &hash).unwrap();
+    let a = e.submit_quiz(&doc).unwrap();
+    assert_eq!((a.score, a.total), (1, 2));
+    assert_eq!(a.questions[0].answer, "q1 = 2 + 3");
+    let q = e.quizzes_of(l);
+    assert_eq!((q.len(), q[0].best, q[0].attempts), (1, Some(1), 1));
+    let lessons = e.lessons().unwrap();
+    assert_eq!(lessons[0].lessons[0].quizzes.len(), 1);
+    assert!(
+        theorize_engine::engine::quiz::skill("quiz", Some(l))
+            .unwrap()
+            .contains(l)
+    );
+}

@@ -29,6 +29,9 @@ pub struct Document {
     pub params: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// For a quiz: the lesson it tests (front matter `quiz: courses/…/01-vectors.md`).
+    #[serde(default)]
+    pub quiz: Option<String>,
     /// Hex SHA-256 of the file bytes.
     pub hash: String,
 }

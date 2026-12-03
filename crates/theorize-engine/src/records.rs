@@ -81,6 +81,15 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE snapshots ADD COLUMN run TEXT;
     CREATE INDEX snapshots_run ON snapshots(run);",
+    // 4: lessons: quiz attempts.
+    "CREATE TABLE quiz_attempts (
+        doc TEXT NOT NULL,
+        lesson TEXT NOT NULL,
+        at TEXT NOT NULL,
+        body TEXT NOT NULL
+    );
+    CREATE INDEX quiz_attempts_doc ON quiz_attempts(doc);
+    CREATE INDEX quiz_attempts_lesson ON quiz_attempts(lesson);",
 ];
 
 pub struct Records {
@@ -301,6 +310,38 @@ impl Records {
             params![run.as_str(), body.to_string()],
         )?;
         Ok(())
+    }
+
+    pub fn put_quiz_attempt(&self, a: &theorize_schema::protocol::QuizAttempt) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO quiz_attempts (doc, lesson, at, body) VALUES (?1, ?2, ?3, ?4)",
+            params![a.doc.as_str(), a.lesson, a.at, json(a)],
+        )?;
+        Ok(())
+    }
+
+    /// Attempts at one quiz, oldest first.
+    pub fn quiz_attempts(
+        &self,
+        doc: &DocId,
+    ) -> Result<Vec<theorize_schema::protocol::QuizAttempt>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT body FROM quiz_attempts WHERE doc = ?1 ORDER BY rowid")?;
+        let rows = st.query_map([doc.as_str()], |r| from_json(r.get(0)?))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Attempts at every quiz on a lesson, oldest first.
+    pub fn lesson_quiz_attempts(
+        &self,
+        lesson: &str,
+    ) -> Result<Vec<theorize_schema::protocol::QuizAttempt>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT body FROM quiz_attempts WHERE lesson = ?1 ORDER BY rowid")?;
+        let rows = st.query_map([lesson], |r| from_json(r.get(0)?))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn manifest(&self, run: &RunId) -> Result<Option<serde_json::Value>> {
