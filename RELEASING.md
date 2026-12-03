@@ -8,7 +8,7 @@ Apple, so they open without Gatekeeper warnings.
 1. The Developer ID Application certificate is in your login keychain
    (`security find-identity -v -p codesigning` lists it).
 2. Store notarization credentials in the keychain (asks for an app-specific password,
-   made at [appleid.apple.com](https://appleid.apple.com) → Sign-In and Security →
+   made at [account.apple.com](https://account.apple.com) → Sign-In and Security →
    App-Specific Passwords):
 
    ```sh
@@ -40,7 +40,7 @@ secrets (Settings → Secrets and variables → Actions):
 | `APPLE_SIGNING_IDENTITY` | `Developer ID Application: Your Name (TEAMID)` |
 | `APPLE_TEAM_ID` | your 10-character Team ID |
 | `APPLE_ID` | your Apple ID email (for notarization) |
-| `APPLE_PASSWORD` | an app-specific password for it, from [appleid.apple.com](https://appleid.apple.com) |
+| `APPLE_PASSWORD` | an app-specific password for it, from [account.apple.com](https://account.apple.com) |
 
 Instead of `APPLE_ID`/`APPLE_PASSWORD`, an App Store Connect API key works too:
 `APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_P8` (the `.p8` file's contents).

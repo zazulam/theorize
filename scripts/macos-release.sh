@@ -8,7 +8,7 @@
 # Needs: a "Developer ID Application" certificate in the login keychain, and (to
 # notarize) a notarytool profile, made once with
 #   xcrun notarytool store-credentials theorize-notary --apple-id <you@…> --team-id <TEAMID>
-# (it asks for an app-specific password from appleid.apple.com).
+# (it asks for an app-specific password from account.apple.com).
 #
 # Env: APPLE_SIGNING_IDENTITY (default: the first Developer ID Application identity),
 #      NOTARY_PROFILE (default: theorize-notary).
