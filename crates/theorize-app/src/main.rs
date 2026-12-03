@@ -227,6 +227,39 @@ fn engine_close(session: State<'_, Session>) -> Result<(), String> {
     Ok(())
 }
 
+/// Show a file of the open workspace in Finder / Explorer / the file manager. `path` is
+/// workspace-relative (as `doc.exported` gives it); anything outside the workspace is refused.
+#[tauri::command]
+fn reveal_path(session: State<'_, Session>, path: String) -> Result<(), String> {
+    let root = {
+        let slot = session.inner.lock().map_err(err)?;
+        slot.as_ref().ok_or("no workspace is open")?.root.clone()
+    };
+    let root = root.canonicalize().map_err(err)?;
+    let abs = root
+        .join(&path)
+        .canonicalize()
+        .map_err(|e| format!("{path}: {e}"))?;
+    if !abs.starts_with(&root) {
+        return Err(format!("{path} is outside the workspace"));
+    }
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg("-R").arg(&abs);
+        c
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("explorer");
+        c.arg(format!("/select,{}", abs.display()));
+        c
+    } else {
+        // No portable "select this file"; open its folder.
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(abs.parent().unwrap_or(&root));
+        c
+    };
+    cmd.spawn().map(|_| ()).map_err(err)
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -257,6 +290,7 @@ fn main() {
             engine_subscribe,
             engine_interrupt,
             engine_close,
+            reveal_path,
             launcher::recent_workspaces,
             launcher::create_workspace,
             launcher::create_example,

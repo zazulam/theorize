@@ -19,7 +19,7 @@ for it, the code.
   and claims only (the choice is remembered).
 - **Save to**: a path in the workspace; empty means `export/<name>.html`.
 
-When it's done a message shows where the file is.
+When it's done a message shows where the file is; **Reveal** shows it in Finder.
 
 **Views become pictures.** Each live view on screen in the scratchpad goes in as a
 picture of what it shows right now (its current parameter values, zoom and selection).

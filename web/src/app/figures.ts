@@ -192,11 +192,8 @@ export async function exportHtml(doc: DocId, opts: { code: boolean; path: string
   }
 }
 
-/**
- * The desktop app has no "reveal in Finder" command yet (a `reveal_path(path)` Tauri
- * command taking a workspace-relative path); until it does, the toast just names the file.
- */
-const CAN_REVEAL = false;
+/** The desktop app's `reveal_path` command shows a workspace file in Finder / Explorer. */
+const CAN_REVEAL = true;
 
 /** Show a workspace file in Finder / Explorer (desktop app only). */
 async function reveal(path: string) {
