@@ -1,0 +1,13 @@
+title = "Transformers"
+summary = "Tokens, embeddings and attention built by hand in NumPy, then a tiny transformer trained in torch. Follows the probability and machine learning course."
+order = 5
+lessons = [
+  "01-tokens-and-embeddings.md",
+  "02-softmax-and-attention.md",
+  "03-scaled-dot-product-attention.md",
+  "04-masking.md",
+  "05-multi-head-attention.md",
+  "06-positional-encodings.md",
+  "07-the-transformer-block.md",
+  "08-a-tiny-transformer.md",
+]
