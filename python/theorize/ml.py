@@ -658,8 +658,9 @@ def _optimize_model(model, lr, steps, optimizer, momentum, betas, eps, sharpness
     for t in range(steps + 1):
         loss = loss_fn()
         lv = float(loss.detach())
-        grads = torch.autograd.grad(loss, params)
-        g = torch.cat([x.reshape(-1) for x in grads])
+        # Parameters the loss doesn't use (a disabled layer) get zero gradient.
+        grads = torch.autograd.grad(loss, params, allow_unused=True)
+        g = torch.cat([(torch.zeros_like(p) if x is None else x).reshape(-1) for x, p in zip(grads, params)])
         if t % record_every == 0 or t == steps:
             hist["step"].append(t)
             hist["loss"].append(lv)

@@ -1809,6 +1809,17 @@ fn assigned_names(src: &str) -> Vec<String> {
         if t.starts_with('#') || t.starts_with("//") {
             continue;
         }
+        // Python definitions: `def f(…):`, `class C:`.
+        if let Some(rest) = t.strip_prefix("def ").or_else(|| t.strip_prefix("class ")) {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() {
+                out.push(name);
+            }
+            continue;
+        }
         let Some(eq) = t.find('=') else { continue };
         if t[eq + 1..].starts_with('=')
             || (eq > 0 && matches!(t.as_bytes()[eq - 1], b'<' | b'>' | b'!' | b'~'))

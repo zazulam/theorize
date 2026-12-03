@@ -61,6 +61,10 @@ s = (1, 8)
   `theorize lessons check` puts that code in the answer cell to prove the exercise can
   be solved.
 
+In Python the answer can be a function to write: `def my_softmax(z):` with `???` as its
+body. Code blocks inside an exercise prompt are shown, not run: put setup the exercise
+needs in a cell before it.
+
 An exercise is **done** when every claim in its check cells passes, **wrong** when one
 fails, and **to do** before that. Python works the same way (`answer = ???` is fine:
 the cell isn't run until `???` is gone).
