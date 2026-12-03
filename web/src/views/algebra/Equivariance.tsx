@@ -283,7 +283,14 @@ export function EquivarianceView(p: ViewProps) {
     c.font = `italic 14px ${t.fontMath}`;
     c.textAlign = "left";
     c.textBaseline = "top";
-    haloText(c, `relative error per element${log ? " (log)" : ""}`, plot.x + 8, plot.y + 4, t.ink);
+    {
+      const suffix = log ? " (log)" : "";
+      c.font = `11px ${t.fontMono}`;
+      const room = plot.w - c.measureText(`tol ${fmtErr(R.tol)}`).width - 28;
+      c.font = `italic 14px ${t.fontMath}`;
+      const title = [`relative error per element${suffix}`, `relative error${suffix}`, `error${suffix}`].find((s) => c.measureText(s).width <= room) ?? `error${suffix}`;
+      haloText(c, title, plot.x + 8, plot.y + 4, t.ink);
+    }
 
     const base = plot.y + plot.h;
     const bw = Math.max(3, Math.min(46, band * 0.62));
@@ -506,16 +513,19 @@ export function EquivarianceView(p: ViewProps) {
     }
 
     // vector outputs: x → g·x, then f(g·x) against f(x) (or g·f(x)) as paired bars
-    const s = Math.max(24, Math.min(170, avH - cap - 10, avW * 0.18));
     const gap = Math.max(40, Math.min(80, avW * 0.05));
+    const fLen = Math.max(56, Math.min(110, avW * 0.1));
+    const minBars = Math.max(150, avW * 0.38);
+    const axisW = 44; // the bar chart's tick labels, left of its frame
+    const s = Math.max(24, Math.min(170, avH - cap - 10, avW * 0.18, (avW - minBars - gap - fLen - axisW) / 2));
     const yI = diagTop + Math.max(0, (avH - s - cap) / 2);
     const xI = 24 + Math.max(0, avW * 0.02);
     pic(pics.x, xI, yI, s, "x");
     pic(pics.gx, xI + s + gap, yI, s, `${g}·x`);
     arrowLabel(xI + s + 6, yI + s / 2, xI + s + gap - 6, yI + s / 2, g);
-    const bx = xI + 2 * s + gap + 110;
+    const bx = xI + 2 * s + gap + fLen + axisW;
     const br: Rect = { x: bx, y: diagTop + 22, w: Math.max(80, w - bx - 30), h: Math.max(40, avH - 54) };
-    arrowLabel(xI + 2 * s + gap + 8, yI + s / 2, bx - 56, yI + s / 2, "f");
+    arrowLabel(xI + 2 * s + gap + 8, yI + s / 2, bx - axisW - 4, yI + s / 2, "f");
     const A = X.vector.fgx;
     const B = X.vector.gfx;
     const k = Math.min(A.length, B.length);
@@ -557,17 +567,31 @@ export function EquivarianceView(p: ViewProps) {
         c.fillText(String(i), cx, br.y + br.h + 5);
       }
     }
+    // Title on the left, stats on the right; stacked when the panel is too narrow for both.
+    const titleA = `f(${g}·x)`;
+    const titleB = `  vs  ${invariant ? "f(x)" : `${g}·f(x)`}`;
+    let stats = `${k} output components · error ${fmtErr(X.error)}`;
+    c.font = `italic 14px ${t.fontMath}`;
+    const wA = c.measureText(titleA).width;
+    const wTitle = wA + c.measureText(titleB).width;
+    c.font = `11px ${t.fontMono}`;
+    const wStats = c.measureText(stats).width;
+    const stacked = wTitle + wStats + 16 > br.w - 4;
+    if (stacked && wStats > br.w - 4) {
+      const short = `${k} outputs · error ${fmtErr(X.error)}`;
+      stats = c.measureText(short).width <= br.w - 4 ? short : `error ${fmtErr(X.error)}`;
+    }
+    const titleY = stacked ? br.y - 18 : br.y - 2;
     c.font = `italic 14px ${t.fontMath}`;
     c.textAlign = "left";
     c.textBaseline = "bottom";
-    haloText(c, `f(${g}·x)`, br.x + 4, br.y - 2, t.accent);
-    const wA = c.measureText(`f(${g}·x)`).width;
-    haloText(c, `  vs  ${invariant ? "f(x)" : `${g}·f(x)`}`, br.x + 4 + wA, br.y - 2, t.muted);
+    haloText(c, titleA, br.x + 4, titleY, t.accent);
+    haloText(c, titleB, br.x + 4 + wA, titleY, t.muted);
     c.font = `11px ${t.fontMono}`;
-    c.textAlign = "right";
+    c.textAlign = stacked ? "left" : "right";
     c.textBaseline = "bottom";
     c.fillStyle = t.muted;
-    c.fillText(`${k} output components · error ${fmtErr(X.error)}`, br.x + br.w, br.y - 3);
+    c.fillText(stats, stacked ? br.x + 4 : br.x + br.w, br.y - 3);
   };
 
   const redraw = useRedraw(draw);
