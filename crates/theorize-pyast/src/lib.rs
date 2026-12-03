@@ -66,6 +66,14 @@ const IMPLICIT: &str = "\
 /// Analyse one cell. Never panics; syntax errors are reported in `diagnostics` and the analysis
 /// runs on whatever the parser recovered.
 pub fn analyse(src: &str) -> PyCellStatic {
+    // Parsing and walking grow the stack as they go, but dropping a deeply nested tree
+    // recurses too, and Windows' 1 MB stacks (and its larger debug frames) overflow on
+    // pathological input. Run the whole analysis, drop included, with room to spare: the
+    // stack is reserved, not committed, so this costs little.
+    stacker::maybe_grow(16 * 1024 * 1024, 64 * 1024 * 1024, || analyse_inner(src))
+}
+
+fn analyse_inner(src: &str) -> PyCellStatic {
     let parsed = parse_unchecked(src, ParseOptions::from(Mode::Module));
     let diagnostics = parsed
         .errors()
