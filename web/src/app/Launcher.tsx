@@ -49,7 +49,14 @@ export function Launcher({ onOpen, onExplore }: { onOpen(root: string): Promise<
   return (
     <div className="launcher" data-tauri-drag-region>
       <div className="launcher-inner">
-        <h1 className="math">Theorize</h1>
+        <h1 className="math launcher-title">
+          <svg className="launcher-mark" viewBox="200 170 624 584" aria-hidden="true">
+            <circle cx="512" cy="302" r="104" fill="#ece8df" />
+            <circle cx="332" cy="614" r="104" fill="#ff7b6b" />
+            <circle cx="692" cy="614" r="104" fill="#8cc8ff" />
+          </svg>
+          Theorize
+        </h1>
         <p className="muted">Write ideas, see every object, test claims, work with your agent.</p>
         <div className="launcher-actions">
           <button className="btn primary" disabled={busy} onClick={() => go(async () => {
