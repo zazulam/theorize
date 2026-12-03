@@ -405,7 +405,8 @@ def backends():
     import importlib.util
 
     out = []
-    for name, dist in (("numpy", "numpy"), ("torch", "torch"), ("jax", "jax"), ("sympy", "sympy"), ("sage", "passagemath-categories")):
+    for name, dist in (("numpy", "numpy"), ("torch", "torch"), ("jax", "jax"), ("sympy", "sympy"), ("sage", "passagemath-categories"),
+                       ("sklearn", "scikit-learn"), ("xgboost", "xgboost"), ("lightgbm", "lightgbm")):
         mod = name
         ok = importlib.util.find_spec(mod) is not None
         ver = None
