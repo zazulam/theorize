@@ -1454,7 +1454,12 @@ fn call(
     );
     let mut vals = Vec::with_capacity(args.len());
     let saved = cx.group.clone();
-    for a in args {
+    for (i, a) in args.iter().enumerate() {
+        // `d(f, x)`: the variable is a name, not a value.
+        if func == "d" && i == 1 && matches!(&a.expr, Expr::Ident(n) if cx.lookup(n).is_none()) {
+            vals.push(Value::Bool(false));
+            continue;
+        }
         let v = eval(cx, a)?;
         if group_scoped && let Value::Group(g) | Value::Subgroup(g, _) = &v {
             cx.group = Some(g.clone());
