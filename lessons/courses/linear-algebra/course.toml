@@ -1,4 +1,14 @@
 title = "Linear algebra"
 summary = "Vectors, matrices as maps, determinants, eigenvalues and the SVD, from the beginning."
 order = 1
-lessons = ["01-vectors.md"]
+lessons = [
+  "01-vectors.md",
+  "02-length-dot-angles.md",
+  "03-combinations-span.md",
+  "04-matrices-as-maps.md",
+  "05-multiplication-composition.md",
+  "06-systems-inverses.md",
+  "07-determinants.md",
+  "08-eigenvalues.md",
+  "09-change-of-basis-svd.md",
+]
