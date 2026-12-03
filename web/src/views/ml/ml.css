@@ -240,3 +240,100 @@
   font-size: 10px;
   vertical-align: -2px;
 }
+
+/* tree-ensemble views: tools and chips in normal flow, so they wrap in narrow panels */
+.ens-top {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.ens-top > * {
+  pointer-events: auto;
+}
+.ens-top .view-tools.ens-tools {
+  position: static;
+  flex-wrap: wrap;
+  max-width: 100%;
+  row-gap: 2px;
+}
+.ens-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  pointer-events: none;
+}
+.ens-chips .ml-chip {
+  pointer-events: auto;
+}
+.ml-chip.kind b {
+  font-family: var(--font-ui);
+}
+.ens-stepper {
+  display: inline-flex;
+  align-items: center;
+}
+.dyn-tool.ens-step {
+  padding: 4px 6px;
+}
+.dyn-tool.ens-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+.ens-stepper label {
+  padding: 0 2px;
+}
+.ens-of {
+  font: 12px var(--font-ui);
+  color: var(--faint);
+  padding: 0 6px 0 2px;
+  white-space: nowrap;
+}
+.dyn-tool.ens-clear {
+  padding: 4px 7px;
+  font-size: 14px;
+}
+.ens-range {
+  width: 140px;
+  margin: 0 8px 0 4px;
+  accent-color: var(--accent);
+  height: 22px;
+}
+.ens-pick {
+  white-space: nowrap;
+}
+.ens-select {
+  height: 22px;
+  max-width: 180px;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 12px var(--font-mono);
+}
+.ens-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.dyn-view .ens-hit {
+  cursor: default;
+}
+.ens-note {
+  position: absolute;
+  z-index: 2;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: rgba(15, 16, 19, 0.88);
+  font: 12px var(--font-ui);
+  color: var(--muted);
+}

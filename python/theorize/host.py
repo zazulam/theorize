@@ -419,6 +419,15 @@ def backends():
     return out
 
 
+
+def _tree_model(obj):
+    if hasattr(obj, "_th_query"):
+        return False
+    from .boost import is_tree_model
+
+    return is_tree_model(obj)
+
+
 def main():
     rfile = os.fdopen(os.dup(0), "rb")
     wfile = os.fdopen(os.dup(1), "wb")
@@ -432,11 +441,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-def _tree_model(obj):
-    if hasattr(obj, "_th_query"):
-        return False
-    from .boost import is_tree_model
-
-    return is_tree_model(obj)

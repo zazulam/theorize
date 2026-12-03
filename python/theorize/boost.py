@@ -521,7 +521,8 @@ class Ensemble:
             return {"kind": self.kind, "library": self.library, "task": self.task, "trees": self.n_trees(),
                     "features": self.features(), "classes": self.n_classes, "objective": self._objective(),
                     "learning_rate": self._hand["lr"] if self._hand else getattr(self.model, "learning_rate", None),
-                    "loss": self.loss_name(), "has_data": self.data is not None, "has_valid": self.valid is not None}, []
+                    "loss": self.loss_name(), "has_data": self.data is not None, "has_valid": self.valid is not None,
+                    "depth": max((_depth(t) for t in self.trees()), default=0)}, []
         if kind == "ensemble.staged":
             pts = int(args.get("points", 60))
             out = {"loss": self.loss_name(), "rounds": [], "train": [], "valid": []}
@@ -555,7 +556,10 @@ class Ensemble:
                 X = (self.valid or self.data or (None,))[0]
                 if X is None:
                     raise ValueError("contributions need a row: x=[…], or data")
-                x = X[int(args.get("row", 0)) % len(X)]
+                row = int(args.get("row", 0)) % len(X)
+                out = self.contrib(X[row])
+                out.update(row=row, rows=len(X), on="validation" if self.valid is not None else "training")
+                return out, []
             return self.contrib(x), []
         raise ValueError(f"an Ensemble can't answer {kind}")
 

@@ -327,6 +327,8 @@ function LiveEmbed(p: EmbedProps) {
   const d = useApp((s) => s.open[p.doc]);
   const obj = objectByName(d, p.name);
   const kind = p.kind === "auto" ? (obj?.views[0] ?? p.kind) : p.kind;
+  // The shared selection for this object (§8.1 linking), as in the view area.
+  const linked = useApp((s) => (s.selection && obj && s.selection.oid === obj.id ? (s.selection.item ?? null) : null));
   const [state, setState] = useState(p.state);
   // Overlays written in the block's text (`overlay: [g, h]`) follow the text.
   const overlayText = JSON.stringify(p.state.overlay ?? null);
@@ -358,6 +360,7 @@ function LiveEmbed(p: EmbedProps) {
         select={(item) => (obj ? select(item ? { oid: obj.id, doc: p.doc, item } : { oid: obj.id, doc: p.doc }) : undefined)}
         setCursor={(c) => useApp.setState({ cursor: c })}
         height={p.height}
+        linked={linked}
         others={others}
         emptyAction={
           <button className="btn" onClick={() => runDoc(p.doc)}>
