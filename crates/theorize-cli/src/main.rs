@@ -286,15 +286,75 @@ enum EnvAction {
     Status,
     /// Create the managed environment for the workspace's `[python] packs` now.
     Install,
+    /// Every managed Python environment: size, packages, and which workspaces use it.
+    List,
+    /// Remove managed environments no workspace uses any more (shows them first; `--yes`
+    /// deletes). Removed ones are recreated if a workspace needs them again.
+    Prune {
+        #[arg(long)]
+        yes: bool,
+    },
     /// Register a Jupyter kernel for this workspace (adds the `jupyter` pack): pick
     /// "Theorize (<workspace>)" in Jupyter or VS Code, then `%theorize attach doc.md`.
     Jupyter,
 }
 
 fn env_command(ws: Workspace, action: Option<EnvAction>) -> Result<ExitCode> {
+    if let Some(a @ (EnvAction::List | EnvAction::Prune { .. })) = &action {
+        let envs = pyenv::managed_envs();
+        let gb = |b: u64| format!("{:.2} GB", b as f64 / 1e9);
+        let unused: Vec<_> = envs.iter().filter(|e| e.users.is_empty()).collect();
+        if let EnvAction::List = a {
+            for e in &envs {
+                println!(
+                    "{}  {:>8}  {}",
+                    e.dir.file_name().unwrap_or_default().to_string_lossy(),
+                    gb(e.bytes),
+                    e.requirements.join(", ")
+                );
+                if e.users.is_empty() {
+                    println!("      no workspace uses it (theorize env prune removes it)");
+                }
+                for u in &e.users {
+                    println!("      used by {}", u.display());
+                }
+            }
+            println!(
+                "{} environments, {} in all",
+                envs.len(),
+                gb(envs.iter().map(|e| e.bytes).sum())
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
+        let yes = matches!(a, EnvAction::Prune { yes: true });
+        if unused.is_empty() {
+            println!("Every managed environment is in use.");
+            return Ok(ExitCode::SUCCESS);
+        }
+        for e in &unused {
+            println!(
+                "{} {}  {:>8}  {}",
+                if yes { "removing" } else { "would remove" },
+                e.dir.file_name().unwrap_or_default().to_string_lossy(),
+                gb(e.bytes),
+                e.requirements.join(", ")
+            );
+            if yes {
+                pyenv::remove_env(e)?;
+            }
+        }
+        let freed = gb(unused.iter().map(|e| e.bytes).sum());
+        if yes {
+            println!("Freed {freed}.");
+        } else {
+            println!("{freed} would be freed: run `theorize env prune --yes`.");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     use theorize_engine::pyenv;
     let cfg = &ws.config.python;
     let env = match action.unwrap_or(EnvAction::Status) {
+        EnvAction::List | EnvAction::Prune { .. } => unreachable!("handled above"),
         EnvAction::Install => pyenv::ensure(&ws, &mut |m| eprintln!("{m}"))?,
         EnvAction::Jupyter => {
             let mut ws = ws;

@@ -179,6 +179,9 @@ pub fn find(ws: &Workspace) -> Option<PythonEnv> {
         });
     }
     let (reqs, dir) = managed_spec(&cfg.version, &cfg.packs);
+    if dir.join(READY).exists() {
+        record_user(&dir, &ws.root);
+    }
     dir.join(READY).exists().then(|| PythonEnv {
         python: venv_python(&dir),
         source: "managed",
@@ -221,6 +224,7 @@ pub fn ensure(ws: &Workspace, progress: &mut dyn FnMut(&str)) -> Result<PythonEn
         .arg(&py)
         .args(&reqs))?;
     std::fs::write(dir.join(READY), reqs.join("\n"))?;
+    record_user(&dir, &ws.root);
     progress("Python environment ready");
     Ok(PythonEnv {
         python: py,
@@ -355,4 +359,100 @@ pub fn install_kernel(ws: &Workspace, env: &PythonEnv) -> Result<PathBuf> {
         serde_json::to_string_pretty(&spec).expect("JSON"),
     )?;
     Ok(dir)
+}
+
+const USERS: &str = ".theorize-workspaces";
+
+/// Note that the workspace at `root` uses the managed environment `dir` (for `prune`).
+fn record_user(dir: &Path, root: &Path) {
+    let file = dir.join(USERS);
+    let line = root.display().to_string();
+    let known = std::fs::read_to_string(&file).unwrap_or_default();
+    if !known.lines().any(|l| l == line) {
+        let _ = std::fs::write(&file, format!("{known}{line}\n"));
+    }
+}
+
+/// A managed environment and who uses it.
+#[derive(Debug, Clone)]
+pub struct ManagedEnv {
+    pub dir: PathBuf,
+    pub requirements: Vec<String>,
+    pub bytes: u64,
+    /// Workspaces whose current settings select this environment.
+    pub users: Vec<PathBuf>,
+    /// Last time a workspace selected it (or it was created).
+    pub last_used: Option<std::time::SystemTime>,
+}
+
+/// Every managed environment in the app data folder.
+pub fn managed_envs() -> Vec<ManagedEnv> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(data_dir().join("envs")) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let dir = e.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let requirements = std::fs::read_to_string(dir.join(READY))
+            .map(|t| t.lines().map(str::to_owned).collect())
+            .unwrap_or_default();
+        let users = std::fs::read_to_string(dir.join(USERS))
+            .unwrap_or_default()
+            .lines()
+            .map(PathBuf::from)
+            .filter(|root| {
+                // Still a workspace, and its settings still pick this environment.
+                Workspace::open(root).is_ok_and(|ws| {
+                    ws.config.python.executable.is_none()
+                        && managed_spec(&ws.config.python.version, &ws.config.python.packs).1 == dir
+                })
+            })
+            .collect();
+        let last_used = [USERS, READY]
+            .iter()
+            .filter_map(|f| {
+                std::fs::metadata(dir.join(f))
+                    .and_then(|m| m.modified())
+                    .ok()
+            })
+            .max();
+        out.push(ManagedEnv {
+            bytes: dir_size(&dir),
+            dir,
+            requirements,
+            users,
+            last_used,
+        });
+    }
+    out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    out
+}
+
+fn dir_size(p: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Delete a managed environment (it's recreated if a workspace needs it again).
+pub fn remove_env(env: &ManagedEnv) -> Result<()> {
+    let root = data_dir().join("envs");
+    if env.dir.parent() != Some(root.as_path()) {
+        return Err(Error::Host(format!(
+            "{} isn't a managed environment",
+            env.dir.display()
+        )));
+    }
+    std::fs::remove_dir_all(&env.dir)?;
+    Ok(())
 }
