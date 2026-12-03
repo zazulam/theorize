@@ -121,9 +121,9 @@ function build(state: EditorState): DecorationSet {
         const kind = d.attrs.kind ?? "auto";
         const height = Number.parseInt(d.attrs.height ?? "", 10) || 360;
         const state = (d.id && live.viewStates[d.id]) || {};
-        out.push(Decoration.replace({ widget: new ViewWidget(live.doc, `${name}|${kind}`, name, kind, height, state), block: true }).range(d.from, d.to));
+        out.push(Decoration.replace({ widget: new ViewWidget(live.doc, d.id, `${name}|${kind}`, name, kind, height, state), block: true }).range(d.from, d.to));
       } else {
-        out.push(Decoration.replace({ widget: new FigureWidget(d.body.trim(), d.attrs.from ?? null), block: true }).range(d.from, d.to));
+        out.push(Decoration.replace({ widget: new FigureWidget(live.doc, d.attrs.snap ?? null, d.body.trim(), d.attrs.from ?? null), block: true }).range(d.from, d.to));
       }
     } else lines(d.from, d.to, "cm-dir-src");
   }

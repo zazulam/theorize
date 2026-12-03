@@ -7,6 +7,7 @@
 
 use crate::docs::{self, Indexed};
 use crate::error::{Error, Result};
+use crate::history;
 use crate::native::{self, Env, Value};
 use crate::records::Records;
 use crate::workspace::{EngineLock, Workspace};
@@ -28,6 +29,7 @@ use theorize_schema::{CellId, CheckId, DocId, ObjectId, PROTOCOL_VERSION, ParamI
 use tokio::sync::broadcast;
 
 mod agents;
+pub mod jupyter;
 mod python;
 pub use agents::Need;
 
@@ -314,6 +316,113 @@ impl Engine {
                     run: r,
                 }
                 .into()
+            }
+            ClientMsg::RunManifest { run } => {
+                let r = self
+                    .records
+                    .run(&run)?
+                    .ok_or_else(|| Error::Query(format!("no run {run}")))?;
+                EngineMsg::RunManifestMsg {
+                    manifest: self.records.manifest(&run)?,
+                    executions: self.records.executions(&run)?,
+                    snapshots: self.records.snapshots_of_run(&run)?,
+                    run: r,
+                }
+                .into()
+            }
+            ClientMsg::SnapshotGet { snapshot: id } => {
+                let mut snap = self
+                    .records
+                    .snapshot(id.as_str())?
+                    .ok_or_else(|| Error::Query(format!("no snapshot {id}")))?;
+                snap["id"] = serde_json::json!(id);
+                EngineMsg::SnapshotMsg { snapshot: snap }.into()
+            }
+            ClientMsg::BlobGet { blob: id } => {
+                use base64::Engine as _;
+                let bytes = crate::blobs::get(&self.ws.ensure_state_dir()?.join("blobs"), &id)?;
+                let mime = if bytes.starts_with(b"\x89PNG") {
+                    "image/png"
+                } else {
+                    "application/octet-stream"
+                };
+                EngineMsg::BlobMsg {
+                    data: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                    mime: mime.into(),
+                    blob: id,
+                }
+                .into()
+            }
+            ClientMsg::RunsCompare { a, b } => EngineMsg::RunsCompareMsg {
+                diff: self.compare_runs(&a, &b)?,
+            }
+            .into(),
+            ClientMsg::RunLabel { run, label, pinned } => EngineMsg::RunUpdate {
+                run: self.label_run(&run, label, pinned)?,
+            }
+            .into(),
+            ClientMsg::RunRestore { doc, run } => {
+                self.restore_run(&doc, &run)?;
+                EngineMsg::Ok {}.into()
+            }
+            ClientMsg::FigureFreeze {
+                doc,
+                view,
+                object,
+                kind,
+                state,
+                png,
+                caption,
+                at,
+            } => {
+                use base64::Engine as _;
+                let png = match png.filter(|p| !p.is_empty()) {
+                    Some(p) => Some(
+                        base64::engine::general_purpose::STANDARD
+                            .decode(p.trim_start_matches("data:image/png;base64,"))
+                            .map_err(|e| Error::Query(format!("figure image: {e}")))?,
+                    ),
+                    None => None,
+                };
+                let (figure, snapshot) = self.freeze_figure(
+                    &doc,
+                    view.as_deref(),
+                    &object,
+                    &kind,
+                    state,
+                    png,
+                    &caption,
+                    at,
+                )?;
+                EngineMsg::FigureFrozen { figure, snapshot }.into()
+            }
+            ClientMsg::DocExport {
+                doc,
+                path,
+                code,
+                views,
+            } => {
+                use base64::Engine as _;
+                let mut opts = crate::export::ExportOptions {
+                    code,
+                    ..Default::default()
+                };
+                for (k, v) in views {
+                    if let Ok(b) = base64::engine::general_purpose::STANDARD
+                        .decode(v.trim_start_matches("data:image/png;base64,"))
+                    {
+                        opts.views.insert(k, b);
+                    }
+                }
+                let path = self.export_to(&doc, path.as_deref(), &opts)?;
+                let bytes = self
+                    .workspace()
+                    .resolve(&path)
+                    .ok()
+                    .and_then(|p| std::fs::metadata(p).ok())
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                EngineMsg::DocExported { path, bytes }.into()
             }
             ClientMsg::CheckHistory { check } => EngineMsg::CheckHistoryMsg {
                 history: self.records.check_history(&check)?,
@@ -624,6 +733,9 @@ impl Engine {
             doc_hash: st.ix.doc.hash.clone(),
             provenance: self.provenance(),
             pinned: false,
+            label: None,
+            passed: None,
+            failed: None,
         };
         self.records.put_run(&run)?;
         self.emit(EngineMsg::RunStarted { run: run.clone() });
@@ -711,9 +823,103 @@ impl Engine {
             RunStatus::Ok
         };
         run.ended = Some(now());
+        // What the run left behind, for reopening and comparing it later.
+        let m = history::manifest(
+            &self.docs[id].text,
+            &self.params(id),
+            &self.objects(id),
+            &self.checks(id),
+        );
+        let (passed, failed) = history::tally(&m);
+        run.passed = Some(passed);
+        run.failed = Some(failed);
+        self.records.put_manifest(&run.id, &m)?;
         self.records.put_run(&run)?;
         self.emit(EngineMsg::RunEnded { run: run.clone() });
         Ok(run)
+    }
+
+    // ── run history (P7) ─────────────────────────────────────────────────────
+
+    /// The document's newest run, if any.
+    pub fn last_run(&self, doc: &DocId) -> Option<Run> {
+        self.records.runs(doc, 1).ok()?.into_iter().next()
+    }
+
+    /// What a run left behind: its document text, params, objects and claims.
+    pub fn run_manifest(&self, run: &RunId) -> Result<Option<serde_json::Value>> {
+        self.records.manifest(run)
+    }
+
+    /// What changed from run `a` to run `b`.
+    pub fn compare_runs(&self, a: &RunId, b: &RunId) -> Result<serde_json::Value> {
+        let get = |r: &RunId| -> Result<(Run, serde_json::Value)> {
+            let run = self
+                .records
+                .run(r)?
+                .ok_or_else(|| Error::Query(format!("no run {r}")))?;
+            let m = self.records.manifest(r)?.ok_or_else(|| {
+                Error::Query(format!(
+                    "run {r} has no record of its state (it predates run history)"
+                ))
+            })?;
+            Ok((run, m))
+        };
+        let (ra, ma) = get(a)?;
+        let (rb, mb) = get(b)?;
+        let path = self
+            .docs
+            .get(&rb.doc)
+            .map(|st| st.ix.doc.path.clone())
+            .unwrap_or_else(|| "doc.md".into());
+        let mut d = history::compare(
+            &path,
+            &ma,
+            &mb,
+            self.records.snapshots_of_run(a)?,
+            self.records.snapshots_of_run(b)?,
+        );
+        d["a"] = serde_json::to_value(&ra).unwrap_or_default();
+        d["b"] = serde_json::to_value(&rb).unwrap_or_default();
+        Ok(d)
+    }
+
+    /// Name or star a run.
+    pub fn label_run(&mut self, run: &RunId, label: Option<String>, pinned: bool) -> Result<Run> {
+        let mut r = self
+            .records
+            .run(run)?
+            .ok_or_else(|| Error::Query(format!("no run {run}")))?;
+        r.label = label.filter(|l| !l.trim().is_empty());
+        r.pinned = pinned;
+        self.records.put_run(&r)?;
+        self.emit(EngineMsg::RunUpdate { run: r.clone() });
+        Ok(r)
+    }
+
+    /// Put a run's document text back (one edit, so it undoes as one; nothing re-runs).
+    pub fn restore_run(&mut self, doc: &DocId, run: &RunId) -> Result<()> {
+        let m = self
+            .records
+            .manifest(run)?
+            .ok_or_else(|| Error::Query(format!("run {run} has no recorded text")))?;
+        let text = m["text"].as_str().unwrap_or_default().to_owned();
+        let st = self
+            .docs
+            .get(doc)
+            .ok_or_else(|| Error::NoDocument(doc.to_string()))?;
+        if st.text == text {
+            return Ok(());
+        }
+        let edit = TextEdit {
+            range: theorize_schema::document::TextRange {
+                start: 0,
+                end: st.text.len(),
+            },
+            text,
+        };
+        let base = st.ix.doc.hash.clone();
+        self.edit_document_with(doc, &[edit], &base, Autorun::None)
     }
 
     /// Evaluate one native cell: register its objects, params and checks.

@@ -48,7 +48,9 @@ Queries by object type
 - ComplexFunction: sample.grid2d, analysis.zerosPoles, expr.compile
 - Map (1-D): orbit {x0, n}, cobweb {x0, n}; Curve: sample.curve {t0, t1}
 - LinearMap: structure.analysis (2×2, 3×3), spectrum.eigen, exact.jordan, structure.entries, spectrum.density, project.pca
-- Group / Subgroup: structure.table, structure.classes, structure.subgroups, structure.cayley {generators}, structure.cosets {subgroup, side}
+- Group / Subgroup: structure.table, structure.classes, structure.subgroups, structure.cayley {generators}, structure.cosets {subgroup, side}, structure.characters
 Regions are {lo: [xmin, ymin], hi: [xmax, ymax]}; default [-3, 3]².
+
+History: every run records the scratchpad's text, params, objects' facts and claims. `list_runs` shows them (with claim tallies and labels); `compare_runs {doc, a, b}` (run numbers as the app shows them, 1 = the first run, or "latest", or run IDs) says what changed: code per cell, params, claims ✗ → ✓, facts. Use it to answer "what broke this claim?". `export_document {doc, code}` writes a self-contained HTML file to export/. A scratchpad may mirror a Jupyter notebook (runs labelled "notebook"): its Python lives in the user's kernel.
 
 Numbers you report from numeric methods are approximate: say so, and say which method produced them (the replies name it).

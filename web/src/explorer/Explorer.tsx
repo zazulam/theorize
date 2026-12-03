@@ -1,11 +1,12 @@
 // Explorer (product design §6.7): Scratchpads · Objects · Claims · Runs.
 
 import { ChevronDown, ChevronRight, FilePlus, FileText, Star } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { Run } from "../schema/generated/ts/Run";
 import { openDoc, openView, select, useApp } from "../engine/store";
 import { newScratchpad } from "../app/Palette";
 import { RunsSheet } from "./RunsSheet";
+import { labelRun, openRun, runNumber, tally } from "./history";
 import { FAMILY_GLYPH } from "./glyphs";
 import "./explorer.css";
 
@@ -151,46 +152,166 @@ function Claims() {
 
 function Runs() {
   const doc = useApp((s) => (s.active ? s.open[s.active] : undefined));
-  const [picked, setPicked] = useState<Run[]>([]);
+  const viewing = useApp((s) => s.viewingRun);
+  const [picked, setPicked] = useState<string[]>([]);
   const [sheet, setSheet] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const renameTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const runs = doc?.runs ?? [];
   const n = runs.length;
+  const pickedRuns = picked.map((id) => runs.find((r) => r.id === id)).filter((r): r is Run => !!r);
+  const shown = all ? runs : runs.slice(0, 30);
   return (
-    <Section title="Runs">
+    <Section title="Runs" extra={doc && n > 0 && <span className="faint small">{n}</span>}>
       {runs.length === 0 && <div className="faint small pad">Runs are recorded when you run cells.</div>}
-      {runs.slice(0, 30).map((r, i) => {
-        const on = picked.some((p) => p.id === r.id);
-        return (
-          <button
-            key={r.id}
-            className={`ex-row run ${on ? "on" : ""}`}
-            onClick={(e) => {
-              const next = e.shiftKey || e.metaKey ? (on ? picked.filter((p) => p.id !== r.id) : [...picked, r].slice(-2)) : on && picked.length === 1 ? [] : [r];
-              setPicked(next);
-            }}
-            onDoubleClick={() => {
-              setPicked([r]);
-              setSheet(true);
-            }}
-            title="Click to select, ⇧-click a second run to compare; double-click to open"
-          >
-            {r.pinned ? <Star size={11} className="warn" /> : <span style={{ width: 11 }} />}
-            <span>Run {n - i}</span>
-            <span className={`small ${r.status === "ok" ? "pass" : r.status === "error" ? "fail" : "faint"}`}>{r.status === "ok" ? "✓" : r.status === "error" ? "✗" : "…"}</span>
-            <span className="grow" />
-            <span className="faint small mono">{new Date(r.started).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-          </button>
-        );
-      })}
-      {picked.length > 0 && (
+      <div role="listbox" aria-label="Runs" aria-multiselectable="true">
+        {shown.map((r, i) => {
+          const on = picked.includes(r.id);
+          const num = n - i;
+          const t = tally(r);
+          return (
+            <div
+              key={r.id}
+              role="option"
+              aria-selected={on}
+              tabIndex={0}
+              className={`ex-row run ${on ? "on" : ""} ${viewing?.run.id === r.id ? "viewing" : ""}`}
+              data-run={num}
+              onClick={(e) => {
+                const multi = e.shiftKey || e.metaKey || e.ctrlKey;
+                setPicked(multi ? (on ? picked.filter((p) => p !== r.id) : [...picked, r.id].slice(-2)) : on && picked.length === 1 ? [] : [r.id]);
+              }}
+              onDoubleClick={() => {
+                clearTimeout(renameTimer.current);
+                setPicked([r.id]);
+                if (doc) void openRun(doc.doc.id, r);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && doc && editing !== r.id) void openRun(doc.doc.id, r);
+              }}
+              title={`Run ${num}: click to select, ⇧-click a second to compare, double-click to open${r.status === "error" ? " (a cell errored)" : ""}`}
+            >
+              <button
+                className={`icon-btn star ${r.pinned ? "on" : ""}`}
+                aria-label={r.pinned ? `Unstar run ${num}` : `Star run ${num}`}
+                aria-pressed={r.pinned}
+                title={r.pinned ? "Unstar" : "Star (kept when old runs are pruned)"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void labelRun(r, { pinned: !r.pinned });
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <Star size={11} fill={r.pinned ? "currentColor" : "none"} />
+              </button>
+              <span className="run-n mono">{num}</span>
+              {editing === r.id ? (
+                <LabelInput
+                  initial={r.label ?? ""}
+                  onDone={(label) => {
+                    setEditing(null);
+                    if (label !== null && label !== (r.label ?? "")) void labelRun(r, { label });
+                  }}
+                />
+              ) : (
+                <span
+                  className={`run-label trunc ${r.label ? "" : "empty"}`}
+                  title={on && picked.length === 1 ? "Click to rename" : (r.label ?? undefined)}
+                  onClick={(e) => {
+                    // Like renaming a file: click the label of the selected run.
+                    // (after a pause, so the second click of a double-click doesn't).
+                    if (on && picked.length === 1 && e.detail === 1) {
+                      e.stopPropagation();
+                      clearTimeout(renameTimer.current);
+                      renameTimer.current = setTimeout(() => setEditing(r.id), 400);
+                    }
+                  }}
+                >
+                  {r.label ?? ""}
+                </span>
+              )}
+              <span className="grow" />
+              {r.status === "running" ? (
+                <span className="faint small">running…</span>
+              ) : t ? (
+                <span className="small run-tally">
+                  {t.passed > 0 && <span className="pass">{t.passed}✓</span>}
+                  {t.failed > 0 && <span className="fail">{t.failed}✗</span>}
+                </span>
+              ) : r.status === "error" ? (
+                <span className="fail small">error</span>
+              ) : null}
+              <span className="faint small mono run-time">{when(r.started)}</span>
+            </div>
+          );
+        })}
+      </div>
+      {n > 30 && (
+        <button className="ex-row faint small" onClick={() => setAll((x) => !x)}>
+          {all ? "Show the latest 30" : `Show all ${n} runs`}
+        </button>
+      )}
+      {pickedRuns.length > 0 && doc && (
         <div className="runs-actions">
-          <button className="btn" onClick={() => setSheet(true)}>
-            {picked.length === 2 ? "Compare" : "Open run"}
-          </button>
-          <span className="faint small">{picked.length === 1 ? "⇧-click another to compare" : ""}</span>
+          {pickedRuns.length === 2 ? (
+            <button className="btn" onClick={() => setSheet(true)}>
+              Compare
+            </button>
+          ) : (
+            <>
+              <button className="btn" onClick={() => void openRun(doc.doc.id, pickedRuns[0])}>
+                Open run
+              </button>
+              <button className="btn ghost" onClick={() => setEditing(pickedRuns[0].id)}>
+                Label…
+              </button>
+            </>
+          )}
         </div>
       )}
-      {sheet && doc && picked.length > 0 && <RunsSheet doc={doc.doc.id} runs={picked} numberOf={(id) => n - runs.findIndex((r) => r.id === id)} onClose={() => setSheet(false)} />}
+      {sheet && doc && pickedRuns.length === 2 && (
+        <RunsSheet doc={doc.doc.id} runs={pickedRuns} numberOf={(id) => runNumber(runs, id)} onClose={() => setSheet(false)} />
+      )}
     </Section>
   );
+}
+
+function LabelInput({ initial, onDone }: { initial: string; onDone(label: string | null): void }) {
+  const [v, setV] = useState(initial);
+  const done = useRef(false);
+  const finish = (x: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(x);
+  };
+  return (
+    <input
+      className="field run-label-input"
+      autoFocus
+      aria-label="Run label"
+      placeholder="Label this run"
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") finish(v);
+        else if (e.key === "Escape") finish(null);
+      }}
+      onBlur={() => finish(v)}
+    />
+  );
+}
+
+/** "14:02" today, "yesterday 18:30", else "3 Dec 18:30". */
+function when(iso: string): string {
+  const d = new Date(iso);
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  if (diff === 0) return hm;
+  if (diff === 1) return `yesterday ${hm}`;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${hm}`;
 }

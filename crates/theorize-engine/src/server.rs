@@ -25,6 +25,17 @@ pub fn socket_path(state_dir: &Path) -> PathBuf {
     PathBuf::from(format!("/tmp/theorize-{}.sock", &digest[..16]))
 }
 
+/// The socket Jupyter kernels attach to as hosts (`.theorize/host.sock`, or a short path
+/// in /tmp); its path is also written to `.theorize/host.socket`.
+pub fn host_socket_path(state_dir: &Path) -> PathBuf {
+    let p = state_dir.join("host.sock");
+    if p.as_os_str().len() < 100 {
+        return p;
+    }
+    let digest = crate::docs::sha256_hex(state_dir.as_os_str().as_encoded_bytes());
+    PathBuf::from(format!("/tmp/theorize-{}-host.sock", &digest[..16]))
+}
+
 pub fn token_path(state_dir: &Path) -> PathBuf {
     state_dir.join("engine.token")
 }
@@ -135,6 +146,12 @@ pub async fn serve_all(
     write_private(&token_path(&state), &token)?;
     let listener = UnixListener::bind(&sock)?;
     set_private(&sock)?;
+    // Jupyter kernels attach as hosts on their own socket (the host framing).
+    let host_sock = host_socket_path(&state);
+    crate::engine::jupyter::serve_host_socket(engine.clone(), host_sock.clone(), token.clone())?;
+    set_private(&host_sock)?;
+    // Kernels find the socket here (its path may be shortened, like the engine's).
+    write_private(&state.join("host.socket"), &host_sock.display().to_string())?;
     tracing::info!(socket = %sock.display(), "engine listening");
     if let Some(addr) = http {
         let tcp = tokio::net::TcpListener::bind(addr).await?;

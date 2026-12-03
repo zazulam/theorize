@@ -161,3 +161,256 @@
   gap: 8px;
   padding: 6px 14px;
 }
+
+/* ── runs (§6.8) ── */
+.ex-row.run {
+  gap: 6px;
+  padding-left: 8px;
+  user-select: none;
+}
+.ex-row.run.viewing {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.ex-row.run .star {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  color: var(--faint);
+  opacity: 0;
+}
+.ex-row.run:hover .star,
+.ex-row.run.on .star,
+.ex-row.run .star.on,
+.ex-row.run .star:focus-visible {
+  opacity: 1;
+}
+.ex-row.run .star.on,
+.run-banner .star.on {
+  color: var(--warn);
+}
+.run-n {
+  min-width: 20px;
+  text-align: right;
+  color: var(--ink);
+  font-size: 12px;
+}
+.run-label {
+  min-width: 0;
+  flex: 0 1 auto;
+  color: var(--ink-2);
+}
+.run-label.empty {
+  color: var(--faint);
+  font-style: italic;
+  font-size: 12px;
+}
+.ex-row.run.on .run-label.empty::after {
+  content: "add label";
+}
+.ex-row.run.on .run-label {
+  cursor: text;
+}
+.run-label-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  font-size: 12px;
+  padding: 0 5px;
+}
+.run-tally {
+  display: inline-flex;
+  gap: 4px;
+}
+.run-time {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* the run viewer's banner */
+.run-viewer-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.run-banner {
+  border-bottom: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.run-banner-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.run-banner .grow {
+  flex: 1;
+}
+.run-banner .accent {
+  color: var(--accent);
+}
+.run-banner-label {
+  color: var(--ink);
+}
+.run-banner-line {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.run-banner-actions {
+  display: inline-flex;
+  gap: 8px;
+  flex: none;
+}
+.run-banner-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+  padding-left: 24px;
+}
+.run-viewer .cm-content {
+  caret-color: transparent;
+}
+.run-nomanifest {
+  padding: 22px 28px;
+  overflow: auto;
+  max-width: 820px;
+}
+
+/* comparison */
+.compare-sheet {
+  width: min(980px, 92vw);
+  max-height: 84vh;
+}
+.compare .cmp-row {
+  grid-template-columns: 70px 1fr;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.compare .cmp-row:last-child {
+  border-bottom: 0;
+}
+.cmp-code,
+.cmp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.cmp-diff {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--deep);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 4px 0;
+  overflow: auto;
+  max-height: 300px;
+  white-space: pre;
+}
+.cmp-diff > div {
+  padding: 0 10px 0 4px;
+}
+.d-op {
+  display: inline-block;
+  width: 16px;
+  color: var(--faint);
+  user-select: none;
+}
+.d-add {
+  background: color-mix(in srgb, var(--pass) 13%, transparent);
+  color: var(--ink);
+}
+.d-add .d-op {
+  color: var(--pass);
+}
+.d-del {
+  background: color-mix(in srgb, var(--fail) 13%, transparent);
+  color: var(--muted);
+}
+.d-del .d-op {
+  color: var(--fail);
+}
+.d-ctx {
+  color: var(--muted);
+}
+.d-gap {
+  color: var(--faint);
+  padding-left: 20px !important;
+}
+.tagchip.added {
+  color: var(--pass);
+  border-color: color-mix(in srgb, var(--pass) 40%, transparent);
+}
+.tagchip.removed {
+  color: var(--fail);
+  border-color: color-mix(in srgb, var(--fail) 40%, transparent);
+}
+.tagchip.changed {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+.compare .changed {
+  color: var(--ink);
+  font-weight: 500;
+}
+.cmp-claim.same {
+  opacity: 0.65;
+}
+.cmp-claim .claim-label {
+  margin-left: 6px;
+}
+.cmp-claim-vals {
+  padding-left: 40px;
+}
+.cmp-fact {
+  padding-left: 12px;
+}
+.cmp-shots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.cmp-shot {
+  margin: 0;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--deep);
+}
+.cmp-shot img {
+  display: block;
+  width: 100%;
+}
+.cmp-shot figcaption {
+  padding: 4px 8px;
+  border-top: 1px solid var(--rule);
+}
+
+/* export */
+.export-sheet {
+  width: min(520px, 90vw);
+}
+.export-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.export-opt .field {
+  flex: 1;
+}
+.export-actions {
+  display: flex;
+  gap: 8px;
+}
+.export-actions .grow {
+  flex: 1;
+}

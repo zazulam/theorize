@@ -572,6 +572,146 @@
     {
       "type": "object",
       "properties": {
+        "executions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellExecution"
+          }
+        },
+        "manifest": true,
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "snapshots": {
+          "type": "array",
+          "items": true
+        },
+        "type": {
+          "type": "string",
+          "const": "run.manifest"
+        }
+      },
+      "required": [
+        "type",
+        "run",
+        "executions",
+        "snapshots"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "diff": true,
+        "type": {
+          "type": "string",
+          "const": "runs.compare"
+        }
+      },
+      "required": [
+        "type",
+        "diff"
+      ]
+    },
+    {
+      "description": "A run's label or star changed.",
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.update"
+        }
+      },
+      "required": [
+        "type",
+        "run"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "figure": {
+          "$ref": "#/$defs/FigureId"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        "type": {
+          "type": "string",
+          "const": "figure.frozen"
+        }
+      },
+      "required": [
+        "type",
+        "figure",
+        "snapshot"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "snapshot": true,
+        "type": {
+          "type": "string",
+          "const": "snapshot"
+        }
+      },
+      "required": [
+        "type",
+        "snapshot"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "blob": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "blob"
+        }
+      },
+      "required": [
+        "type",
+        "blob",
+        "mime",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.exported"
+        }
+      },
+      "required": [
+        "type",
+        "path",
+        "bytes"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "agents": {
           "type": "array",
           "items": {
@@ -2680,10 +2820,38 @@
             "null"
           ]
         },
+        "failed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
         "id": {
           "$ref": "#/$defs/RunId"
         },
+        "label": {
+          "description": "A name for the run (\"after the limit-cycle fix\").",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "passed": {
+          "description": "Claims that passed / failed or errored, once the run ended.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
         "pinned": {
+          "description": "Starred in the run history (kept when old runs are pruned).",
           "type": "boolean"
         },
         "provenance": {

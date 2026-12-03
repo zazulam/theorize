@@ -60,14 +60,14 @@ test("F6: runs are recorded and two can be compared", async ({ page }) => {
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const runs = page.locator(".ex-row.run");
   await expect(runs.nth(1)).toBeVisible({ timeout: 20_000 });
-  // Address runs by label: the list can grow while we click.
-  const [a, b] = [(await runs.nth(0).innerText()).split("\n")[0], (await runs.nth(1).innerText()).split("\n")[0]];
-  const row = (label: string) => page.locator(".ex-row.run", { hasText: new RegExp(`^${label}\\b`) });
+  // Address runs by number: the list can grow while we click.
+  const [a, b] = [await runs.nth(0).getAttribute("data-run"), await runs.nth(1).getAttribute("data-run")];
+  const row = (n: string | null) => page.locator(`.ex-row.run[data-run="${n}"]`);
   await row(a).click();
   await page.getByRole("button", { name: "Open run" }).click();
-  await expect(page.getByRole("dialog", { name: "Runs" })).toContainText("trace at the origin");
-  await page.keyboard.press("Escape");
-  await page.locator(".sheet-backdrop").click({ position: { x: 5, y: 5 } });
+  await expect(page.locator(".run-banner")).toContainText(`Viewing run ${a}`);
+  await expect(page.locator(".run-viewer")).toContainText("trace at the origin");
+  await page.getByRole("button", { name: "Back to current" }).click();
   await row(b).click({ modifiers: ["Shift"] });
   await page.getByRole("button", { name: "Compare" }).click();
   await expect(page.getByRole("dialog", { name: "Runs" })).toContainText("Compare run");
@@ -148,9 +148,9 @@ test("F10: an agent in the panel proposes; one hunk is accepted; its run is reco
   let found = false;
   for (let i = 0; i < Math.min(4, await runs.count()) && !found; i++) {
     await runs.nth(i).dblclick();
-    await expect(page.getByRole("dialog", { name: "Runs" })).toContainText("by ");
-    found = (await page.getByRole("dialog", { name: "Runs" }).innerText()).includes("Mock (agent)");
-    await page.locator(".sheet-backdrop").click({ position: { x: 5, y: 5 } });
+    await expect(page.locator(".run-banner")).toContainText("by ");
+    found = (await page.locator(".run-banner").innerText()).includes("Mock (agent)");
+    await page.getByRole("button", { name: "Back to current" }).click();
   }
   expect(found).toBe(true);
 });

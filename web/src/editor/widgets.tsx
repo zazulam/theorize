@@ -96,10 +96,30 @@ function blockRange(view: EditorView, dom: HTMLElement): { from: number; to: num
   return null;
 }
 
+/** Show a block's source (cursor inside it), or remove it with its line. */
+function blockActions(view: EditorView, dom: HTMLElement) {
+  return {
+    onShowSource() {
+      const r = blockRange(view, dom);
+      if (r) {
+        view.dispatch({ selection: { anchor: r.from + 3 }, scrollIntoView: true });
+        view.focus();
+      }
+    },
+    onRemove() {
+      const r = blockRange(view, dom);
+      if (!r) return;
+      const to = r.to < view.state.doc.length ? r.to + 1 : r.to;
+      view.dispatch({ changes: { from: r.from, to }, userEvent: "delete" });
+    },
+  };
+}
+
 export class ViewWidget extends ReactWidget {
   readonly cls = "cm-embed";
   constructor(
     readonly doc: DocId,
+    readonly viewId: string | null,
     readonly key: string,
     readonly name: string,
     readonly kind: string,
@@ -109,31 +129,11 @@ export class ViewWidget extends ReactWidget {
     super();
   }
   eq(o: ViewWidget) {
-    return o.doc === this.doc && o.key === this.key && o.name === this.name && o.kind === this.kind && o.height === this.height;
+    return o.doc === this.doc && o.viewId === this.viewId && o.key === this.key && o.name === this.name && o.kind === this.kind && o.height === this.height;
   }
   render(view: EditorView, dom: HTMLElement) {
     return (
-      <EmbeddedView
-        key={this.key}
-        doc={this.doc}
-        name={this.name}
-        kind={this.kind}
-        height={this.height}
-        state={this.state}
-        onShowSource={() => {
-          const r = blockRange(view, dom);
-          if (r) {
-            view.dispatch({ selection: { anchor: r.from + 3 }, scrollIntoView: true });
-            view.focus();
-          }
-        }}
-        onRemove={() => {
-          const r = blockRange(view, dom);
-          if (!r) return;
-          const to = r.to < view.state.doc.length ? r.to + 1 : r.to;
-          view.dispatch({ changes: { from: r.from, to }, userEvent: "delete" });
-        }}
-      />
+      <EmbeddedView key={this.key} doc={this.doc} viewId={this.viewId} name={this.name} kind={this.kind} height={this.height} state={this.state} {...blockActions(view, dom)} />
     );
   }
   get estimatedHeight() {
@@ -142,18 +142,23 @@ export class ViewWidget extends ReactWidget {
 }
 
 export class FigureWidget extends ReactWidget {
-  readonly cls = "cm-embed";
+  readonly cls = "cm-embed cm-figure";
   constructor(
+    readonly doc: DocId,
+    readonly snapshot: string | null,
     readonly caption: string,
     readonly from: string | null,
   ) {
     super();
   }
   eq(o: FigureWidget) {
-    return o.caption === this.caption && o.from === this.from;
+    return o.doc === this.doc && o.snapshot === this.snapshot && o.caption === this.caption && o.from === this.from;
   }
-  render() {
-    return <FigureFrame caption={this.caption} from={this.from} />;
+  render(view: EditorView, dom: HTMLElement) {
+    return <FigureFrame doc={this.doc} snapshot={this.snapshot} caption={this.caption} from={this.from} {...blockActions(view, dom)} />;
+  }
+  get estimatedHeight() {
+    return 360;
   }
 }
 

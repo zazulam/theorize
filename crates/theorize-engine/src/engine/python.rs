@@ -143,7 +143,7 @@ impl Engine {
         Ok(h)
     }
 
-    fn param_values_json(&self, doc: &DocId) -> Json {
+    pub(super) fn param_values_json(&self, doc: &DocId) -> Json {
         let mut m = serde_json::Map::new();
         if let Some(st) = self.docs.get(doc) {
             for (n, p) in &st.params {
@@ -292,7 +292,7 @@ impl Engine {
 
     /// Register what a finished Python cell reported.
     #[allow(clippy::too_many_arguments)]
-    fn finish_python(
+    pub(super) fn finish_python(
         &mut self,
         doc: &DocId,
         cell: &CellBlock,
@@ -416,7 +416,7 @@ impl Engine {
     }
 
     /// `param.declare` from the host: register the param, reply with its value.
-    fn declare_param(&mut self, doc: &DocId, cell: &CellId, msg: &Json) -> Json {
+    pub(super) fn declare_param(&mut self, doc: &DocId, cell: &CellId, msg: &Json) -> Json {
         let name = msg["name"].as_str().unwrap_or("").to_owned();
         let f = |k: &str| msg[k].as_f64().unwrap_or(f64::NAN);
         let (v, lo, hi) = (f("value"), f("lo"), f("hi"));
@@ -928,7 +928,7 @@ impl Engine {
     }
 
     /// A `th.query(...)` from running Python code.
-    fn answer_host_query(&mut self, doc: &DocId, msg: &Json) -> (Json, Vec<Vec<u8>>) {
+    pub(super) fn answer_host_query(&mut self, doc: &DocId, msg: &Json) -> (Json, Vec<Vec<u8>>) {
         let fail = |e: String| (json!({ "type": "query.reply", "error": e }), vec![]);
         let target = &msg["target"];
         let value = if let Some(n) = target["name"].as_str() {

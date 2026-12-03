@@ -611,33 +611,57 @@
 .embed-menu .danger {
   color: var(--fail);
 }
+/* Figures: frozen views with a caption, in a thin frame with a "frozen" tag. */
 .figure {
   margin: 0;
   border: 1px solid var(--rule);
   border-radius: var(--r-card);
-  overflow: hidden;
+  overflow: visible;
+  background: var(--deep);
+}
+.figure-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 2px 6px 2px 10px;
+  font-size: 13px;
+}
+.figure-head .grow {
+  flex: 1;
 }
 .figure-body {
-  height: 120px;
   display: grid;
-  place-content: center;
-  gap: 6px;
-  background: var(--deep);
+  place-items: center;
+  min-height: 90px;
   font-size: 13px;
   text-align: center;
+  border-top: 1px solid var(--rule);
+}
+.figure-body img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .figure-tag {
-  justify-self: center;
-  font: 11px var(--font-mono);
-  border: 1px solid var(--rule);
+  font: 11px/16px var(--font-mono);
+  letter-spacing: 0.04em;
+  color: var(--accent-2);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 4px;
-  padding: 0 5px;
+  padding: 0 6px;
 }
 .figure figcaption {
-  padding: 8px 12px;
+  padding: 8px 12px 10px;
   font-size: 14px;
   color: var(--muted);
   border-top: 1px solid var(--rule);
+}
+.figure figcaption .katex {
+  font-size: 1.05em;
+}
+.run-embed {
+  border-style: dashed;
 }
 
 /* ── source view (⌘/) ── */

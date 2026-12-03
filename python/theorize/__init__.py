@@ -38,6 +38,19 @@ from .ml import Dataset, Model, OptimizerRun, load, optimize
 
 __version__ = "0.0.1"
 
+
+def load_ipython_extension(ip):
+    """``%load_ext theorize``: Jupyter host mode (see ``theorize.jupyter``)."""
+    from .jupyter import load_ipython_extension as load
+
+    load(ip)
+
+
+def unload_ipython_extension(ip):
+    from .jupyter import unload_ipython_extension as unload
+
+    unload(ip)
+
 param = _host_api.param
 check = _host_api.check
 query = _host_api.query

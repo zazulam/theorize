@@ -313,6 +313,14 @@
   max-width: 420px;
   font-size: 13px;
 }
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toast-action {
+  flex: none;
+}
 .toast.error {
   border-color: var(--fail);
 }

@@ -53,6 +53,10 @@ pub const HOST_FILES: &[(&str, &str)] = &[
         include_str!("../../../python/theorize/algebra.py"),
     ),
     (
+        "theorize/jupyter.py",
+        include_str!("../../../python/theorize/jupyter.py"),
+    ),
+    (
         "theorize/ml.py",
         include_str!("../../../python/theorize/ml.py"),
     ),
@@ -70,6 +74,7 @@ pub fn pack_requirements(pack: &str) -> Vec<String> {
         "jax" => &["jax"],
         "sage" => SAGE_PACK,
         "umap" => &["umap-learn"],
+        "jupyter" => &["ipykernel"],
         // Anything else is a PyPI requirement as written (`"scipy>=1.13"`).
         other => return vec![other.to_owned()],
     };
@@ -279,5 +284,69 @@ pub fn host_package(state_dir: &Path) -> Result<PathBuf> {
         }
         std::fs::write(root.join(READY), "")?;
     }
+    // A stable name for the newest copy, for Jupyter kernels registered with
+    // `theorize env jupyter` (their PYTHONPATH points here).
+    #[cfg(unix)]
+    {
+        let current = state_dir.join("host").join("current");
+        if std::fs::read_link(&current).ok().as_deref() != Some(root.as_path()) {
+            let tmp = state_dir
+                .join("host")
+                .join(format!(".current-{}", std::process::id()));
+            let _ = std::fs::remove_file(&tmp);
+            if std::os::unix::fs::symlink(&root, &tmp).is_ok() {
+                let _ = std::fs::rename(&tmp, &current);
+            }
+        }
+    }
     Ok(root)
+}
+
+/// Register a Jupyter kernel that runs this workspace's Python with Theorize loaded
+/// (`theorize env jupyter`); returns the kernel's folder.
+pub fn install_kernel(ws: &Workspace, env: &PythonEnv) -> Result<PathBuf> {
+    let pkg = host_package(&ws.state_dir())?;
+    let _ = pkg;
+    let data = std::env::var_os("JUPYTER_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            if cfg!(target_os = "macos") {
+                home.join("Library/Jupyter")
+            } else {
+                home.join(".local/share/jupyter")
+            }
+        });
+    let name: String = ws
+        .config
+        .workspace
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let dir = data.join("kernels").join(format!("theorize-{name}"));
+    std::fs::create_dir_all(&dir)?;
+    let spec = serde_json::json!({
+        "argv": [env.python, "-m", "ipykernel_launcher", "-f", "{connection_file}", "--ext=theorize"],
+        "display_name": format!("Theorize ({})", ws.config.workspace.name),
+        "language": "python",
+        "env": {
+            "PYTHONPATH": ws.state_dir().join("host").join("current"),
+            "THEORIZE_WORKSPACE": ws.root,
+        },
+        "metadata": { "theorize": { "workspace": ws.root } },
+    });
+    std::fs::write(
+        dir.join("kernel.json"),
+        serde_json::to_string_pretty(&spec).expect("JSON"),
+    )?;
+    Ok(dir)
 }

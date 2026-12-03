@@ -12,6 +12,7 @@ import type { DocId } from "./DocId";
 import type { DocSummary } from "./DocSummary";
 import type { Document } from "./Document";
 import type { ExecStatus } from "./ExecStatus";
+import type { FigureId } from "./FigureId";
 import type { HostInfo } from "./HostInfo";
 import type { ObjectId } from "./ObjectId";
 import type { ObjectRecord } from "./ObjectRecord";
@@ -21,6 +22,7 @@ import type { Proposal } from "./Proposal";
 import type { QueryResult } from "./QueryResult";
 import type { Relation } from "./Relation";
 import type { Run } from "./Run";
+import type { SnapshotId } from "./SnapshotId";
 import type { TextEdit } from "./TextEdit";
 import type { WorkspaceId } from "./WorkspaceId";
 import type { JsonValue } from "./serde_json/JsonValue";
@@ -36,4 +38,4 @@ text: string, } | { "type": "doc.changed", doc: DocId, hash: string, edits: Arra
 /**
  * The document's claims, in document order.
  */
-checks: Array<Check>, } | { "type": "object.upsert", object: ObjectRecord, } | { "type": "object.remove", oid: ObjectId, } | { "type": "param.upsert", param: Param, } | { "type": "result" } & QueryResult | { "type": "check.update", check: Check, } | { "type": "run.started", run: Run, } | { "type": "run.ended", run: Run, } | { "type": "diagnostics", doc: DocId, diagnostics: Array<Diagnostic>, } | { "type": "agent.session", session: AgentSession, } | { "type": "proposal.list", proposals: Array<Proposal>, } | { "type": "proposal.new", proposal: Proposal, } | { "type": "proposal.update", proposal: Proposal, } | { "type": "activity", activity: Activity, } | { "type": "activity.list", activity: Array<Activity>, } | { "type": "host.state", host: HostInfo, } | { "type": "runs.list", doc: DocId, runs: Array<Run>, } | { "type": "run.detail", run: Run, executions: Array<CellExecution>, } | { "type": "check.history", history: Array<Check>, } | { "type": "agent.available", agents: Array<AgentInfo>, } | { "type": "agent.update", session: AgentSessionId, update: JsonValue, } | { "type": "agent.permission", session: AgentSessionId, request: PermissionAsk, } | { "type": "agent.permission.closed", request: string, } | { "type": "agent.ended", session: AgentSessionId, message: string | null, } | { "type": "agent.transcript", session: AgentSessionId, entries: Array<JsonValue>, } | { "type": "host.info", doc: DocId, host: HostInfo | null, };
+checks: Array<Check>, } | { "type": "object.upsert", object: ObjectRecord, } | { "type": "object.remove", oid: ObjectId, } | { "type": "param.upsert", param: Param, } | { "type": "result" } & QueryResult | { "type": "check.update", check: Check, } | { "type": "run.started", run: Run, } | { "type": "run.ended", run: Run, } | { "type": "diagnostics", doc: DocId, diagnostics: Array<Diagnostic>, } | { "type": "agent.session", session: AgentSession, } | { "type": "proposal.list", proposals: Array<Proposal>, } | { "type": "proposal.new", proposal: Proposal, } | { "type": "proposal.update", proposal: Proposal, } | { "type": "activity", activity: Activity, } | { "type": "activity.list", activity: Array<Activity>, } | { "type": "host.state", host: HostInfo, } | { "type": "runs.list", doc: DocId, runs: Array<Run>, } | { "type": "run.detail", run: Run, executions: Array<CellExecution>, } | { "type": "check.history", history: Array<Check>, } | { "type": "run.manifest", run: Run, manifest: JsonValue | null, executions: Array<CellExecution>, snapshots: Array<JsonValue>, } | { "type": "runs.compare", diff: JsonValue, } | { "type": "run.update", run: Run, } | { "type": "figure.frozen", figure: FigureId, snapshot: SnapshotId, } | { "type": "snapshot", snapshot: JsonValue, } | { "type": "blob", blob: string, mime: string, data: string, } | { "type": "doc.exported", path: string, bytes: number, } | { "type": "agent.available", agents: Array<AgentInfo>, } | { "type": "agent.update", session: AgentSessionId, update: JsonValue, } | { "type": "agent.permission", session: AgentSessionId, request: PermissionAsk, } | { "type": "agent.permission.closed", request: string, } | { "type": "agent.ended", session: AgentSessionId, message: string | null, } | { "type": "agent.transcript", session: AgentSessionId, entries: Array<JsonValue>, } | { "type": "host.info", doc: DocId, host: HostInfo | null, };

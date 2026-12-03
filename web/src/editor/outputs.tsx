@@ -5,7 +5,8 @@ import { AlertTriangle, Check as CheckIcon, ChevronRight, Maximize2, MoreHorizon
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { FAMILY_GLYPH } from "../explorer/glyphs";
 import { engineSource } from "../engine/query";
-import { fmtParam, objectByName, openView, runDoc, select, useApp, type CellState, type DocId } from "../engine/store";
+import { docData, fmtParam, objectByName, openView, runDoc, select, useApp, type CellState, type DocId, type SnapshotRecord } from "../engine/store";
+import { copyViewImage, freezeView, snapshotImage } from "../app/figures";
 import type { CellOutput } from "../schema/generated/ts/CellOutput";
 import type { Check } from "../schema/generated/ts/Check";
 import type { ErrorInfo } from "../schema/generated/ts/ErrorInfo";
@@ -14,7 +15,7 @@ import type { Param } from "../schema/generated/ts/Param";
 import type { TypeRef } from "../schema/generated/ts/TypeRef";
 import { viewKind } from "../views/registry";
 import { ViewHost } from "../views/ViewHost";
-import { katexHtml } from "./math";
+import { inlineHtml, katexHtml } from "./math";
 
 export const OBJECT_MIME = "application/x-theorize-object";
 
@@ -55,10 +56,11 @@ function paramText(v: Param["value"]): string {
 const EMPTY: CellOutput[] = [];
 
 export function CellOutputs({ doc, cell, stale, hide }: { doc: DocId; cell: string; stale: boolean; hide?: boolean }) {
-  const st: CellState | undefined = useApp((s) => s.open[doc]?.cells[cell]);
-  const objects = useApp((s) => s.open[doc]?.objects);
-  const params = useApp((s) => s.open[doc]?.params);
-  const checks = useApp((s) => s.open[doc]?.checks);
+  // An open scratchpad, or a past run being viewed (`run:<id>`).
+  const st: CellState | undefined = useApp((s) => docData(s, doc)?.cells[cell]);
+  const objects = useApp((s) => docData(s, doc)?.objects);
+  const params = useApp((s) => docData(s, doc)?.params);
+  const checks = useApp((s) => docData(s, doc)?.checks);
   const mine = useMemo(
     () =>
       Object.values(objects ?? {})
@@ -251,6 +253,8 @@ export function ObjectChip({ doc, o }: { doc: DocId; o: ObjectRecord }) {
 
 export interface EmbedProps {
   doc: DocId;
+  /** The view block's ID (`v_…`), once the engine has written one. */
+  viewId: string | null;
   name: string;
   kind: string;
   height: number;
@@ -261,13 +265,13 @@ export interface EmbedProps {
 }
 
 export function EmbeddedView(p: EmbedProps) {
-  const d = useApp((s) => s.open[p.doc]);
-  const obj = objectByName(d, p.name);
-  const kind = p.kind === "auto" ? (obj?.views[0] ?? p.kind) : p.kind;
-  const [state, setState] = useState(p.state);
-  const source = useMemo(() => (obj ? engineSource(obj) : null), [obj?.id, obj?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (p.doc.startsWith("run:")) return <RunEmbed {...p} />;
+  return <LiveEmbed {...p} />;
+}
+
+function useMenu() {
   const [menu, setMenu] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!menu) return;
     const h = (e: MouseEvent) => {
@@ -276,9 +280,22 @@ export function EmbeddedView(p: EmbedProps) {
     window.addEventListener("mousedown", h);
     return () => window.removeEventListener("mousedown", h);
   }, [menu]);
+  return { menu, setMenu, menuRef };
+}
+
+function LiveEmbed(p: EmbedProps) {
+  const d = useApp((s) => s.open[p.doc]);
+  const obj = objectByName(d, p.name);
+  const kind = p.kind === "auto" ? (obj?.views[0] ?? p.kind) : p.kind;
+  const [state, setState] = useState(p.state);
+  const source = useMemo(() => (obj ? engineSource(obj) : null), [obj?.id, obj?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { menu, setMenu, menuRef } = useMenu();
+  const frame = useRef<HTMLDivElement>(null);
   const title = viewKind(kind)?.title ?? kind;
+  const ready = !!obj && !!viewKind(kind);
+  const ref = () => ({ doc: p.doc, view: p.viewId, object: p.name, kind, state, el: frame.current?.querySelector<HTMLElement>(".view") ?? null });
   return (
-    <div className="embed" aria-label={`${title}: ${p.name}`}>
+    <div className="embed" aria-label={`${title}: ${p.name}`} ref={frame} data-view-block={p.viewId ?? undefined}>
       <ViewHost
         kind={kind}
         name={p.name}
@@ -314,8 +331,11 @@ export function EmbeddedView(p: EmbedProps) {
                   <button role="menuitem" onClick={() => (setMenu(false), p.onShowSource())}>
                     Show source
                   </button>
-                  <button role="menuitem" disabled title="Not available yet">
+                  <button role="menuitem" disabled={!ready} title={ready ? "Keep this picture below the view, with a caption" : "Run the scratchpad first"} onClick={() => (setMenu(false), void freezeView(ref()))}>
                     Freeze as figure
+                  </button>
+                  <button role="menuitem" disabled={!ready} onClick={() => (setMenu(false), void copyViewImage(ref().el))}>
+                    Copy as snapshot
                   </button>
                   <button role="menuitem" className="danger" onClick={() => (setMenu(false), p.onRemove())}>
                     Remove
@@ -330,14 +350,99 @@ export function EmbeddedView(p: EmbedProps) {
   );
 }
 
-export function FigureFrame({ caption, from }: { caption: string; from: string | null }) {
+export interface FigureProps {
+  doc: DocId;
+  snapshot: string | null;
+  caption: string;
+  from: string | null;
+  onShowSource(): void;
+  onRemove(): void;
+}
+
+/** A figure: a frozen view with a caption, in a thin frame with a "frozen" tag. */
+export function FigureFrame(p: FigureProps) {
+  const [src, setSrc] = useState<string | null | undefined>(undefined);
+  const [snap, setSnap] = useState<SnapshotRecord | null>(null);
+  const { menu, setMenu, menuRef } = useMenu();
+  useEffect(() => {
+    let live = true;
+    setSrc(undefined);
+    if (!p.snapshot) {
+      setSrc(null);
+      return;
+    }
+    void snapshotImage(p.snapshot).then((u) => live && setSrc(u));
+    void import("../app/figures").then(({ getSnapshot }) => getSnapshot(p.snapshot!).then((x) => live && setSnap(x)));
+    return () => {
+      live = false;
+    };
+  }, [p.snapshot]);
+  const params = snap ? Object.entries(snap.params ?? {}) : [];
   return (
-    <figure className="embed figure">
-      <div className="figure-body faint">
-        <span className="figure-tag">frozen</span>
-        {from ? `Snapshot of ${from}` : "Snapshot"}
+    <figure className="embed figure" aria-label={`Figure: ${p.caption}`} data-snapshot={p.snapshot ?? undefined}>
+      <div className="figure-head">
+        <span className="figure-tag" title="A picture of the view when it was frozen; it doesn't change when the code does">
+          frozen
+        </span>
+        {snap && (
+          <span className="faint small math trunc">
+            {viewKind(snap.viewKind)?.title ?? snap.viewKind}: <i>{snap.name}</i>
+            {params.length > 0 && <span className="mono"> · {params.map(([k, v]) => `${mathName(k)} = ${fmtParam(v)}`).join(", ")}</span>}
+          </span>
+        )}
+        <span className="grow" />
+        <span className="embed-menu-wrap" ref={menuRef}>
+          <button className="icon-btn" title="More" aria-label="More" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+            <MoreHorizontal size={15} />
+          </button>
+          {menu && (
+            <div className="embed-menu card" role="menu">
+              <button role="menuitem" onClick={() => (setMenu(false), p.onShowSource())}>
+                Edit caption
+              </button>
+              {snap && (
+                <button role="menuitem" onClick={() => (setMenu(false), openView(p.doc, snap.name, snap.viewKind, (snap.state as Record<string, unknown>) ?? {}))}>
+                  Open live view
+                </button>
+              )}
+              <button role="menuitem" className="danger" onClick={() => (setMenu(false), p.onRemove())}>
+                Remove
+              </button>
+            </div>
+          )}
+        </span>
       </div>
-      {caption && <figcaption>{caption}</figcaption>}
+      <div className="figure-body">
+        {src ? <img src={src} alt={p.caption} /> : <span className="faint">{src === undefined ? "Loading…" : p.snapshot ? "The picture couldn’t be loaded." : "No picture recorded for this figure."}</span>}
+      </div>
+      {p.caption && <figcaption dangerouslySetInnerHTML={{ __html: inlineHtml(p.caption) }} />}
+    </figure>
+  );
+}
+
+/** A view block in a past run: the picture the run kept of it, if any. */
+function RunEmbed(p: EmbedProps) {
+  const run = useApp((s) => (s.viewingRun?.key === p.doc ? s.viewingRun : null));
+  const shot = run?.snapshots.find((x) => x.name === p.name && (p.kind === "auto" || x.viewKind === p.kind));
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (shot) void import("../app/figures").then(({ blobUrl }) => blobUrl(shot.image).then((u) => live && setSrc(u)));
+    return () => {
+      live = false;
+    };
+  }, [shot?.image]); // eslint-disable-line react-hooks/exhaustive-deps
+  const title = viewKind(p.kind)?.title ?? (p.kind === "auto" ? "View" : p.kind);
+  return (
+    <figure className="embed figure run-embed" aria-label={`${title}: ${p.name}`}>
+      <div className="figure-head">
+        <span className="faint small math">
+          {title}: <i>{p.name}</i>
+        </span>
+      </div>
+      <div className="figure-body" style={src ? undefined : { height: 90 }}>
+        {src ? <img src={src} alt={`${title} of ${p.name}`} /> : <span className="faint small">A live view: not recorded with the run. Back to current to see it.</span>}
+      </div>
     </figure>
   );
 }

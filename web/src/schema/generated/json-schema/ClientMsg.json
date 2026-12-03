@@ -158,6 +158,217 @@
       ]
     },
     {
+      "description": "What a run left behind: its text, params, objects and claims (`run.manifest`).",
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunId"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.manifest"
+        }
+      },
+      "required": [
+        "type",
+        "run"
+      ]
+    },
+    {
+      "description": "What changed from run `a` to run `b` (`runs.compare`).",
+      "type": "object",
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/RunId"
+        },
+        "b": {
+          "$ref": "#/$defs/RunId"
+        },
+        "type": {
+          "type": "string",
+          "const": "runs.compare"
+        }
+      },
+      "required": [
+        "type",
+        "a",
+        "b"
+      ]
+    },
+    {
+      "description": "Name or star a run (`run.update`).",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "pinned": {
+          "type": "boolean",
+          "default": false
+        },
+        "run": {
+          "$ref": "#/$defs/RunId"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.label"
+        }
+      },
+      "required": [
+        "type",
+        "run"
+      ]
+    },
+    {
+      "description": "Put a run's document text back, as one undoable edit.",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "run": {
+          "$ref": "#/$defs/RunId"
+        },
+        "type": {
+          "type": "string",
+          "const": "run.restore"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "run"
+      ]
+    },
+    {
+      "description": "Freeze a view as a figure below it (or at byte `at`); `png` is base64, or empty to\ndraw it with the native renderer (`figure.frozen`).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "default": null,
+          "minimum": 0
+        },
+        "caption": {
+          "type": "string",
+          "default": ""
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "object": {
+          "type": "string"
+        },
+        "png": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "state": {
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "figure.freeze"
+        },
+        "view": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "object",
+        "kind"
+      ]
+    },
+    {
+      "description": "Export the document as one HTML file (default `export/<name>.html`); `views` are\nbase64 PNGs of the live views by view ID (`doc.exported`).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "boolean",
+          "default": false
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "doc.export"
+        },
+        "views": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "description": "A stored snapshot's record: doc, object, name, viewKind, state, image, params, run\n(`snapshot`).",
+      "type": "object",
+      "properties": {
+        "snapshot": {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        "type": {
+          "type": "string",
+          "const": "snapshot.get"
+        }
+      },
+      "required": [
+        "type",
+        "snapshot"
+      ]
+    },
+    {
+      "description": "A stored blob (a snapshot's or figure's image), base64 (`blob`).",
+      "type": "object",
+      "properties": {
+        "blob": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "blob.get"
+        }
+      },
+      "required": [
+        "type",
+        "blob"
+      ]
+    },
+    {
       "description": "Every recorded result of one claim, oldest first.",
       "type": "object",
       "properties": {
@@ -746,6 +957,10 @@
     },
     "RunId": {
       "description": "Run (`run_`).",
+      "type": "string"
+    },
+    "SnapshotId": {
+      "description": "Snapshot (`snap_`).",
       "type": "string"
     },
     "TextEdit": {

@@ -29,6 +29,7 @@
     "@lezer/markdown": "^1.8.3",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "html-to-image": "^1.11.13",
     "katex": "^0.19.1",
     "lucide-react": "^1.86.0",
     "react": "^19.3.1",

@@ -486,3 +486,145 @@ fn character_tables_of_native_groups() {
         rows(&t)
     );
 }
+
+const HOPF_NATIVE: &str = "# Hopf\n\nFor $mu > 0$ a limit cycle of radius $sqrt(mu)$ appears.\n\n```th {#c_01M8P7HISTORY0000000000001}\nmu = param(0.3, -1, 1)\nF(x, y) = (mu*x - y - x*(x^2 + y^2), x + mu*y - y*(x^2 + y^2))\ncheck tr(jacobian(F, (0, 0))) ~= 0.6 \"trace is 0.6\"\n```\n\n::: view {#v_01M8P7HISTORY0000000000002 of=\"F\" kind=\"phase\" height=360}\ntrajectories: [[0.1, 0]]\n:::\n\nThe end.\n";
+
+#[test]
+fn run_history_figures_and_html_export() {
+    let (_tmp, mut e, doc) = setup(HOPF_NATIVE);
+    let r1 = e.run_document(&doc).unwrap();
+    assert_eq!((r1.passed, r1.failed), (Some(1), Some(0)));
+    // Edit the code, and move μ: the claim fails, and the second run differs from the first.
+    let text = e.document_text(&doc).unwrap().to_owned();
+    let at = text.find("(0, 0)))").unwrap();
+    let hash = e.document(&doc).unwrap().hash.clone();
+    e.edit_document_with(
+        &doc,
+        &[theorize_schema::document::TextEdit {
+            range: theorize_schema::document::TextRange {
+                start: at,
+                end: at + 6,
+            },
+            text: "(0.0, 0.0)".into(),
+        }],
+        &hash,
+        theorize_schema::protocol::Autorun::None,
+    )
+    .unwrap();
+    let pid = e.param_by_name(&doc, "mu").unwrap().id.clone();
+    e.set_param(
+        &pid,
+        serde_json::from_value(serde_json::json!(0.4)).unwrap(),
+    )
+    .unwrap();
+    let r2 = e.run_document(&doc).unwrap();
+    assert_eq!((r2.passed, r2.failed), (Some(0), Some(1)));
+    let d = e.compare_runs(&r1.id, &r2.id).unwrap();
+    assert_eq!(d["code"][0]["change"], "changed", "{d}");
+    let diff: Vec<String> = d["code"][0]["diff"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            format!(
+                "{}{}",
+                l["op"].as_str().unwrap(),
+                l["text"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    assert!(
+        diff.iter()
+            .any(|l| l.starts_with('-') && l.contains("(0, 0)")),
+        "{diff:?}"
+    );
+    assert!(
+        diff.iter()
+            .any(|l| l.starts_with('+') && l.contains("(0.0, 0.0)")),
+        "{diff:?}"
+    );
+    let mu = d["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "mu")
+        .unwrap();
+    assert_eq!(
+        (mu["a"].clone(), mu["b"].clone()),
+        (serde_json::json!(0.3), serde_json::json!(0.4))
+    );
+    let claim = &d["claims"][0];
+    assert_eq!(
+        (claim["a"]["status"].as_str(), claim["b"]["status"].as_str()),
+        (Some("pass"), Some("fail"))
+    );
+    // The first run reopens as it was.
+    let m = e.run_manifest(&r1.id).unwrap().unwrap();
+    assert!(m["text"].as_str().unwrap().contains("(0, 0)))"));
+    // Label, star, and restore its code (one edit; nothing re-runs).
+    let r = e.label_run(&r1.id, Some("before".into()), true).unwrap();
+    assert_eq!((r.label.as_deref(), r.pinned), (Some("before"), true));
+    e.restore_run(&doc, &r1.id).unwrap();
+    assert!(e.document_text(&doc).unwrap().contains("(0, 0)))"));
+
+    // Freeze the phase plane as a figure (drawn headlessly), below its view.
+    let (fig, snap) = e
+        .freeze_figure(
+            &doc,
+            Some("v_01M8P7HISTORY0000000000002"),
+            "F",
+            "phase",
+            serde_json::json!({}),
+            None,
+            "The limit cycle at μ = 0.3.",
+            None,
+        )
+        .unwrap();
+    let t = e.document_text(&doc).unwrap();
+    let block = format!(
+        "::: figure {{#{fig} from=\"v_01M8P7HISTORY0000000000002\" snap=\"{snap}\"}}\nThe limit cycle at μ = 0.3.\n:::"
+    );
+    assert!(t.contains(&block), "{t}");
+    assert!(
+        t.find(&block).unwrap() > t.find("::: view").unwrap()
+            && t.find(&block).unwrap() < t.find("The end.").unwrap()
+    );
+    let blocks = &e.document(&doc).unwrap().blocks;
+    assert!(blocks.iter().any(|b| matches!(b, theorize_schema::document::Block::Figure(f) if f.snapshot.as_ref().map(|s| s.as_str()) == Some(snap.as_str()))));
+    assert_eq!(
+        e.records().snapshot(snap.as_str()).unwrap().unwrap()["run"],
+        serde_json::json!(r2.id)
+    );
+
+    // Export: one self-contained file with typeset maths, the view and the figure as images.
+    let html = e
+        .export_html(
+            &doc,
+            &theorize_engine::export::ExportOptions {
+                code: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(html.contains("<h1>Hopf</h1>"));
+    assert!(
+        html.contains(r#"data-tex="\sqrt{\mu}""#) || html.contains("data-tex=\"\\sqrt"),
+        "maths placeholders"
+    );
+    assert_eq!(
+        html.matches("data:image/png;base64,").count(),
+        2,
+        "the live view and the figure"
+    );
+    assert!(
+        html.contains("katex.render") && html.contains("data:font/woff2;base64,"),
+        "KaTeX bundled"
+    );
+    assert!(html.contains("trace is 0.6"));
+    assert!(!html.contains("src=\"http"), "no external resources");
+    let path = e.export_to(&doc, None, &Default::default()).unwrap();
+    assert!(
+        path.starts_with("export/") && path.ends_with(".html"),
+        "{path}"
+    );
+}

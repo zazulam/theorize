@@ -1,171 +1,266 @@
-// Run history and comparison (product design §6.8): one run's cells and outputs, or two
-// runs side by side: code that changed, claims that changed, outputs.
+// Comparing two runs (product design §6.8): code that changed (per cell, line diffs),
+// parameters, claims, objects, and the runs' snapshots side by side.
 
 import { useEffect, useState } from "react";
-import type { CellExecution } from "../schema/generated/ts/CellExecution";
-import type { Check } from "../schema/generated/ts/Check";
 import type { Run } from "../schema/generated/ts/Run";
-import { engine } from "../engine/client";
-import { useApp, type DocId } from "../engine/store";
-
-interface Detail {
-  run: Run;
-  executions: CellExecution[];
-  claims: Record<string, Check>;
-}
+import { fmtParam, useApp, type DocId, type SnapshotRecord } from "../engine/store";
+import { blobUrl } from "../app/figures";
+import { mathName } from "../editor/outputs";
+import { viewKind } from "../views/registry";
+import { compareRuns, restoreRun, typeName, type DiffLine, type ManifestCheck, type RunDiff } from "./history";
+import { actor } from "./RunViewer";
 
 export function RunsSheet({ doc, runs, numberOf, onClose }: { doc: DocId; runs: Run[]; numberOf(id: string): number; onClose(): void }) {
-  const [details, setDetails] = useState<Detail[] | null>(null);
-  const checks = useApp((s) => s.open[doc]?.checks ?? {});
+  // Older first: the comparison reads "13 → 14".
+  const [a, b] = [...runs].sort((x, y) => x.started.localeCompare(y.started));
+  const [diff, setDiff] = useState<RunDiff | null>(null);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void (async () => {
-      const out: Detail[] = [];
-      for (const r of runs) {
-        const d = await engine().ask({ type: "run.get", run: r.id }, "run.detail");
-        out.push({ run: d.run, executions: d.executions, claims: {} });
-      }
-      // Claim results per run, from each claim's history.
-      for (const c of Object.values(checks)) {
-        const h = await engine().ask({ type: "check.history", check: c.id }, "check.history");
-        for (const d of out) {
-          const hit = [...h.history].reverse().find((x) => x.run === d.run.id);
-          if (hit) d.claims[c.label] = hit;
-        }
-      }
-      if (live) setDetails(out.sort((a, b) => a.run.started.localeCompare(b.run.started)));
-    })();
+    setDiff(null);
+    compareRuns(a, b)
+      .then((d) => live && setDiff(d))
+      .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [runs.map((r) => r.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [a.id, b.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
+  const blocks = useApp((s) => s.open[doc]?.doc.blocks ?? []);
   const cellName = (id: string) => {
-    const blocks = useApp.getState().open[doc]?.doc.blocks ?? [];
-    const i = blocks.filter((b) => b.kind === "cell").findIndex((b) => (b as { id: string }).id === id);
-    return i >= 0 ? `cell ${i + 1}` : id.slice(0, 10);
+    const cells = blocks.filter((x) => x.kind === "cell") as { id: string; name?: string | null }[];
+    const i = cells.findIndex((c) => c.id === id);
+    if (i < 0) return id.slice(0, 8);
+    return cells[i].name ? `cell ${i + 1} · ${cells[i].name}` : `cell ${i + 1}`;
   };
+  const na = numberOf(a.id);
+  const nb = numberOf(b.id);
   return (
     <div className="sheet-backdrop" onMouseDown={onClose}>
-      <div className="sheet card" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Runs">
+      <div className="sheet card compare-sheet" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Runs">
         <div className="sheet-head">
-          <b className="math">{runs.length === 2 ? `Compare run ${numberOf(runs[0].id)} → ${numberOf(runs[1].id)}` : `Run ${numberOf(runs[0].id)}`}</b>
+          <b className="math">
+            Compare run {na} → {nb}
+          </b>
+          <span className="faint small">
+            {apart(a, b)} · {actor(a) === actor(b) ? actor(b) : `${actor(a)} → ${actor(b)}`}
+          </span>
           <span className="grow" />
-          <span className="faint small">⇧-click a second run to compare</span>
+          <button className="btn ghost" title={`Replace the scratchpad's text with run ${na}'s`} onClick={() => (onClose(), void restoreRun(doc, a, na))}>
+            Restore run {na} code
+          </button>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             ×
           </button>
         </div>
-        {!details ? (
-          <div className="faint pad">Loading…</div>
-        ) : details.length === 1 ? (
-          <OneRun d={details[0]} cellName={cellName} />
-        ) : (
-          <Compare a={details[0]} b={details[1]} cellName={cellName} />
-        )}
+        {error ? <div className="fail pad">{error}</div> : !diff ? <div className="faint pad">Loading…</div> : <Compare d={diff} na={na} nb={nb} cellName={cellName} />}
       </div>
     </div>
   );
 }
 
-function OneRun({ d, cellName }: { d: Detail; cellName(id: string): string }) {
-  return (
-    <div className="sheet-body">
-      <div className="muted small">
-        {new Date(d.run.started).toLocaleString()} · {d.run.status} · by {actor(d.run)}
-      </div>
-      {d.executions.map((x) => (
-        <div key={x.seq} className="run-exec">
-          <span className={x.status === "ok" ? "pass" : x.status === "error" ? "fail" : "faint"}>{x.status === "ok" ? "✓" : x.status === "error" ? "✗" : "–"}</span> {cellName(x.cell)} <span className="faint mono">{x.duration_ms.toFixed(1)} ms</span>
-          {x.outputs.map((o, i) =>
-            o.kind === "text" ? (
-              <pre key={i} className="run-out">
-                {o.text}
-              </pre>
-            ) : o.kind === "error" ? (
-              <pre key={i} className="run-out fail">
-                {o.error.name}: {o.error.message}
-              </pre>
-            ) : o.kind === "value" ? (
-              <pre key={i} className="run-out">
-                = {o.repr}
-              </pre>
-            ) : null,
-          )}
-        </div>
-      ))}
-      <Claims d={[d]} />
-    </div>
-  );
-}
-
-function Compare({ a, b, cellName }: { a: Detail; b: Detail; cellName(id: string): string }) {
-  const cells = [...new Set([...a.executions, ...b.executions].map((x) => x.cell))];
-  const by = (d: Detail, c: string) => d.executions.find((x) => x.cell === c);
-  const changed = cells.filter((c) => by(a, c)?.source_hash !== by(b, c)?.source_hash);
+function Compare({ d, na, nb, cellName }: { d: RunDiff; na: number; nb: number; cellName(id: string): string }) {
+  const changedObjects = d.objects.filter((o) => o.change !== "same");
+  const same = d.objects.length - changedObjects.length;
+  const shots = d.snapshots.a.length + d.snapshots.b.length;
+  const unchanged = d.claims.filter((c) => !c.changed);
   return (
     <div className="sheet-body compare">
       <div className="cmp-row">
         <span className="cmp-label">Code</span>
-        <span>{changed.length === 0 ? <span className="faint">unchanged</span> : changed.map((c) => <span key={c} className="tagchip">{cellName(c)} changed</span>)}</span>
+        <div className="cmp-code">
+          {d.code.length === 0 && !d.prose_changed && <span className="faint">unchanged</span>}
+          {d.code.map((c) => (
+            <div key={c.cell} className="cmp-cell">
+              <div className="small">
+                <span>{cellName(c.cell)}</span> <span className="faint">{c.lang}</span> <span className={`tagchip ${c.change}`}>{c.change}</span>
+              </div>
+              <Lines lines={c.diff} />
+            </div>
+          ))}
+          {d.prose_changed && (
+            <details className="cmp-prose">
+              <summary className="small muted">Text around the cells changed</summary>
+              <Lines lines={d.text} />
+            </details>
+          )}
+        </div>
       </div>
       <div className="cmp-row">
-        <span className="cmp-label">Status</span>
-        <span>
-          {a.run.status} → {b.run.status}
-        </span>
-      </div>
-      <Claims d={[a, b]} />
-      <div className="cmp-row">
-        <span className="cmp-label">Outputs</span>
-        <div className="cmp-cols">
-          {[a, b].map((d) => (
-            <div key={d.run.id}>
-              {d.executions.map((x) => (
-                <div key={x.seq} className="small">
-                  {cellName(x.cell)}{" "}
-                  {x.outputs
-                    .filter((o) => o.kind === "text" || o.kind === "value" || o.kind === "error")
-                    .map((o, i) => (
-                      <pre key={i} className={`run-out ${o.kind === "error" ? "fail" : ""}`}>
-                        {o.kind === "text" ? o.text : o.kind === "value" ? `= ${o.repr}` : o.kind === "error" ? `${o.error.name}: ${o.error.message}` : ""}
-                      </pre>
-                    ))}
-                </div>
-              ))}
+        <span className="cmp-label">Params</span>
+        <div className="cmp-list">
+          {d.params.length === 0 && <span className="faint">none</span>}
+          {d.params.map((p) => (
+            <div key={p.name} className={p.changed ? "" : "faint"}>
+              <span className="math">{mathName(p.name)}</span> <span className="mono">{p.a === null ? "—" : fmtParam(p.a)}</span>
+              {p.changed && (
+                <>
+                  {" "}
+                  → <span className="mono changed">{p.b === null ? "—" : fmtParam(p.b)}</span>
+                </>
+              )}
             </div>
           ))}
         </div>
       </div>
-    </div>
-  );
-}
-
-function Claims({ d }: { d: Detail[] }) {
-  const labels = [...new Set(d.flatMap((x) => Object.keys(x.claims)))];
-  if (!labels.length) return null;
-  const g = (c?: Check) => (!c ? <span className="faint">—</span> : c.status === "pass" ? <span className="pass">✓</span> : c.status === "fail" ? <span className="fail">✗</span> : <span className="warn">⚠</span>);
-  return (
-    <div className="cmp-row">
-      <span className="cmp-label">Claims</span>
-      <div>
-        {labels.map((l) => (
-          <div key={l}>
-            {l}{" "}
-            {d.map((x, i) => (
-              <span key={x.run.id}>
-                {i > 0 && " → "}
-                {g(x.claims[l])}
-              </span>
+      <div className="cmp-row">
+        <span className="cmp-label">Claims</span>
+        <div className="cmp-list">
+          {d.claims.length === 0 && <span className="faint">none</span>}
+          {d.claims
+            .filter((c) => c.changed)
+            .map((c) => (
+              <ClaimRow key={c.label} c={c} />
+            ))}
+          {unchanged.length > 0 && (
+            <details className="cmp-unchanged">
+              <summary className="small muted">
+                {unchanged.length === d.claims.length ? "unchanged" : `${unchanged.length} unchanged`} ·{" "}
+                {tallyOf(unchanged).pass > 0 && <span className="pass">{tallyOf(unchanged).pass}✓</span>}{" "}
+                {tallyOf(unchanged).bad > 0 && <span className="fail">{tallyOf(unchanged).bad}✗</span>}
+              </summary>
+              {unchanged.map((c) => (
+                <ClaimRow key={c.label} c={c} />
+              ))}
+            </details>
+          )}
+        </div>
+      </div>
+      <div className="cmp-row">
+        <span className="cmp-label">Objects</span>
+        <div className="cmp-list">
+          {changedObjects.length === 0 && <span className="faint">{same ? "unchanged" : "none"}</span>}
+          {changedObjects.map((o) => (
+            <div key={o.name} className="cmp-obj">
+              <div>
+                <i className="math">{o.name}</i> <span className="faint small">{typeName(o.type)}</span>{" "}
+                {o.change !== "changed" && <span className={`tagchip ${o.change}`}>{o.change}</span>}
+              </div>
+              {o.change === "changed" && o.a !== o.b && (
+                <div className="small">
+                  <span className="muted">{o.a}</span> → <span className="changed">{o.b}</span>
+                </div>
+              )}
+              {o.change !== "changed" && <div className="small muted">{o.a ?? o.b}</div>}
+              {o.facts
+                .filter((f) => f.a !== f.b)
+                .map((f) => (
+                  <div key={f.key} className="small cmp-fact">
+                    <span className="faint">{f.label}</span> <span className="mono">{f.a ?? "—"}</span> → <span className="mono changed">{f.b ?? "—"}</span>
+                  </div>
+                ))}
+            </div>
+          ))}
+          {same > 0 && changedObjects.length > 0 && <div className="faint small">{same} unchanged</div>}
+        </div>
+      </div>
+      {shots > 0 && (
+        <div className="cmp-row">
+          <span className="cmp-label">Views</span>
+          <div className="cmp-cols">
+            {([d.snapshots.a, d.snapshots.b] as const).map((list, i) => (
+              <div key={i} className="cmp-shots">
+                <div className="faint small">Run {i === 0 ? na : nb}</div>
+                {list.length === 0 && <div className="faint small">No snapshots</div>}
+                {list.map((s) => (
+                  <Shot key={s.id} s={s} />
+                ))}
+              </div>
             ))}
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function actor(r: Run): string {
-  const a = r.provenance.actor as unknown as { kind: string; name?: string } | string;
-  if (typeof a === "string") return a;
-  return a.kind === "agent" ? `${a.name ?? "agent"} (agent)` : "you";
+function Lines({ lines }: { lines: DiffLine[] }) {
+  return (
+    <pre className="cmp-diff mono">
+      {lines.map((l, i) =>
+        l.op === "…" ? (
+          <div key={i} className="d-gap">
+            ⋯
+          </div>
+        ) : (
+          <div key={i} className={l.op === "+" ? "d-add" : l.op === "-" ? "d-del" : "d-ctx"}>
+            <span className="d-op">{l.op}</span>
+            {l.text || " "}
+          </div>
+        ),
+      )}
+    </pre>
+  );
+}
+
+type ClaimDiff = RunDiff["claims"][number];
+
+function tallyOf(cs: ClaimDiff[]) {
+  const pass = cs.filter((c) => c.b?.status === "pass").length;
+  return { pass, bad: cs.length - pass };
+}
+
+function ClaimRow({ c }: { c: ClaimDiff }) {
+  return (
+    <div className={`cmp-claim ${c.changed ? "" : "same"}`}>
+      <ClaimCell c={c.a} /> → <ClaimCell c={c.b} /> <span className="claim-label">{c.label}</span>
+      {c.changed && (c.a || c.b) && (
+        <div className="faint small mono cmp-claim-vals">
+          {values(c.a)} → {values(c.b)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ClaimCell({ c }: { c: ManifestCheck | null }) {
+  if (!c) return <span className="faint">—</span>;
+  if (c.status === "pass") return <span className="pass">✓</span>;
+  if (c.status === "fail") return <span className="fail">✗</span>;
+  if (c.status === "error") return <span className="warn">⚠</span>;
+  return <span className="faint">○</span>;
+}
+
+function values(c: ManifestCheck | null): string {
+  if (!c) return "—";
+  if (c.lhs !== null && c.rhs !== null) return `${c.lhs} vs ${c.rhs}${c.err !== null ? ` (err ${Number(c.err.toPrecision(2))})` : ""}`;
+  return c.message ?? c.status;
+}
+
+function Shot({ s }: { s: SnapshotRecord }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void blobUrl(s.image).then((u) => live && setSrc(u));
+    return () => {
+      live = false;
+    };
+  }, [s.image]);
+  const params = Object.entries(s.params ?? {});
+  return (
+    <figure className="cmp-shot">
+      {src ? <img src={src} alt={`${s.viewKind} of ${s.name}`} /> : <div className="faint small pad">Loading…</div>}
+      <figcaption className="faint small">
+        {viewKind(s.viewKind)?.title ?? s.viewKind}: {s.name}
+        {params.length > 0 && ` · ${params.map(([k, v]) => `${mathName(k)} = ${fmtParam(v)}`).join(", ")}`}
+      </figcaption>
+    </figure>
+  );
+}
+
+function apart(a: Run, b: Run): string {
+  const ms = Math.abs(new Date(b.started).getTime() - new Date(a.started).getTime());
+  const m = Math.round(ms / 60_000);
+  if (m < 1) {
+    const sec = Math.max(1, Math.round(ms / 1000));
+    return `${sec} second${sec === 1 ? "" : "s"} apart`;
+  }
+  if (m < 90) return `${m} minute${m === 1 ? "" : "s"} apart`;
+  const h = Math.round(m / 60);
+  if (h < 36) return `${h} hours apart`;
+  return `${Math.round(h / 24)} days apart`;
 }

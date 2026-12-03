@@ -81,13 +81,65 @@ export interface AppState {
   proposals: Proposal[];
   /** Hover coordinates in the hovered view, for the status bar. */
   cursor: string | null;
-  /** Transient messages (errors, notices). */
-  toasts: { id: number; text: string; kind: "error" | "info" }[];
+  /** Transient messages (errors, notices), optionally with one action. */
+  toasts: Toast[];
   /** Whether the view area auto-opened a view for this doc already. */
   autoOpened: Record<DocId, boolean>;
   /** Explore mode over the workspace. */
   exploring: boolean;
+  /** A past run open read-only in place of its scratchpad (product design §6.8). */
+  viewingRun: RunView | null;
+  /** The Export as HTML dialog is open (for the active scratchpad). */
+  exportOpen: boolean;
 }
+
+export interface Toast {
+  id: number;
+  text: string;
+  kind: "error" | "info";
+  action?: { label: string; run(): void };
+}
+
+/** A past run shown read-only: its text, outputs and claims as recorded. */
+export interface RunView {
+  doc: DocId;
+  run: Run;
+  number: number;
+  /** The editor's document key for it (`run:<id>`); outputs widgets read their data by it. */
+  key: string;
+  /** The run's text, or null for runs recorded before manifests. */
+  text: string | null;
+  params: { name: string; value: ParamValue }[];
+  cells: Record<CellId, CellState>;
+  checks: Record<string, Check>;
+  /** Pictures kept with the run (figures, agent snapshots). */
+  snapshots: SnapshotRecord[];
+}
+
+/** A stored snapshot (the engine's `snapshot.get` / run manifest record). */
+export interface SnapshotRecord {
+  id: string;
+  doc: DocId;
+  object: string | null;
+  name: string;
+  viewKind: string;
+  state: unknown;
+  image: string;
+  params: Record<string, ParamValue>;
+  run: string | null;
+  figure?: boolean;
+}
+
+/** Cells, objects, params and claims of an open document or of the run being viewed. */
+export function docData(s: AppState, doc: string): Pick<DocState, "cells" | "objects" | "params" | "checks"> | undefined {
+  const d = s.open[doc];
+  if (d) return d;
+  const r = s.viewingRun;
+  if (r && r.key === doc) return { cells: r.cells, objects: NO_OBJECTS, params: NO_PARAMS, checks: r.checks };
+  return undefined;
+}
+const NO_OBJECTS: Record<ObjectId, ObjectRecord> = {};
+const NO_PARAMS: Record<string, Param> = {};
 
 export const useApp = create<AppState>(() => ({
   connected: false,
@@ -104,6 +156,8 @@ export const useApp = create<AppState>(() => ({
   toasts: [],
   autoOpened: {},
   exploring: false,
+  viewingRun: null,
+  exportOpen: false,
 }));
 
 const set = useApp.setState;
@@ -121,10 +175,13 @@ function docOfObject(oid: ObjectId): DocId | null {
 }
 
 let toastId = 0;
-export function toast(text: string, kind: "error" | "info" = "info") {
+export function toast(text: string, kind: "error" | "info" = "info", action?: Toast["action"]) {
   const id = ++toastId;
-  set({ toasts: [...get().toasts, { id, text, kind }] });
-  setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), kind === "error" ? 8000 : 4000);
+  set({ toasts: [...get().toasts, { id, text, kind, action }] });
+  setTimeout(() => dismissToast(id), kind === "error" || action ? 8000 : 4000);
+}
+export function dismissToast(id: number) {
+  set({ toasts: get().toasts.filter((t) => t.id !== id) });
 }
 
 /**
@@ -245,6 +302,11 @@ export function handleEvent(m: EngineMsg) {
     case "run.ended":
       patchDoc(m.run.doc, (d) => ({ runs: [m.run, ...d.runs.filter((r) => r.id !== m.run.id)] }));
       break;
+    case "run.update":
+      // A label or star changed: in place, the list keeps its order.
+      patchDoc(m.run.doc, (d) => ({ runs: d.runs.map((r) => (r.id === m.run.id ? m.run : r)) }));
+      if (get().viewingRun?.run.id === m.run.id) set({ viewingRun: { ...get().viewingRun!, run: m.run } });
+      break;
     case "host.state":
       if (m.host.doc) patchDoc(m.host.doc, () => ({ host: m.host }));
       break;
@@ -299,7 +361,7 @@ export async function openDoc(ref: { path: string } | string): Promise<DocId> {
   const id = r.doc.id;
   const snap = await e.ask({ type: "objects.subscribe", doc: id }, "objects.snapshot");
   handleEvent(snap);
-  const runs = await e.ask({ type: "runs.list", doc: id, limit: 50 }, "runs.list");
+  const runs = await e.ask({ type: "runs.list", doc: id, limit: 200 }, "runs.list");
   patchDoc(id, () => ({ runs: runs.runs }));
   const host = await e.ask({ type: "host.info", doc: id }, "host.info");
   patchDoc(id, () => ({ host: host.host }));
@@ -467,6 +529,6 @@ export function objectByName(d: DocState | undefined, name: string): ObjectRecor
 }
 
 export async function loadRuns(doc: DocId) {
-  const runs = await engine().ask({ type: "runs.list", doc: doc as never, limit: 100 }, "runs.list");
+  const runs = await engine().ask({ type: "runs.list", doc: doc as never, limit: 200 }, "runs.list");
   patchDoc(doc, () => ({ runs: runs.runs }));
 }

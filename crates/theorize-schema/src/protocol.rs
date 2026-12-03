@@ -69,6 +69,61 @@ pub enum ClientMsg {
     /// One run with its cell executions.
     #[serde(rename = "run.get")]
     RunGet { run: crate::RunId },
+    /// What a run left behind: its text, params, objects and claims (`run.manifest`).
+    #[serde(rename = "run.manifest")]
+    RunManifest { run: crate::RunId },
+    /// What changed from run `a` to run `b` (`runs.compare`).
+    #[serde(rename = "runs.compare")]
+    RunsCompare { a: crate::RunId, b: crate::RunId },
+    /// Name or star a run (`run.update`).
+    #[serde(rename = "run.label")]
+    RunLabel {
+        run: crate::RunId,
+        #[serde(default)]
+        label: Option<String>,
+        #[serde(default)]
+        pinned: bool,
+    },
+    /// Put a run's document text back, as one undoable edit.
+    #[serde(rename = "run.restore")]
+    RunRestore { doc: DocId, run: crate::RunId },
+    /// Freeze a view as a figure below it (or at byte `at`); `png` is base64, or empty to
+    /// draw it with the native renderer (`figure.frozen`).
+    #[serde(rename = "figure.freeze")]
+    FigureFreeze {
+        doc: DocId,
+        #[serde(default)]
+        view: Option<String>,
+        object: String,
+        kind: String,
+        #[serde(default)]
+        state: serde_json::Value,
+        #[serde(default)]
+        png: Option<String>,
+        #[serde(default)]
+        caption: String,
+        #[serde(default)]
+        at: Option<usize>,
+    },
+    /// Export the document as one HTML file (default `export/<name>.html`); `views` are
+    /// base64 PNGs of the live views by view ID (`doc.exported`).
+    #[serde(rename = "doc.export")]
+    DocExport {
+        doc: DocId,
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        code: bool,
+        #[serde(default)]
+        views: std::collections::BTreeMap<String, String>,
+    },
+    /// A stored snapshot's record: doc, object, name, viewKind, state, image, params, run
+    /// (`snapshot`).
+    #[serde(rename = "snapshot.get")]
+    SnapshotGet { snapshot: crate::SnapshotId },
+    /// A stored blob (a snapshot's or figure's image), base64 (`blob`).
+    #[serde(rename = "blob.get")]
+    BlobGet { blob: String },
     /// Every recorded result of one claim, oldest first.
     #[serde(rename = "check.history")]
     CheckHistory { check: crate::CheckId },
@@ -279,6 +334,33 @@ pub enum EngineMsg {
     },
     #[serde(rename = "check.history")]
     CheckHistoryMsg { history: Vec<Check> },
+    #[serde(rename = "run.manifest")]
+    RunManifestMsg {
+        run: Run,
+        manifest: Option<serde_json::Value>,
+        executions: Vec<CellExecution>,
+        snapshots: Vec<serde_json::Value>,
+    },
+    #[serde(rename = "runs.compare")]
+    RunsCompareMsg { diff: serde_json::Value },
+    /// A run's label or star changed.
+    #[serde(rename = "run.update")]
+    RunUpdate { run: Run },
+    #[serde(rename = "figure.frozen")]
+    FigureFrozen {
+        figure: crate::FigureId,
+        snapshot: crate::SnapshotId,
+    },
+    #[serde(rename = "snapshot")]
+    SnapshotMsg { snapshot: serde_json::Value },
+    #[serde(rename = "blob")]
+    BlobMsg {
+        blob: String,
+        mime: String,
+        data: String,
+    },
+    #[serde(rename = "doc.exported")]
+    DocExported { path: String, bytes: u64 },
     #[serde(rename = "agent.available")]
     AgentAvailable {
         agents: Vec<crate::agents::AgentInfo>,
@@ -341,5 +423,25 @@ mod tests {
                 doc: DocRef::Path { .. }
             }
         ));
+    }
+
+    /// Message bodies are flattened into the envelope, so no body may use its keys.
+    #[test]
+    fn no_message_field_collides_with_the_envelope() {
+        for schema in [
+            serde_json::to_value(schemars::schema_for!(ClientMsg)).unwrap(),
+            serde_json::to_value(schemars::schema_for!(EngineMsg)).unwrap(),
+        ] {
+            for v in schema["oneOf"].as_array().into_iter().flatten() {
+                let props = v["properties"].as_object().cloned().unwrap_or_default();
+                for k in ["id", "re"] {
+                    assert!(
+                        !props.contains_key(k),
+                        "{} has a field `{k}`",
+                        v["properties"]["type"]
+                    );
+                }
+            }
+        }
     }
 }

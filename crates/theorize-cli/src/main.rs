@@ -48,6 +48,28 @@ enum Command {
     },
     /// Run scratchpads (all of them if none given) and fail if any claim fails.
     Check { docs: Vec<PathBuf> },
+    /// Export a scratchpad as one self-contained HTML file (runs it first).
+    Export {
+        doc: PathBuf,
+        /// Output file (default: export/<name>.html in the workspace).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Include the code cells, not just their outputs and claims.
+        #[arg(long)]
+        code: bool,
+        /// Use the recorded outputs instead of running the scratchpad.
+        #[arg(long)]
+        no_run: bool,
+    },
+    /// A scratchpad's runs, newest first, numbered as in the app (1 is the first run);
+    /// `--compare A B` shows what changed between two (numbers, run IDs, or `latest`).
+    Runs {
+        doc: PathBuf,
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+        #[arg(long, num_args = 2, value_names = ["A", "B"])]
+        compare: Option<Vec<String>>,
+    },
     /// Serve the engine on the workspace socket.
     Serve {
         /// Also serve WebSocket on this loopback address (for the web UI in a browser,
@@ -80,6 +102,9 @@ enum EnvAction {
     Status,
     /// Create the managed environment for the workspace's `[python] packs` now.
     Install,
+    /// Register a Jupyter kernel for this workspace (adds the `jupyter` pack): pick
+    /// "Theorize (<workspace>)" in Jupyter or VS Code, then `%theorize attach doc.md`.
+    Jupyter,
 }
 
 fn env_command(ws: Workspace, action: Option<EnvAction>) -> Result<ExitCode> {
@@ -87,6 +112,23 @@ fn env_command(ws: Workspace, action: Option<EnvAction>) -> Result<ExitCode> {
     let cfg = &ws.config.python;
     let env = match action.unwrap_or(EnvAction::Status) {
         EnvAction::Install => pyenv::ensure(&ws, &mut |m| eprintln!("{m}"))?,
+        EnvAction::Jupyter => {
+            let mut ws = ws;
+            if !ws.config.python.packs.iter().any(|p| p == "jupyter") {
+                add_pack(&ws, "jupyter")?;
+                ws.config.python.packs.push("jupyter".into());
+            }
+            let env = pyenv::ensure(&ws, &mut |m| eprintln!("{m}"))?;
+            let dir = pyenv::install_kernel(&ws, &env)?;
+            println!(
+                "Registered the Jupyter kernel \"Theorize ({})\" ({})",
+                ws.config.workspace.name,
+                dir.display()
+            );
+            println!("In a notebook on that kernel: %theorize attach scratch/notebook.md");
+            println!("(the Theorize app, or `theorize serve`, must be open on this workspace)");
+            return Ok(ExitCode::SUCCESS);
+        }
         EnvAction::Status => match pyenv::find(&ws) {
             Some(e) => e,
             None => {
@@ -180,6 +222,89 @@ fn real_main() -> Result<ExitCode> {
             }
             print_summary(&engine, &id, &run.id)?;
             Ok(exit_for(&engine, &id, run.status))
+        }
+        Command::Export {
+            doc,
+            out,
+            code,
+            no_run,
+        } => {
+            let (ws, rel) = locate(cli.workspace.as_deref(), &doc)?;
+            let mut engine = Engine::open(ws)?;
+            let id = engine.open_document(&DocRef::Path { path: rel })?;
+            if !no_run {
+                engine.run_document(&id)?;
+            }
+            let opts = theorize_engine::export::ExportOptions {
+                code,
+                ..Default::default()
+            };
+            match out {
+                Some(out) => {
+                    let html = engine.export_html(&id, &opts)?;
+                    std::fs::write(&out, &html)?;
+                    println!("{} ({} KB)", out.display(), html.len() / 1024);
+                }
+                None => {
+                    let path = engine.export_to(&id, None, &opts)?;
+                    println!("{path}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Runs {
+            doc,
+            limit,
+            compare,
+        } => {
+            let (ws, rel) = locate(cli.workspace.as_deref(), &doc)?;
+            let mut engine = Engine::open(ws)?;
+            let id = engine.open_document(&DocRef::Path { path: rel })?;
+            let runs = engine.records().runs(&id, 100_000)?;
+            let total = runs.len();
+            let pick = |s: &str| -> Result<theorize_schema::RunId> {
+                if s == "latest" {
+                    return runs
+                        .first()
+                        .map(|r| r.id.clone())
+                        .ok_or_else(|| anyhow::anyhow!("no runs yet"));
+                }
+                if let Ok(n) = s.parse::<usize>() {
+                    return (1..=total)
+                        .contains(&n)
+                        .then(|| runs[total - n].id.clone())
+                        .ok_or_else(|| anyhow::anyhow!("runs are numbered 1 to {total}"));
+                }
+                theorize_schema::RunId::parse(s).map_err(|e| anyhow::anyhow!("{s}: {e}"))
+            };
+            match compare {
+                Some(ab) => {
+                    let d = engine.compare_runs(&pick(&ab[0])?, &pick(&ab[1])?)?;
+                    print_compare(&d);
+                }
+                None => {
+                    for (i, r) in runs.iter().take(limit as usize).enumerate() {
+                        let claims = match (r.passed, r.failed) {
+                            (Some(p), Some(f)) if p + f > 0 => format!("{p}✓ {f}✗"),
+                            (Some(_), Some(_)) => "no claims".into(),
+                            _ => String::new(),
+                        };
+                        println!(
+                            "{:>3} {} {:<19} {:<8} {:<10} {}",
+                            total - i,
+                            if r.pinned { "★" } else { " " },
+                            r.started.get(..19).unwrap_or(&r.started).replace('T', " "),
+                            format!("{:?}", r.status).to_lowercase(),
+                            claims,
+                            r.label
+                                .as_deref()
+                                .map(|l| format!("“{l}”"))
+                                .unwrap_or_default(),
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Command::Check { docs } => {
             let ws = match &cli.workspace {
@@ -406,4 +531,139 @@ fn fmt_value(v: &serde_json::Value) -> String {
         serde_json::Value::String(s) => s.clone(),
         other => other.to_string(),
     }
+}
+
+/// A run comparison as text (the app shows the same in its Runs panel).
+fn print_compare(d: &serde_json::Value) {
+    let short = |v: &serde_json::Value| v.to_string();
+    let changed: Vec<&serde_json::Value> = d["code"].as_array().into_iter().flatten().collect();
+    println!("Code");
+    if changed.is_empty() && d["prose_changed"] != true {
+        println!("  unchanged");
+    }
+    for c in changed {
+        println!(
+            "  {} cell {}",
+            c["change"].as_str().unwrap_or(""),
+            c["cell"].as_str().unwrap_or("")
+        );
+        for l in c["diff"].as_array().into_iter().flatten() {
+            match l["op"].as_str() {
+                Some("…") => println!("    …"),
+                Some(op) => println!("    {op} {}", l["text"].as_str().unwrap_or("")),
+                None => {}
+            }
+        }
+    }
+    if d["prose_changed"] == true {
+        println!("  prose changed");
+    }
+    println!("Params");
+    for p in d["params"].as_array().into_iter().flatten() {
+        let mark = if p["changed"] == true { "→" } else { "=" };
+        println!(
+            "  {}  {} {mark} {}",
+            p["name"].as_str().unwrap_or(""),
+            short(&p["a"]),
+            short(&p["b"])
+        );
+    }
+    println!("Claims");
+    let st = |c: &serde_json::Value| match c["status"].as_str() {
+        Some("pass") => "✓",
+        Some("fail") => "✗",
+        Some("error") => "!",
+        Some(_) => "○",
+        None => "–",
+    };
+    for c in d["claims"].as_array().into_iter().flatten() {
+        let vals = |c: &serde_json::Value| match (c["lhs"].as_str(), c["rhs"].as_str()) {
+            (Some(l), Some(r)) => format!(" ({l} vs {r})"),
+            _ => String::new(),
+        };
+        if c["changed"] == true && st(&c["a"]) == st(&c["b"]) {
+            println!(
+                "  {} {}{} → {}{}",
+                c["label"].as_str().unwrap_or(""),
+                st(&c["a"]),
+                vals(&c["a"]),
+                st(&c["b"]),
+                vals(&c["b"])
+            );
+        } else {
+            println!(
+                "  {} {} → {}",
+                c["label"].as_str().unwrap_or(""),
+                st(&c["a"]),
+                st(&c["b"])
+            );
+        }
+    }
+    println!("Objects");
+    for o in d["objects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|o| o["change"] != "same")
+    {
+        println!(
+            "  {} ({}) {}",
+            o["name"].as_str().unwrap_or(""),
+            o["type"].as_str().unwrap_or(""),
+            o["change"].as_str().unwrap_or("")
+        );
+        if o["change"] == "changed" && o["a"] != o["b"] {
+            println!(
+                "    {} → {}",
+                o["a"].as_str().unwrap_or(""),
+                o["b"].as_str().unwrap_or("")
+            );
+        }
+        for f in o["facts"].as_array().into_iter().flatten() {
+            println!(
+                "    {}: {} → {}",
+                f["label"].as_str().unwrap_or(""),
+                short(&f["a"]),
+                short(&f["b"])
+            );
+        }
+    }
+}
+
+/// Add a pack to `[python] packs` in theorize.toml, keeping the rest of the file as it is.
+fn add_pack(ws: &Workspace, pack: &str) -> Result<()> {
+    let path = ws.root.join("theorize.toml");
+    let text = std::fs::read_to_string(&path)?;
+    let mut out = String::new();
+    let mut in_python = false;
+    let mut done = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            if in_python && !done {
+                out.push_str(&format!("packs = [\"core\", \"{pack}\"]\n"));
+                done = true;
+            }
+            in_python = t == "[python]";
+        }
+        if in_python && !done && t.starts_with("packs") && t.contains('[') && t.ends_with(']') {
+            let close = line.rfind(']').expect("checked");
+            let inner = line[line.find('[').expect("checked") + 1..close].trim();
+            let sep = if inner.is_empty() { "" } else { ", " };
+            out.push_str(&format!("{}{sep}\"{pack}\"]\n", &line[..close]));
+            done = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !done {
+        if in_python {
+            out.push_str(&format!("packs = [\"core\", \"{pack}\"]\n"));
+        } else {
+            out.push_str(&format!("\n[python]\npacks = [\"core\", \"{pack}\"]\n"));
+        }
+    }
+    std::fs::write(&path, out)?;
+    Ok(())
 }

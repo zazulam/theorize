@@ -74,6 +74,13 @@ const MIGRATIONS: &[&str] = &[
         taken TEXT NOT NULL,
         body TEXT NOT NULL
     );",
+    // 3: run history (P7): the state each run left behind; snapshots by run.
+    "CREATE TABLE run_manifests (
+        run TEXT PRIMARY KEY,
+        body TEXT NOT NULL
+    );
+    ALTER TABLE snapshots ADD COLUMN run TEXT;
+    CREATE INDEX snapshots_run ON snapshots(run);",
 ];
 
 pub struct Records {
@@ -256,12 +263,55 @@ impl Records {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Store a snapshot; `body["run"]`, if set, ties it to the run it shows.
     pub fn put_snapshot(&self, id: &str, taken: &str, body: &serde_json::Value) -> Result<()> {
         self.conn.execute(
-            "INSERT OR REPLACE INTO snapshots (id, taken, body) VALUES (?1, ?2, ?3)",
-            params![id, taken, body.to_string()],
+            "INSERT OR REPLACE INTO snapshots (id, taken, body, run) VALUES (?1, ?2, ?3, ?4)",
+            params![id, taken, body.to_string(), body["run"].as_str()],
         )?;
         Ok(())
+    }
+
+    pub fn snapshot(&self, id: &str) -> Result<Option<serde_json::Value>> {
+        Ok(self
+            .conn
+            .query_row("SELECT body FROM snapshots WHERE id = ?1", [id], |r| {
+                from_json(r.get(0)?)
+            })
+            .optional()?)
+    }
+
+    /// Snapshots taken of a run's objects, oldest first (each with its `id`).
+    pub fn snapshots_of_run(&self, run: &RunId) -> Result<Vec<serde_json::Value>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, body FROM snapshots WHERE run = ?1 ORDER BY taken")?;
+        let rows = st.query_map([run.as_str()], |r| {
+            let id: String = r.get(0)?;
+            let mut b: serde_json::Value = from_json(r.get(1)?)?;
+            b["id"] = id.into();
+            Ok(b)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn put_manifest(&self, run: &RunId, body: &serde_json::Value) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO run_manifests (run, body) VALUES (?1, ?2)",
+            params![run.as_str(), body.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn manifest(&self, run: &RunId) -> Result<Option<serde_json::Value>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT body FROM run_manifests WHERE run = ?1",
+                [run.as_str()],
+                |r| from_json(r.get(0)?),
+            )
+            .optional()?)
     }
 
     pub fn check_history(&self, id: &CheckId) -> Result<Vec<Check>> {
@@ -300,6 +350,9 @@ mod tests {
             doc_hash: "h".into(),
             provenance: prov(),
             pinned: false,
+            label: None,
+            passed: None,
+            failed: None,
         };
         r.put_run(&run).unwrap();
         run.status = RunStatus::Ok;

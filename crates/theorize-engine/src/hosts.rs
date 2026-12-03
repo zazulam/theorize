@@ -13,7 +13,7 @@ use serde_json::{Value as Json, json};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use theorize_native::HostEval;
 use theorize_schema::session::{Backend, HostInfo, HostState};
@@ -22,11 +22,14 @@ use theorize_schema::{DocId, HostId};
 const SHM_MIN: usize = 1 << 20;
 const STDERR_LINES: usize = 60;
 
-/// A running host process.
+/// A running host: a child process the engine started, or an attached one (a Jupyter
+/// kernel connected over the workspace's host socket).
 pub struct HostProc {
-    child: Child,
-    w: BufWriter<ChildStdin>,
-    r: BufReader<ChildStdout>,
+    child: Option<Child>,
+    w: BufWriter<Box<dyn Write + Send>>,
+    r: BufReader<Box<dyn Read + Send>>,
+    /// Attached (not ours to kill): shutting down only detaches.
+    pub attached: bool,
     pub info: HostInfo,
     shm: PathBuf,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -70,10 +73,13 @@ impl HostProc {
             });
         }
         let pid = child.id();
-        let w = BufWriter::new(child.stdin.take().expect("piped"));
-        let r = BufReader::new(child.stdout.take().expect("piped"));
+        let w =
+            BufWriter::new(Box::new(child.stdin.take().expect("piped")) as Box<dyn Write + Send>);
+        let r =
+            BufReader::new(Box::new(child.stdout.take().expect("piped")) as Box<dyn Read + Send>);
         let mut h = HostProc {
-            child,
+            child: Some(child),
+            attached: false,
             w,
             r,
             info: HostInfo {
@@ -97,6 +103,45 @@ impl HostProc {
                 h.stderr_tail()
             ))
         })?;
+        h.greet(&hello)?;
+        Ok(h)
+    }
+
+    /// A host that connected to the engine (a Jupyter kernel): `hello` is its first
+    /// message, already read.
+    pub fn attach(
+        r: Box<dyn Read + Send>,
+        w: Box<dyn Write + Send>,
+        hello: &Json,
+        root: &Path,
+        doc: &DocId,
+    ) -> Result<HostProc> {
+        let mut h = HostProc {
+            child: None,
+            attached: true,
+            w: BufWriter::new(w),
+            r: BufReader::new(r),
+            info: HostInfo {
+                id: HostId::new(),
+                language: "python".into(),
+                doc: Some(doc.clone()),
+                state: HostState::Starting,
+                version: String::new(),
+                executable: String::new(),
+                pid: hello["pid"].as_u64().unwrap_or(0) as u32,
+                backends: vec![],
+            },
+            shm: root.join(".theorize/shm"),
+            stderr: Arc::new(Mutex::new(VecDeque::new())),
+            next_id: 0,
+            dead: false,
+        };
+        h.greet(hello)?;
+        Ok(h)
+    }
+
+    fn greet(&mut self, hello: &Json) -> Result<()> {
+        let h = self;
         if hello["type"] != "hello" {
             return Err(Error::Host(format!(
                 "unexpected first message from host: {hello}"
@@ -116,11 +161,14 @@ impl HostProc {
             serde_json::from_value::<Vec<Backend>>(hello["capabilities"]["backends"].clone())
                 .unwrap_or_default();
         h.info.state = HostState::Idle;
-        Ok(h)
+        Ok(())
     }
 
     pub fn is_dead(&mut self) -> bool {
-        if !self.dead && matches!(self.child.try_wait(), Ok(Some(_))) {
+        if !self.dead
+            && let Some(c) = self.child.as_mut()
+            && matches!(c.try_wait(), Ok(Some(_)))
+        {
             self.dead = true;
             self.info.state = HostState::Dead;
         }
@@ -225,18 +273,32 @@ impl HostProc {
     }
 
     pub fn shutdown(&mut self) {
+        if self.attached {
+            // A kernel keeps running; it only stops being this document's host.
+            if !self.dead {
+                let _ = self.send(&json!({ "type": "detach" }), &[]);
+            }
+            self.dead = true;
+            self.info.state = HostState::Dead;
+            return;
+        }
+        if self.child.is_none() {
+            return;
+        }
         if !self.dead {
             let _ = self.send(&json!({ "type": "shutdown" }), &[]);
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
             while std::time::Instant::now() < deadline {
-                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                if matches!(self.child.as_mut().map(Child::try_wait), Some(Ok(Some(_)))) {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         self.dead = true;
         self.info.state = HostState::Dead;
     }

@@ -53,7 +53,16 @@ pub struct Run {
     /// Hash of the document text the run executed.
     pub doc_hash: String,
     pub provenance: Provenance,
+    /// Starred in the run history (kept when old runs are pruned).
     pub pinned: bool,
+    /// A name for the run ("after the limit-cycle fix").
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Claims that passed / failed or errored, once the run ended.
+    #[serde(default)]
+    pub passed: Option<u32>,
+    #[serde(default)]
+    pub failed: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

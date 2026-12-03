@@ -267,6 +267,22 @@ pub fn catalogue() -> Vec<Json> {
             true,
         ),
         tool(
+            "compare_runs",
+            "Compare runs",
+            "What changed between two runs of a scratchpad: code per cell, params, claims (✗ → ✓), objects' facts, snapshots. `a` and `b` are run IDs, run numbers as the app shows them (1 is the first run), or `latest`.",
+            json!({ "doc": doc_prop(), "a": { "type": ["string", "integer"] }, "b": { "type": ["string", "integer"] } }),
+            &["doc", "a", "b"],
+            true,
+        ),
+        tool(
+            "export_document",
+            "Export as HTML",
+            "Export a scratchpad as one self-contained HTML file (prose, typeset maths, outputs and claims, views and figures as images) into the workspace (default export/<name>.html). Views of Python-only objects are noted, not drawn.",
+            json!({ "doc": doc_prop(), "code": { "type": "boolean", "description": "include the code cells" }, "path": { "type": "string" } }),
+            &["doc"],
+            false,
+        ),
+        tool(
             "list_proposals",
             "List proposals",
             "Proposals and their status (open only unless `all`).",
@@ -313,8 +329,10 @@ pub fn call_with(
 ) -> R<ToolOut> {
     let need = match name {
         "workspace_info" | "list_documents" | "read_document" | "list_objects"
-        | "inspect_object" | "list_checks" | "list_runs" | "list_proposals" => Need::Read,
-        "query" | "snapshot_view" | "run_document" | "run_cell" => Need::Query,
+        | "inspect_object" | "list_checks" | "list_runs" | "list_proposals" | "compare_runs" => {
+            Need::Read
+        }
+        "query" | "snapshot_view" | "run_document" | "run_cell" | "export_document" => Need::Query,
         "set_param" | "sweep" => Need::Params,
         "create_document" | "propose_edit" | "add_cell" | "add_check" => Need::Propose,
         _ => return Err(ToolError::Unknown),
@@ -349,6 +367,8 @@ pub fn call_with(
         "sweep" => sweep(e, a),
         "list_checks" => list_checks(e, a),
         "list_runs" => list_runs(e, a),
+        "compare_runs" => compare_runs(e, a),
+        "export_document" => export_document(e, a),
         "list_proposals" => list_proposals(e, a),
         _ => unreachable!(),
     };
@@ -1101,7 +1121,7 @@ fn snapshot(e: &mut Engine, a: &Json) -> R<ToolOut> {
     e.records().put_snapshot(
         snap.as_str(),
         &taken,
-        &json!({ "doc": doc, "object": rec.id, "name": name, "version": rec.version, "viewKind": rendered.kind, "state": req.state, "image": blob, "params": params, "facts": rendered.facts }),
+        &json!({ "doc": doc, "object": rec.id, "name": name, "version": rec.version, "viewKind": rendered.kind, "state": req.state, "image": blob, "params": params, "facts": rendered.facts, "run": e.last_run(&doc).map(|r| r.id) }),
     )?;
     let mut out = ToolOut::text(format!("{}\n\n(snapshot {snap}, {} view, {}×{})", rendered.facts, rendered.kind, req.width, req.height))
         .with(json!({ "snapshot": snap, "kind": rendered.kind, "region": rendered.region, "facts": rendered.data, "params": params }));
@@ -1220,11 +1240,19 @@ fn list_runs(e: &mut Engine, a: &Json) -> R<ToolOut> {
         .iter()
         .map(|r| {
             format!(
-                "{} {} {:?} by {}",
+                "{} {} {:?} by {}{}{}",
                 r.id,
                 r.started,
                 r.status,
-                actor_name(&r.provenance.actor)
+                actor_name(&r.provenance.actor),
+                match (r.passed, r.failed) {
+                    (Some(p), Some(f)) if p + f > 0 => format!(" · claims {p}✓ {f}✗"),
+                    _ => String::new(),
+                },
+                r.label
+                    .as_deref()
+                    .map(|l| format!(" · “{l}”"))
+                    .unwrap_or_default()
             )
         })
         .collect();
@@ -1234,6 +1262,102 @@ fn list_runs(e: &mut Engine, a: &Json) -> R<ToolOut> {
         s.join("\n")
     })
     .with(json!({ "runs": runs })))
+}
+
+fn compare_runs(e: &mut Engine, a: &Json) -> R<ToolOut> {
+    let doc = doc_arg(e, a)?;
+    let runs = e.records().runs(&doc, 200)?;
+    let pick = |v: &Json| -> R<theorize_schema::RunId> {
+        if let Some(i) = v
+            .as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        {
+            return runs
+                .get((i as usize).saturating_sub(1))
+                .map(|r| r.id.clone())
+                .ok_or_else(|| ToolError::Failed(format!("only {} runs", runs.len())));
+        }
+        v.as_str()
+            .and_then(|s| theorize_schema::RunId::parse(s).ok())
+            .ok_or_else(|| ToolError::Failed("`a` and `b` are run IDs or 1, 2, …".into()))
+    };
+    let d = e.compare_runs(&pick(&a["a"])?, &pick(&a["b"])?)?;
+    let mut s = String::new();
+    for c in d["code"].as_array().into_iter().flatten() {
+        s.push_str(&format!(
+            "cell {} {}\n",
+            c["cell"].as_str().unwrap_or(""),
+            c["change"].as_str().unwrap_or("")
+        ));
+        for l in c["diff"].as_array().into_iter().flatten() {
+            s.push_str(&format!(
+                "  {}{}\n",
+                l["op"].as_str().unwrap_or(""),
+                l["text"].as_str().unwrap_or("")
+            ));
+        }
+    }
+    for p in d["params"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["changed"] == true)
+    {
+        s.push_str(&format!(
+            "param {}: {} → {}\n",
+            p["name"].as_str().unwrap_or(""),
+            p["a"],
+            p["b"]
+        ));
+    }
+    for c in d["claims"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["changed"] == true)
+    {
+        s.push_str(&format!(
+            "claim {}: {} → {}\n",
+            c["label"].as_str().unwrap_or(""),
+            c["a"]["status"].as_str().unwrap_or("–"),
+            c["b"]["status"].as_str().unwrap_or("–")
+        ));
+    }
+    for o in d["objects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|o| o["change"] != "same")
+    {
+        s.push_str(&format!(
+            "object {} {}",
+            o["name"].as_str().unwrap_or(""),
+            o["change"].as_str().unwrap_or("")
+        ));
+        for f in o["facts"].as_array().into_iter().flatten() {
+            s.push_str(&format!(
+                "; {}: {} → {}",
+                f["label"].as_str().unwrap_or(""),
+                f["a"],
+                f["b"]
+            ));
+        }
+        s.push('\n');
+    }
+    if s.is_empty() {
+        s = "No differences.".into();
+    }
+    Ok(ToolOut::text(s).with(d))
+}
+
+fn export_document(e: &mut Engine, a: &Json) -> R<ToolOut> {
+    let doc = doc_arg(e, a)?;
+    let opts = theorize_engine::export::ExportOptions {
+        code: a.get("code").and_then(Json::as_bool).unwrap_or(false),
+        ..Default::default()
+    };
+    let path = e.export_to(&doc, a.get("path").and_then(Json::as_str), &opts)?;
+    Ok(ToolOut::text(format!("Exported to {path}")).with(json!({ "path": path })))
 }
 
 fn actor_name(a: &theorize_schema::records::Actor) -> String {

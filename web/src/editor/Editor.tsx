@@ -96,6 +96,8 @@ function pushLive(view: EditorView, d: DocState) {
 export function Editor() {
   const active = useApp((s) => s.active);
   const has = useApp((s) => !!(s.active && s.open[s.active]));
+  // A past run open in its place (explorer/RunViewer): the editor stays, hidden.
+  const hidden = useApp((s) => !!s.viewingRun && s.viewingRun.doc === s.active);
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
 
@@ -172,5 +174,5 @@ export function Editor() {
   }, []);
 
   if (!active || !has) return <div className="editor-empty muted">Open a scratchpad from the explorer, or press ⌘N.</div>;
-  return <div className="editor-host" ref={host} />;
+  return <div className="editor-host" ref={host} style={hidden ? { display: "none" } : undefined} />;
 }

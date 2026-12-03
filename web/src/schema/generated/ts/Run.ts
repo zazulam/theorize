@@ -8,4 +8,16 @@ export type Run = { id: RunId, doc: DocId, started: string, ended: string | null
 /**
  * Hash of the document text the run executed.
  */
-doc_hash: string, provenance: Provenance, pinned: boolean, };
+doc_hash: string, provenance: Provenance, 
+/**
+ * Starred in the run history (kept when old runs are pruned).
+ */
+pinned: boolean, 
+/**
+ * A name for the run ("after the limit-cycle fix").
+ */
+label: string | null, 
+/**
+ * Claims that passed / failed or errored, once the run ended.
+ */
+passed: number | null, failed: number | null, };

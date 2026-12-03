@@ -29,7 +29,7 @@ interface GL {
 }
 
 function makeGL(cv: HTMLCanvasElement): GL | null {
-  const g = cv.getContext("webgl2", { antialias: false, depth: false, premultipliedAlpha: false });
+  const g = cv.getContext("webgl2", { antialias: false, depth: false, premultipliedAlpha: false, preserveDrawingBuffer: true }); // readable for figures and export
   if (!g) return null;
   const sh = (type: number, s: string) => {
     const x = g.createShader(type)!;

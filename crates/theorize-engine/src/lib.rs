@@ -4,6 +4,8 @@ pub mod blobs;
 pub mod docs;
 pub mod engine;
 pub mod error;
+pub mod export;
+pub mod history;
 pub mod hosts;
 pub mod pyenv;
 pub use theorize_native as native;

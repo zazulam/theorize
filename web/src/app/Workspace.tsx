@@ -6,10 +6,12 @@ import { Editor } from "../editor/Editor";
 import { AgentPanel } from "../agents/AgentPanel";
 import { setPanelOpen, useAgents } from "../engine/agents";
 import { Explorer } from "../explorer/Explorer";
-import { createDoc, runDoc, toast, useApp } from "../engine/store";
+import { RunViewer } from "../explorer/RunViewer";
+import { createDoc, dismissToast, runDoc, toast, useApp } from "../engine/store";
 import { Explore, scratchpadFor } from "../explore/Explore";
 import { connect } from "./connect";
 import { BottomPanel } from "./BottomPanel";
+import { ExportSheet } from "./ExportSheet";
 import { Palette, usePalette } from "./Palette";
 import { PythonSetup } from "./PythonSetup";
 import { StatusBar } from "./StatusBar";
@@ -117,6 +119,7 @@ function Shell() {
         <section className="editor-col" aria-label="Editor">
           <EditorTabs />
           <Editor />
+          <RunViewer />
         </section>
         {viewsOpen && (
           <>
@@ -136,6 +139,7 @@ function Shell() {
       <BottomPanel open={bottomOpen} setOpen={setBottomOpen} />
       <StatusBar />
       <Palette {...palette} />
+      <ExportSheet />
       <PythonSetup />
       <Toasts />
     </div>
@@ -148,7 +152,18 @@ function Toasts() {
     <div className="toasts" role="status">
       {toasts.map((t) => (
         <div key={t.id} className={`toast card ${t.kind}`}>
-          {t.text}
+          <span>{t.text}</span>
+          {t.action && (
+            <button
+              className="btn ghost toast-action"
+              onClick={() => {
+                t.action!.run();
+                dismissToast(t.id);
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

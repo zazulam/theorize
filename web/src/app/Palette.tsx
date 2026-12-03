@@ -1,6 +1,7 @@
 // Command palette (⌘K) and go-to-file (⌘P).
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { openExport } from "./ExportSheet";
 import { closeDoc, createDoc, openDoc, restartHost, runDoc, toast, useApp } from "../engine/store";
 
 export interface Command {
@@ -25,6 +26,7 @@ export function commands(): Command[] {
       { title: "Run scratchpad", hint: "⌘⇧↵", run: () => runDoc(active) },
       { title: "Restart Python", run: () => restartHost(active) },
       { title: "Restart Python and run all", run: async () => { await restartHost(active); await runDoc(active); } },
+      { title: "Export as HTML…", hint: "⌘⇧E", run: () => openExport() },
       { title: "Close scratchpad", hint: "⌘W", run: () => closeDoc(active) },
     );
   }

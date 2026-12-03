@@ -1,7 +1,8 @@
 // The view area (product design §6.4): view tabs (or a grid), parameters, inspector.
 
-import { Grid2x2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Grid2x2, MoreHorizontal, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { copyViewImage, cursorByte, freezeView } from "./figures";
 import { engineSource } from "../engine/query";
 import { closeView, objectByName, runDoc, select, setViewKind, setViewState, useApp, type ViewTab } from "../engine/store";
 import { viewKind } from "../views/registry";
@@ -62,6 +63,47 @@ export function ViewArea() {
   );
 }
 
+/** ⋯ on a view in the view area: Freeze as figure (at the cursor), Copy as snapshot. */
+function ViewMenu({ v, ready }: { v: ViewTab; ready: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", h);
+    return () => window.removeEventListener("mousedown", h);
+  }, [open]);
+  const el = () => ref.current?.closest<HTMLElement>(".view") ?? null;
+  return (
+    <span className="embed-menu-wrap" ref={ref}>
+      <button className="icon-btn" title="More" aria-label="More" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <MoreHorizontal size={15} />
+      </button>
+      {open && (
+        <div className="embed-menu card" role="menu">
+          <button
+            role="menuitem"
+            disabled={!ready}
+            title="Keep this picture in the scratchpad, at the cursor, with a caption"
+            onClick={async () => {
+              setOpen(false);
+              const at = await cursorByte(v.doc);
+              await freezeView({ doc: v.doc, view: null, object: v.name, kind: v.kind, state: v.state, el: el(), at });
+            }}
+          >
+            Freeze as figure
+          </button>
+          <button role="menuitem" disabled={!ready} onClick={() => (setOpen(false), void copyViewImage(el()))}>
+            Copy as snapshot
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}
+
 export function OpenView({ v, height, bare }: { v: ViewTab; height?: number; bare?: boolean }) {
   const doc = useApp((s) => s.open[v.doc]);
   const obj = objectByName(doc, v.name);
@@ -82,23 +124,26 @@ export function OpenView({ v, height, bare }: { v: ViewTab; height?: number; bar
         bare={bare}
         linked={linked}
         actions={
-          obj && obj.views.filter((k) => viewKind(k)).length > 1 ? (
-            <select
-              className="field show-as"
-              aria-label="Show as"
-              title="Show as…"
-              value={v.kind}
-              onChange={(e) => setViewKind(v.id, e.target.value)}
-            >
-              {obj.views
-                .filter((k) => viewKind(k))
-                .map((k) => (
-                  <option key={k} value={k}>
-                    {viewKind(k)?.title ?? k}
-                  </option>
-                ))}
-            </select>
-          ) : undefined
+          <>
+            {obj && obj.views.filter((k) => viewKind(k)).length > 1 ? (
+              <select
+                className="field show-as"
+                aria-label="Show as"
+                title="Show as…"
+                value={v.kind}
+                onChange={(e) => setViewKind(v.id, e.target.value)}
+              >
+                {obj.views
+                  .filter((k) => viewKind(k))
+                  .map((k) => (
+                    <option key={k} value={k}>
+                      {viewKind(k)?.title ?? k}
+                    </option>
+                  ))}
+              </select>
+            ) : null}
+            {!bare && <ViewMenu v={v} ready={!!obj && !!viewKind(v.kind)} />}
+          </>
         }
         emptyAction={
           <button className="btn" onClick={() => runDoc(v.doc)}>

@@ -895,3 +895,151 @@ fn degrees_of(t: &serde_json::Value) -> Vec<u64> {
         .map(|c| c["degree"].as_u64().unwrap())
         .collect()
 }
+
+const NOTEBOOK: &[&str] = &[
+    "%load_ext theorize",
+    "%theorize attach scratch/notebook.md",
+    "import numpy as np\nmu = th.param(\"mu\", 0.3, -1, 1)\nF = th.VectorField(lambda x, y: (mu*x - y - x*(x**2 + y**2), x + mu*y - y*(x**2 + y**2)))",
+    "W = np.random.default_rng(0).standard_normal((40, 20))\nth.check(float(mu) > 0, label=\"mu is positive\")",
+    "cyc = th.limit_cycle(F, near=(0.5, 0))\nth.check.approx(cyc.radius(), float(mu)**0.5, tol=1e-3, label=\"radius = sqrt(mu)\")",
+];
+
+#[test]
+fn a_jupyter_kernel_acts_as_a_host() {
+    use std::io::{BufRead, Write};
+    let py = need_python!();
+    if !Command::new(&py)
+        .args(["-c", "import ipykernel, jupyter_client"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        eprintln!(
+            "skipping: ipykernel / jupyter_client are not installed in {}",
+            py.display()
+        );
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::init(tmp.path(), Some("nb")).unwrap();
+    ws.config.python.executable = Some(py.display().to_string());
+    let root = ws.root.clone();
+    let engine = std::sync::Arc::new(std::sync::Mutex::new(Engine::open(ws).unwrap()));
+    {
+        let engine = engine.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let _ = rt.block_on(theorize_engine::server::serve_all(engine, None, None));
+        });
+    }
+    let state = root.join(".theorize");
+    for _ in 0..200 {
+        if state.join("host.socket").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    // A real kernel (ipykernel), with the repo's `theorize` package importable.
+    let pkg = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../python");
+    let driver = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/jupyter_driver.py");
+    let mut child = Command::new(&py)
+        .arg(&driver)
+        .arg(&root)
+        .arg(&pkg)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut read_until = |marker: &str| -> Vec<String> {
+        let mut lines = Vec::new();
+        loop {
+            let mut l = String::new();
+            assert!(
+                out.read_line(&mut l).unwrap() > 0,
+                "driver exited: {lines:?}"
+            );
+            if l.trim() == marker {
+                return lines;
+            }
+            lines.push(l.trim().to_owned());
+        }
+    };
+    read_until("KERNEL READY");
+    for c in NOTEBOOK {
+        writeln!(stdin, "{c}\n#---").unwrap();
+    }
+    writeln!(stdin, "#END").unwrap();
+    let cells = read_until("BATCH DONE");
+    assert!(
+        !cells
+            .iter()
+            .any(|c| c.contains("ERROR") || c.contains("[theorize] couldn")),
+        "{cells:#?}"
+    );
+    assert!(
+        cells[1].contains("attached to scratch/notebook.md"),
+        "{cells:#?}"
+    );
+
+    // The notebook's cells are in the scratchpad, recorded as runs, with their objects.
+    let mut e = engine.lock().unwrap();
+    let doc = e
+        .open_document(&DocRef::Path {
+            path: "scratch/notebook.md".into(),
+        })
+        .unwrap();
+    let text = e.document_text(&doc).unwrap().to_owned();
+    assert_eq!(text.matches("```python {#c_").count(), 3, "{text}");
+    assert_eq!(e.object_by_name(&doc, "F").unwrap().ty.name, "VectorField");
+    let w = e.object_by_name(&doc, "W").unwrap();
+    assert!(
+        w.summary.contains("40×20") || w.summary.contains("40"),
+        "{}",
+        w.summary
+    );
+    assert!(
+        e.param_by_name(&doc, "mu").is_some(),
+        "the notebook's slider"
+    );
+    for label in ["mu is positive", "radius = sqrt(mu)"] {
+        assert_eq!(claim(&e, &doc, label).status, CheckStatus::Pass, "{label}");
+    }
+    let runs = e.records().runs(&doc, 20).unwrap();
+    assert_eq!(runs.len(), 3);
+    assert!(runs.iter().all(|r| r.label.as_deref() == Some("notebook")));
+
+    // The engine uses the kernel as the host: a query evaluates the notebook's own objects…
+    let wq = e
+        .query(&q(&w.id, "spectrum.density", serde_json::json!({})))
+        .unwrap();
+    match &wq.msg {
+        theorize_schema::protocol::EngineMsg::Result(r) => {
+            assert!(r.payload["histogram"].is_object(), "{}", r.payload)
+        }
+        m => panic!("{m:?}"),
+    }
+    // …moving the slider updates the kernel's value, and running the scratchpad runs its
+    // cells in the notebook's namespace.
+    let pid = e.param_by_name(&doc, "mu").unwrap().id.clone();
+    e.set_param(
+        &pid,
+        serde_json::from_value(serde_json::json!(0.5)).unwrap(),
+    )
+    .unwrap();
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(run.status, RunStatus::Ok);
+    assert_eq!(
+        claim(&e, &doc, "radius = sqrt(mu)").status,
+        CheckStatus::Pass
+    );
+    drop(e);
+    writeln!(stdin, "print(float(mu), round(cyc.radius(), 4))\n#END").unwrap();
+    let after = read_until("BATCH DONE");
+    assert!(
+        after[0].contains("0.5 0.7071"),
+        "the kernel saw the slider and the re-run: {after:?}"
+    );
+    drop(stdin);
+    let _ = child.wait();
+}
