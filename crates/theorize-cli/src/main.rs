@@ -89,6 +89,11 @@ enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    /// Quizzes on lessons: check and write one, or show the attempts.
+    Quiz {
+        #[command(subcommand)]
+        action: QuizAction,
+    },
     /// Courses and lessons in this workspace (`list` by default).
     Lessons {
         #[command(subcommand)]
@@ -99,6 +104,63 @@ enum Command {
         #[command(subcommand)]
         action: Option<EnvAction>,
     },
+}
+
+#[derive(clap::Subcommand)]
+enum QuizAction {
+    /// Check a quiz file (as written and with its solutions) and write it into quizzes/.
+    Write {
+        /// The lesson it tests (workspace path).
+        #[arg(long)]
+        lesson: String,
+        /// The quiz in Markdown.
+        file: PathBuf,
+        /// Rewrite this unsubmitted quiz instead of adding a new one.
+        #[arg(long)]
+        replace: Option<String>,
+    },
+    /// Quizzes on a lesson and their attempts.
+    History {
+        #[arg(long)]
+        lesson: String,
+    },
+}
+
+fn quiz_command(ws: Workspace, action: QuizAction) -> Result<ExitCode> {
+    let mut engine = Engine::open(ws)?;
+    match action {
+        QuizAction::Write {
+            lesson,
+            file,
+            replace,
+        } => {
+            let text = std::fs::read_to_string(&file)?;
+            match engine.write_quiz(&lesson, &text, replace.as_deref())? {
+                Ok(path) => {
+                    println!("{path}");
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(problems) => {
+                    for p in problems {
+                        println!("✗ {p}");
+                    }
+                    Ok(ExitCode::FAILURE)
+                }
+            }
+        }
+        QuizAction::History { lesson } => {
+            for q in engine.quizzes_of(&lesson) {
+                println!(
+                    "{}  {} questions, {} attempts{}",
+                    q.path,
+                    q.questions,
+                    q.attempts,
+                    q.best.map(|b| format!(", best {b}")).unwrap_or_default()
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
 }
 
 #[derive(clap::Subcommand)]
@@ -312,6 +374,7 @@ fn real_main() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         Command::Env { action } => env_command(workspace_for(cli.workspace.as_deref())?, action),
+        Command::Quiz { action } => quiz_command(workspace_for(cli.workspace.as_deref())?, action),
         Command::Lessons { action } => {
             lessons_command(workspace_for(cli.workspace.as_deref())?, action)
         }
