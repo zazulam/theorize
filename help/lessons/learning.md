@@ -8,7 +8,7 @@ related: [lessons/authoring]
 
 **Launcher → Lessons** creates a Lessons workspace with the courses Theorize ships:
 linear algebra, calculus and differential equations, abstract algebra, probability and
-the maths of machine learning, and transformers. Each starts from the beginning. Open it
+the maths of machine learning, transformers, and gradient boosting and tree ensembles. Each starts from the beginning. Open it
 again later to get new lessons; lessons you've worked in are left as they are.
 
 The **Lessons** panel lists the courses, their lessons and your progress (✓ done, ✗ not

@@ -25,7 +25,7 @@ with a computer that understands what you wrote:
   loss landscapes, all interactive and linked.
 - **Claims you can trust**: `check` a statement and Theorize tests it on every run, across
   parameter sliders and sweeps, and records the result.
-- **Lessons and quizzes**: five courses from first principles, with checked exercises,
+- **Lessons and quizzes**: six courses from first principles, with checked exercises,
   and quizzes your AI agent writes for you and adapts as you go.
 - **Your agent, in the loop**: Claude Code, Codex, Gemini CLI or any ACP/MCP agent can
   read, run, query and propose edits you review.
@@ -58,7 +58,7 @@ executable = "/path/to/venv/bin/python"   # or: packs = ["core", "torch", "sage"
   <img src="assets/readme/exercise.gif" width="880" alt="Answering an exercise: a wrong answer is marked, the right one turns the exercise done">
 </p>
 
-**Launcher → Lessons** creates a Lessons workspace with five courses, each starting
+**Launcher → Lessons** creates a Lessons workspace with six courses, each starting
 from the beginning:
 
 | Course | Lessons | From → to |
@@ -67,7 +67,8 @@ from the beginning:
 | Calculus and differential equations | 9 | functions and limits → phase planes |
 | Abstract algebra | 9 | symmetry → quotients, rings and characters |
 | Probability and the maths of machine learning | 9 | counting → backpropagation |
-| Transformers | 8 | embeddings → training a small transformer |
+| Transformers | 9 | tokens and learned embeddings → training a small transformer |
+| Gradient boosting and tree ensembles | 7 | decision trees → XGBoost, LightGBM and reading a model |
 
 Every lesson is live: change the examples, drag the sliders, add cells. Each exercise has
 an answer cell (replace `???`), a hidden check that marks it as you type without giving
@@ -102,7 +103,7 @@ you missed like an oral exam, and the next quiz leans into it.
 <td colspan="2"><img src="assets/readme/transformer.png" alt="A tiny transformer trained in a lesson, with its learned attention and model view"></td>
 </tr>
 <tr>
-<td colspan="2"><b>Machine learning.</b> Models, data and optimizers are objects too: loss slices, Hessian spectra, the edge of stability, equivariance tests. Here a small transformer learns to reverse sequences, and its attention shows how.</td>
+<td colspan="2"><b>Machine learning.</b> Models, data and optimizers are objects too: loss slices, Hessian spectra, the edge of stability, equivariance tests; tree ensembles from scikit-learn, XGBoost and LightGBM with their training curves, trees, partial dependence and per-prediction attributions. Here a small transformer learns to reverse sequences, and its attention shows how.</td>
 </tr>
 </table>
 
