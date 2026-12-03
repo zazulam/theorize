@@ -72,6 +72,9 @@ Select two runs and press **Compare**. The sheet reads from the older to the new
 
 ## From the command line
 
+The `theorize` command-line tool isn't installed with the app. Build it from a source
+checkout with [Rust](https://rustup.rs): `cargo install --locked --path crates/theorize-cli`.
+
 ```sh
 theorize runs doc.md                 # the newest 20 runs: number, ★, time, status, claims, label
 theorize runs doc.md --limit 50

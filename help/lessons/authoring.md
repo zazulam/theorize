@@ -75,6 +75,9 @@ the cell isn't run until `???` is gone).
 
 ## Checking a course
 
+With the `theorize` command-line tool (it isn't installed with the app: build it from a
+source checkout with `cargo install --locked --path crates/theorize-cli`):
+
 ```
 theorize lessons check linear-algebra
 ```

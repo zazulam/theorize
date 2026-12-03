@@ -6,9 +6,11 @@
 #   scripts/macos-release.sh --sign-only   # sign, skip notarization (for a local check)
 #
 # Needs: a "Developer ID Application" certificate in the login keychain, and (to
-# notarize) a notarytool profile, made once with
+# notarize) a notarytool profile, made once with an App Store Connect API key
+#   xcrun notarytool store-credentials theorize-notary --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER>
+# or with an Apple ID (it asks for an app-specific password from account.apple.com)
 #   xcrun notarytool store-credentials theorize-notary --apple-id <you@…> --team-id <TEAMID>
-# (it asks for an app-specific password from account.apple.com).
+# See RELEASING.md.
 #
 # Env: APPLE_SIGNING_IDENTITY (default: the first Developer ID Application identity),
 #      NOTARY_PROFILE (default: theorize-notary).

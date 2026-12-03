@@ -11,6 +11,11 @@ notebook's kernel becomes the Python side of one scratchpad.
 
 ## Set up once per workspace
 
+You need Jupyter itself (JupyterLab, Jupyter Notebook, or VS Code with its Jupyter
+extension) and the `theorize` command-line tool, which isn't installed with the app:
+build it from a source checkout with [Rust](https://rustup.rs),
+`cargo install --locked --path crates/theorize-cli`. Then:
+
 ```sh
 theorize env jupyter
 ```

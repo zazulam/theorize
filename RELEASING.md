@@ -5,11 +5,28 @@ Apple, so they open without Gatekeeper warnings.
 
 ## Once per machine
 
-1. The Developer ID Application certificate is in your login keychain
+1. The tools from [Build from source](README.md#build-from-source) (Xcode command line
+   tools, Rust, Node, `just` and the WebAssembly tools), plus the GitHub CLI for the
+   secrets and releases:
+
+   ```sh
+   brew install gh && gh auth login
+   ```
+
+2. The Developer ID Application certificate is in your login keychain
    (`security find-identity -v -p codesigning` lists it).
-2. Store notarization credentials in the keychain (asks for an app-specific password,
-   made at [account.apple.com](https://account.apple.com) → Sign-In and Security →
-   App-Specific Passwords):
+3. Store notarization credentials in the keychain under the profile `theorize-notary`.
+   With an App Store Connect API key (App Store Connect → Users and Access →
+   Integrations → Team Keys, Developer access; download its `.p8`):
+
+   ```sh
+   xcrun notarytool store-credentials theorize-notary \
+     --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <issuer ID>
+   ```
+
+   Or with your Apple ID and an app-specific password (made at
+   [account.apple.com](https://account.apple.com) → Sign-In and Security →
+   App-Specific Passwords; the command asks for it):
 
    ```sh
    xcrun notarytool store-credentials theorize-notary \
@@ -39,26 +56,28 @@ secrets (Settings → Secrets and variables → Actions):
 | `APPLE_CERTIFICATE_PASSWORD` | the password you gave the `.p12` |
 | `APPLE_SIGNING_IDENTITY` | `Developer ID Application: Your Name (TEAMID)` |
 | `APPLE_TEAM_ID` | your 10-character Team ID |
-| `APPLE_ID` | your Apple ID email (for notarization) |
-| `APPLE_PASSWORD` | an app-specific password for it, from [account.apple.com](https://account.apple.com) |
+| `APPLE_API_ISSUER` | the App Store Connect API key's issuer ID (for notarization) |
+| `APPLE_API_KEY` | the key's ID |
+| `APPLE_API_KEY_P8` | the contents of its `.p8` file |
 
-Instead of `APPLE_ID`/`APPLE_PASSWORD`, an App Store Connect API key works too:
-`APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_P8` (the `.p8` file's contents).
+Instead of the API key, an Apple ID works too: `APPLE_ID` (the email) and
+`APPLE_PASSWORD` (an app-specific password from [account.apple.com](https://account.apple.com)).
 
-Setting the certificate from a terminal (the value never touches the repository):
+Setting them from a terminal (the values never touch the repository):
 
 ```sh
 base64 -i ~/Desktop/DeveloperID.p12 | gh secret set APPLE_CERTIFICATE
 gh secret set APPLE_CERTIFICATE_PASSWORD   # prompts for the value
-gh secret set APPLE_ID
-gh secret set APPLE_PASSWORD
+gh secret set APPLE_API_ISSUER
+gh secret set APPLE_API_KEY
+gh secret set APPLE_API_KEY_P8 < AuthKey_<KEYID>.p8
 ```
 
 **Actions → release → Run workflow** does a dry run (build, sign, notarize; the DMG is
 kept as an artifact). Pushing a tag (`git tag v0.1.0 && git push origin v0.1.0`) makes the
 draft release.
 
-Delete the exported `.p12` and `.p8` files once they're stored as secrets. The repository
+Delete the exported `.p12` once it's stored as a secret, and keep the `.p8` somewhere safer than Downloads (a password manager). The repository
 ignores those file types and scans for secrets, but they're best not left lying around.
 
 ## Checking a build

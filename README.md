@@ -153,10 +153,14 @@ The engine looks for Python in this order:
 
 ### Agents from the terminal
 
+The app doesn't put a `theorize` command on your PATH. To use it from a terminal, build it
+from a source checkout (you need [Rust](https://rustup.rs); see
+[Build from source](#build-from-source) for the rest):
+
 ```sh
-cargo build --release -p theorize-cli
-target/release/theorize init my-ideas && cd my-ideas
-../target/release/theorize mcp install          # writes .mcp.json for Claude Code
+cargo install --locked --path crates/theorize-cli   # installs ~/.cargo/bin/theorize
+theorize init my-ideas && cd my-ideas
+theorize mcp install                                 # writes .mcp.json for Claude Code
 ```
 
 The agent can then read scratchpads, add cells and claims, run them, query objects, render views to images with a precise description of what they show, move params and sweep them. Edits arrive as **proposals** you review, each previewed with the claims it would make pass or fail:
@@ -178,14 +182,24 @@ proposals and permission prompts.
 
 ## Build from source
 
-You need [Rust](https://rustup.rs) (stable), [Node](https://nodejs.org) 22+,
-[just](https://just.systems), and the WebAssembly tools:
+On macOS 13+ with [Homebrew](https://brew.sh):
 
 ```sh
+xcode-select --install                     # Apple's compilers, codesign, notarytool
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # Rust (stable)
+brew install node just uv                  # Node 22+, the task runner, Python environments
 rustup target add wasm32-unknown-unknown
 cargo install tauri-cli --version "^2" --locked
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 cd web && npm ci && cd ..
+```
+
+`just e2e` also drives [Google Chrome](https://www.google.com/chrome/), which must be
+installed. If you'll commit, turn on the secret scan as well:
+
+```sh
+brew install gitleaks
+git config core.hooksPath .githooks        # refuses commits that add secrets
 ```
 
 Then:
@@ -200,7 +214,7 @@ just build    # the CLI: target/release/theorize
 Chrome against a real engine, and `just check` the lints. Signed, notarized releases:
 see [RELEASING.md](RELEASING.md).
 
-For the web UI in a browser: `theorize serve --http 127.0.0.1:7357` in a workspace,
+For the web UI in a browser (with `theorize` installed as above): `theorize serve --http 127.0.0.1:7357` in a workspace,
 `cd web && npx vite`, then open
 `http://localhost:5173/?ws=ws://127.0.0.1:7357&token=$(cat .theorize/engine.token)`.
 

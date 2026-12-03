@@ -30,6 +30,9 @@ sure a view is exported as you see it, scroll it into view first, or freeze it a
 
 ## From the command line
 
+The `theorize` command-line tool isn't installed with the app. Build it from a source
+checkout with [Rust](https://rustup.rs): `cargo install --locked --path crates/theorize-cli`.
+
 ```sh
 theorize export doc.md                 # runs it, writes export/doc.html
 theorize export doc.md --code          # with the code cells
