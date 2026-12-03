@@ -394,7 +394,7 @@ impl Engine {
                             CellOutput::Rich { .. } => {}
                         }
                     }
-                    if opts.code {
+                    if opts.code && c.options.hide != theorize_schema::document::HidePolicy::Code {
                         let lang = serde_json::to_value(&c.lang)
                             .ok()
                             .and_then(|v| v.as_str().map(str::to_owned))
@@ -433,6 +433,27 @@ impl Engine {
                             writeln!(body, r#"<figure class="view missing"><div>{} (not exported: export from the app to include it)</div></figure>"#, escape(&caption)).ok()
                         }
                     };
+                }
+                Block::Exercise(x) => {
+                    let title = x
+                        .title
+                        .as_deref()
+                        .map(|t| format!(": {}", escape(t)))
+                        .unwrap_or_default();
+                    writeln!(body, r#"<section class="exercise"><div class="ex-title">Exercise{title}</div>{}</section>"#, prose_html(&x.body, &dollar_spans(&x.body))).ok();
+                }
+                Block::Hint(n) | Block::Solution(n) => {
+                    let what = if matches!(block, Block::Hint(_)) {
+                        "Hint"
+                    } else {
+                        "Solution"
+                    };
+                    writeln!(
+                        body,
+                        r#"<details class="ex-note"><summary>{what}</summary>{}</details>"#,
+                        prose_html(&n.body, &dollar_spans(&n.body))
+                    )
+                    .ok();
                 }
                 Block::Figure(f) => {
                     let snap = f
@@ -563,6 +584,10 @@ pre.error { margin: 6px 0 0; padding: 6px 14px; color: var(--coral); border-left
 figure { margin: 1.6em 0; text-align: center; }
 figure img { max-width: 100%; border-radius: 6px; border: 1px solid var(--rule); background: #15171b; }
 figcaption { color: var(--muted); font-size: 15px; margin-top: 6px; }
+.exercise { margin: 22px 0 8px; padding: 10px 16px; border: 1px solid var(--rule); border-left: 3px solid var(--accent, #7aa2d4); border-radius: 6px; }
+.exercise .ex-title { font-weight: 600; margin-bottom: 4px; }
+.ex-note { margin: 6px 0; padding: 4px 16px; color: var(--muted); }
+.ex-note summary { cursor: pointer; }
 figcaption p { margin: 0; }
 figure.missing > div { padding: 28px; border: 1px dashed var(--rule); border-radius: 6px; color: var(--muted); font-size: 15px; }
 .tex.display { display: block; margin: 0.8em 0; overflow-x: auto; overflow-y: hidden; }

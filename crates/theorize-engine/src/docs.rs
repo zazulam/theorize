@@ -8,9 +8,9 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use theorize_schema::document::{
-    Binding, Block, CellBlock, CellLang, CellOptions, Diagnostic, Document, FigureBlock,
-    HidePolicy, MathSpan, MathSyntax, ProseBlock, RunPolicy, Severity, TextEdit, TextRange,
-    ViewBlock,
+    Binding, Block, CellBlock, CellLang, CellOptions, Diagnostic, Document, ExerciseBlock,
+    ExerciseNote, FigureBlock, HidePolicy, MathSpan, MathSyntax, ProseBlock, RunPolicy, Severity,
+    TextEdit, TextRange, ViewBlock,
 };
 use theorize_schema::{CellId, DOCUMENT_FORMAT, DocId, FigureId, ViewId};
 
@@ -92,6 +92,7 @@ pub fn index(path: &str, text: &str) -> Indexed {
     };
 
     let mut blocks = Vec::new();
+    let mut exercises: Vec<String> = Vec::new();
     let mut prose_start: Option<usize> = None;
     let lines = Lines::new(text, body_start);
     let mut it = lines.peekable();
@@ -199,6 +200,8 @@ pub fn index(path: &str, text: &str) -> Indexed {
                     end: src_end,
                 },
                 by: attrs.get("by").map(str::to_owned),
+                answer_for: attrs.get("answer").map(str::to_owned),
+                check_for: attrs.get("check").map(str::to_owned),
                 defines: vec![],
                 reads: vec![],
             }));
@@ -285,6 +288,48 @@ pub fn index(path: &str, text: &str) -> Indexed {
                         state,
                         range,
                     }));
+                }
+                "exercise" => {
+                    let id = match &attrs.id {
+                        Some(id) => id.clone(),
+                        None => {
+                            diags.push(diag(
+                                Severity::Warning,
+                                "an exercise needs a name: `::: exercise {#name}`".into(),
+                                Some(range),
+                            ));
+                            format!("exercise-{}", exercises.len() + 1)
+                        }
+                    };
+                    if exercises.contains(&id) {
+                        diags.push(diag(
+                            Severity::Error,
+                            format!("two exercises are named `{id}`"),
+                            Some(range),
+                        ));
+                    }
+                    exercises.push(id.clone());
+                    blocks.push(Block::Exercise(ExerciseBlock {
+                        id,
+                        title: attrs.get("title").map(str::to_owned),
+                        body: body.trim().to_owned(),
+                        range,
+                    }));
+                }
+                "hint" | "solution" => {
+                    let note = ExerciseNote {
+                        exercise: attrs
+                            .get("for")
+                            .map(str::to_owned)
+                            .or_else(|| exercises.last().cloned()),
+                        body: body.trim().to_owned(),
+                        range,
+                    };
+                    blocks.push(if kind == "hint" {
+                        Block::Hint(note)
+                    } else {
+                        Block::Solution(note)
+                    });
                 }
                 _ => {
                     let id = attrs
@@ -477,7 +522,7 @@ fn parse_directive_open(line: &str) -> Option<(&str, &str)> {
         .split_once(|c: char| c.is_whitespace() || c == '{')
         .map(|(k, _)| (k, &rest[k.len()..]))
         .unwrap_or((rest, ""));
-    if kind != "view" && kind != "figure" {
+    if !matches!(kind, "view" | "figure" | "exercise" | "hint" | "solution") {
         return None;
     }
     let after = after.trim();
@@ -711,6 +756,9 @@ mod tests {
                 Block::Cell(_) => "cell",
                 Block::View(_) => "view",
                 Block::Figure(_) => "figure",
+                Block::Exercise(_) => "exercise",
+                Block::Hint(_) => "hint",
+                Block::Solution(_) => "solution",
             })
             .collect();
         assert_eq!(

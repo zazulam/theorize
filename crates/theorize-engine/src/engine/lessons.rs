@@ -1,0 +1,399 @@
+//! Lessons: courses of lesson documents with checked exercises.
+//!
+//! A course is a folder with a `course.toml`:
+//!
+//! ```toml
+//! title = "Linear algebra"
+//! summary = "Vectors, matrices as maps, eigenvalues"
+//! order = 1
+//! lessons = ["01-vectors.md", "02-matrices.md"]
+//! ```
+//!
+//! Each lesson is an ordinary document with `::: exercise {#name}` blocks, an answer cell
+//! (`answer=name`, starting with the placeholder `???`) and check cells (`check=name`).
+//! An exercise's status comes from its check cells' current claims.
+
+use super::Engine;
+use crate::error::Result;
+use theorize_schema::DocId;
+use theorize_schema::document::Block;
+use theorize_schema::protocol::{Course, DocRef, ExerciseProgress, ExerciseStatus, Lesson};
+use theorize_schema::records::CheckStatus;
+
+#[derive(serde::Deserialize)]
+struct CourseFile {
+    title: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    order: Option<i64>,
+    #[serde(default)]
+    lessons: Vec<String>,
+}
+
+impl Engine {
+    /// Courses under the workspace's `courses/` folder, in `order`, with progress.
+    pub fn lessons(&mut self) -> Result<Vec<Course>> {
+        let root = self.workspace().root.join("courses");
+        let Ok(dirs) = std::fs::read_dir(&root) else {
+            return Ok(vec![]);
+        };
+        let mut found: Vec<(i64, String, CourseFile)> = Vec::new();
+        for d in dirs.flatten() {
+            let f = d.path().join("course.toml");
+            let Ok(text) = std::fs::read_to_string(&f) else {
+                continue;
+            };
+            match toml::from_str::<CourseFile>(&text) {
+                Ok(c) => found.push((
+                    c.order.unwrap_or(i64::MAX),
+                    d.file_name().to_string_lossy().into_owned(),
+                    c,
+                )),
+                Err(e) => tracing::warn!("{}: {e}", f.display()),
+            }
+        }
+        found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        let mut out = Vec::new();
+        for (_, dir, c) in found {
+            let path = format!("courses/{dir}");
+            let mut lessons = Vec::new();
+            for l in &c.lessons {
+                let lp = format!("{path}/{l}");
+                match self.open_document(&DocRef::Path { path: lp.clone() }) {
+                    Ok(id) => {
+                        let title = self
+                            .document(&id)
+                            .map(|d| d.title.clone())
+                            .unwrap_or_default();
+                        lessons.push(Lesson {
+                            exercises: self.exercise_progress(&id),
+                            path: lp,
+                            title,
+                            doc: Some(id),
+                        });
+                    }
+                    Err(_) => lessons.push(Lesson {
+                        title: l.trim_end_matches(".md").to_owned(),
+                        path: lp,
+                        doc: None,
+                        exercises: vec![],
+                    }),
+                }
+            }
+            out.push(Course {
+                path,
+                title: c.title,
+                summary: c.summary,
+                lessons,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Each exercise of a document and where the learner is with it.
+    pub fn exercise_progress(&self, doc: &DocId) -> Vec<ExerciseProgress> {
+        let Some(d) = self.document(doc) else {
+            return vec![];
+        };
+        let checks = self.checks(doc);
+        let cells: Vec<_> = d
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Cell(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        d.blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Exercise(x) => Some(x),
+                _ => None,
+            })
+            .map(|x| {
+                let unanswered = cells
+                    .iter()
+                    .any(|c| c.answer_for.as_deref() == Some(&x.id) && c.source.contains("???"));
+                let check_cells: Vec<_> = cells
+                    .iter()
+                    .filter(|c| c.check_for.as_deref() == Some(&x.id))
+                    .map(|c| &c.id)
+                    .collect();
+                let claims: Vec<_> = checks
+                    .iter()
+                    .filter(|c| check_cells.contains(&&c.cell))
+                    .collect();
+                let status = if unanswered || claims.is_empty() {
+                    ExerciseStatus::Todo
+                } else if claims.iter().all(|c| c.status == CheckStatus::Pass) {
+                    ExerciseStatus::Done
+                } else if claims.iter().any(|c| c.status == CheckStatus::Stale) {
+                    ExerciseStatus::Todo
+                } else {
+                    ExerciseStatus::Wrong
+                };
+                ExerciseProgress {
+                    id: x.id.clone(),
+                    title: x.title.clone(),
+                    status,
+                }
+            })
+            .collect()
+    }
+}
+
+/// A lesson's text with each answer cell's `???` replaced by the code of its exercise's
+/// solution (the first fenced block in `::: solution`). Also returns what's missing:
+/// exercises without an answer cell, a check cell or a solution with code.
+pub fn solved_text(path: &str, text: &str) -> (String, Vec<String>) {
+    let ix = crate::docs::index(path, text);
+    let d = &ix.doc;
+    let mut problems = Vec::new();
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    for b in &d.blocks {
+        let Block::Exercise(x) = b else { continue };
+        let answer = d.blocks.iter().find_map(|b| match b {
+            Block::Cell(c) if c.answer_for.as_deref() == Some(&x.id) => Some(c),
+            _ => None,
+        });
+        let has_check = d
+            .blocks
+            .iter()
+            .any(|b| matches!(b, Block::Cell(c) if c.check_for.as_deref() == Some(&x.id)));
+        let code = d.blocks.iter().find_map(|b| match b {
+            Block::Solution(n) if n.exercise.as_deref() == Some(&x.id) => first_fence(&n.body),
+            _ => None,
+        });
+        if !has_check {
+            problems.push(format!(
+                "exercise `{}` has no check cell (`check={}`)",
+                x.id, x.id
+            ));
+        }
+        match (answer, code) {
+            (None, _) => problems.push(format!(
+                "exercise `{}` has no answer cell (`answer={}`)",
+                x.id, x.id
+            )),
+            (Some(c), _) if !c.source.contains("???") => problems.push(format!(
+                "exercise `{}`: its answer cell should start with the placeholder ???",
+                x.id
+            )),
+            (Some(_), None) => problems.push(format!(
+                "exercise `{}`: its solution has no code block to check",
+                x.id
+            )),
+            (Some(c), Some(code)) => {
+                let mut code = code;
+                if !code.ends_with('\n') {
+                    code.push('\n');
+                }
+                edits.push((c.source_range.start, c.source_range.end, code));
+            }
+        }
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut out = text.to_owned();
+    for (s, e, t) in edits {
+        out.replace_range(s..e, &t);
+    }
+    (out, problems)
+}
+
+fn first_fence(md: &str) -> Option<String> {
+    let mut lines = md.lines();
+    while let Some(l) = lines.next() {
+        let t = l.trim_start();
+        if t.starts_with("```") {
+            let mut body = String::new();
+            for l in lines.by_ref() {
+                if l.trim_start().starts_with("```") {
+                    return Some(body);
+                }
+                body.push_str(l);
+                body.push('\n');
+            }
+            return Some(body);
+        }
+    }
+    None
+}
+
+/// One lesson's result from [`check_lessons`].
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LessonCheck {
+    pub path: String,
+    pub exercises: usize,
+    pub problems: Vec<String>,
+}
+
+/// Check every lesson of the courses in `root`: as written (no cell errors, every claim
+/// outside exercises passes, exercises wait for an answer) and with the solutions filled
+/// in (every exercise done). Works on copies in a temporary folder; `root` isn't touched.
+pub fn check_lessons(
+    root: &std::path::Path,
+    mut progress: impl FnMut(&str),
+) -> Result<Vec<LessonCheck>> {
+    use theorize_schema::records::ExecStatus;
+    let tmp = std::env::temp_dir().join(format!("theorize-lessons-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let (plain, solved) = (tmp.join("as-written"), tmp.join("solved"));
+    copy_tree(root, &plain)?;
+    copy_tree(root, &solved)?;
+    let mut setup = Engine::open(crate::workspace::Workspace::open(&plain)?)?;
+    let courses = setup.lessons()?;
+    drop(setup);
+    let mut reports = Vec::new();
+    let mut fixes: Vec<(String, Vec<String>)> = Vec::new();
+    for l in courses.iter().flat_map(|c| &c.lessons) {
+        let mut problems = Vec::new();
+        match std::fs::read_to_string(plain.join(&l.path)) {
+            Ok(text) => {
+                let (s, p) = solved_text(&l.path, &text);
+                std::fs::write(solved.join(&l.path), s)?;
+                problems = p;
+            }
+            Err(e) => problems.push(format!("can't read it: {e}")),
+        }
+        fixes.push((l.path.clone(), problems));
+    }
+    for (pass, dir) in [("as written", &plain), ("solved", &solved)] {
+        let mut engine = Engine::open(crate::workspace::Workspace::open(dir)?)?;
+        for (path, problems) in fixes.iter_mut() {
+            progress(&format!("{path} ({pass})"));
+            let id = match engine.open_document(&DocRef::Path { path: path.clone() }) {
+                Ok(id) => id,
+                Err(e) => {
+                    problems.push(format!("{pass}: {e}"));
+                    continue;
+                }
+            };
+            for d in engine.diagnostics(&id) {
+                if d.severity == theorize_schema::document::Severity::Error {
+                    problems.push(format!("{pass}: {}", d.message));
+                }
+            }
+            let run = match engine.run_document(&id) {
+                Ok(r) => r,
+                Err(e) => {
+                    problems.push(format!("{pass}: run failed: {e}"));
+                    continue;
+                }
+            };
+            let doc = engine.document(&id).cloned();
+            let line_of = |cell: &theorize_schema::CellId| {
+                doc.as_ref()
+                    .and_then(|d| {
+                        d.blocks.iter().find_map(|b| match b {
+                            Block::Cell(c) if &c.id == cell => Some(c.range.start),
+                            _ => None,
+                        })
+                    })
+                    .map(|off| {
+                        engine
+                            .document_text(&id)
+                            .map(|t| t[..off].lines().count() + 1)
+                            .unwrap_or(0)
+                    })
+                    .unwrap_or(0)
+            };
+            let exercise_cells: Vec<theorize_schema::CellId> = doc
+                .iter()
+                .flat_map(|d| &d.blocks)
+                .filter_map(|b| match b {
+                    Block::Cell(c) if c.check_for.is_some() || c.answer_for.is_some() => {
+                        Some(c.id.clone())
+                    }
+                    _ => None,
+                })
+                .collect();
+            for e in engine.records().executions(&run.id)? {
+                if e.status == ExecStatus::Error {
+                    let msg = e
+                        .outputs
+                        .iter()
+                        .find_map(|o| match o {
+                            theorize_schema::records::CellOutput::Error { error } => {
+                                Some(format!("{}: {}", error.name, error.message))
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    problems.push(format!(
+                        "{pass}: cell at line {} failed: {msg}",
+                        line_of(&e.cell)
+                    ));
+                }
+            }
+            for c in engine.checks(&id) {
+                let in_exercise = exercise_cells.contains(&c.cell);
+                if c.status != CheckStatus::Pass && (pass == "solved" || !in_exercise) {
+                    problems.push(format!(
+                        "{pass}: claim “{}” (line {}) is {:?}{}",
+                        c.label,
+                        line_of(&c.cell),
+                        c.status,
+                        match (&c.lhs, &c.rhs) {
+                            (Some(l), Some(r)) => format!(": {l} vs {r}"),
+                            _ => c
+                                .message
+                                .as_deref()
+                                .map(|m| format!(": {m}"))
+                                .unwrap_or_default(),
+                        }
+                    ));
+                }
+            }
+            for x in engine.exercise_progress(&id) {
+                let want = if pass == "solved" {
+                    ExerciseStatus::Done
+                } else {
+                    ExerciseStatus::Todo
+                };
+                if x.status != want {
+                    problems.push(format!(
+                        "{pass}: exercise `{}` is {:?}, expected {:?}",
+                        x.id, x.status, want
+                    ));
+                }
+            }
+        }
+    }
+    for (path, problems) in fixes {
+        let exercises = std::fs::read_to_string(plain.join(&path))
+            .map(|t| {
+                crate::docs::index(&path, &t)
+                    .doc
+                    .blocks
+                    .iter()
+                    .filter(|b| matches!(b, Block::Exercise(_)))
+                    .count()
+            })
+            .unwrap_or(0);
+        reports.push(LessonCheck {
+            path,
+            exercises,
+            problems,
+        });
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(reports)
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)?.flatten() {
+        let name = e.file_name();
+        if name == ".theorize" || name == "export" || name == ".git" {
+            continue;
+        }
+        let p = e.path();
+        if p.is_dir() {
+            copy_tree(&p, &to.join(&name))?;
+        } else {
+            std::fs::copy(&p, to.join(&name))?;
+        }
+    }
+    Ok(())
+}

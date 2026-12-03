@@ -30,6 +30,7 @@ use tokio::sync::broadcast;
 
 mod agents;
 pub mod jupyter;
+pub mod lessons;
 mod python;
 pub use agents::Need;
 
@@ -270,6 +271,10 @@ impl Engine {
             }
             ClientMsg::DocList {} => EngineMsg::DocList {
                 docs: self.list_documents()?,
+            }
+            .into(),
+            ClientMsg::LessonsList {} => EngineMsg::Lessons {
+                courses: self.lessons()?,
             }
             .into(),
             ClientMsg::DocOpen { doc } => {
@@ -742,21 +747,39 @@ impl Engine {
 
         // Names a failed or skipped cell should have defined but didn't, this run.
         let mut missing: BTreeSet<String> = BTreeSet::new();
+        // Names only an unanswered exercise cell defines: their readers wait, not fail.
+        let mut waiting: BTreeSet<String> = BTreeSet::new();
         let mut any_error = false;
         for (seq, cell_id) in order.iter().enumerate() {
             let st = &self.docs[id];
             let cell = st.cell(cell_id).expect("planned cells exist").clone();
-            let upstream_failed = st
-                .analysis
-                .get(cell_id)
-                .is_some_and(|a| a.reads.iter().any(|n| missing.contains(n)));
+            let reads_missing = |set: &BTreeSet<String>| {
+                st.analysis
+                    .get(cell_id)
+                    .is_some_and(|a| a.reads.iter().any(|n| set.contains(n)))
+            };
+            let upstream_failed = reads_missing(&missing);
+            let upstream_waiting = reads_missing(&waiting);
+            let unanswered = cell.answer_for.is_some() && cell.source.contains("???");
             self.emit(EngineMsg::CellStatus {
                 doc: id.clone(),
                 cell: cell_id.clone(),
                 status: ExecStatus::Running,
             });
             let t0 = Instant::now();
-            let (status, outputs, defines) = if upstream_failed {
+            let (status, outputs, defines) = if unanswered {
+                (
+                    ExecStatus::Skipped,
+                    vec![text_out("waiting for your answer: replace ??? and run")],
+                    vec![],
+                )
+            } else if upstream_failed && upstream_waiting && cell.check_for.is_some() {
+                (
+                    ExecStatus::Skipped,
+                    vec![text_out("waiting for your answer")],
+                    vec![],
+                )
+            } else if upstream_failed {
                 (
                     ExecStatus::Skipped,
                     vec![text_out("skipped: a cell it depends on failed")],
@@ -772,9 +795,18 @@ impl Engine {
             if status == ExecStatus::Error {
                 any_error = true;
             }
+            if unanswered {
+                // `???` rarely parses, so take the names from the assignments' left sides too.
+                let mut names = assigned_names(&cell.source);
+                if let Some(a) = self.docs[id].analysis.get(cell_id) {
+                    names.extend(a.defines.iter().cloned());
+                }
+                missing.extend(names.iter().cloned());
+                waiting.extend(names);
+            }
             if status == ExecStatus::Error
                 || (status == ExecStatus::Skipped
-                    && (upstream_failed || cell.lang == CellLang::Python))
+                    && (upstream_failed || unanswered || cell.lang == CellLang::Python))
             {
                 let st = &self.docs[id];
                 for n in st
@@ -1610,6 +1642,12 @@ fn analyse(st: &mut DocState) {
     let cells: Vec<CellBlock> = st.cells().cloned().collect();
     for c in &cells {
         let a = match c.lang {
+            // An exercise answer still holding `???`: not run, and not an error.
+            _ if c.answer_for.is_some() && c.source.contains("???") => CellAnalysis {
+                defines: assigned_names(&c.source).into_iter().collect(),
+                reads: Default::default(),
+                diags: vec![],
+            },
             CellLang::Th => {
                 let s = native::analyse_cell(&c.source);
                 let diags = s
@@ -1756,6 +1794,37 @@ fn plan(st: &DocState, roots: &[CellId], with_descendants: bool) -> Vec<CellId> 
                 if *d == 0 {
                     ready.insert((pos[k], k));
                 }
+            }
+        }
+    }
+    out
+}
+
+/// Names assigned at the start of a line (`x = …`, `f(x) = …`, `a, b = …`), for cells
+/// that don't parse yet.
+fn assigned_names(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in src.lines() {
+        let t = line.trim_start();
+        if t.starts_with('#') || t.starts_with("//") {
+            continue;
+        }
+        let Some(eq) = t.find('=') else { continue };
+        if t[eq + 1..].starts_with('=')
+            || (eq > 0 && matches!(t.as_bytes()[eq - 1], b'<' | b'>' | b'!' | b'~'))
+        {
+            continue;
+        }
+        let lhs = t[..eq].split('(').next().unwrap_or("");
+        for part in lhs.split(',') {
+            let p = part.trim().trim_matches(|c| c == '(' || c == ')');
+            if !p.is_empty()
+                && p.chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && p.chars().all(|c| c.is_alphanumeric() || c == '_')
+            {
+                out.push(p.to_owned());
             }
         }
     }

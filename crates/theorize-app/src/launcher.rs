@@ -181,8 +181,10 @@ fn strip_ids(text: &str) -> String {
             continue;
         }
         let mut l = line.to_owned();
+        // Only engine IDs (`c_…`, `v_…`, `f_…`): exercise names (`{#sum}`) stay.
         if let (Some(a), Some(b)) = (l.find("{#"), l.find('}'))
             && b > a
+            && ["c_", "v_", "f_"].iter().any(|p| l[a + 2..].starts_with(p))
         {
             let inner = &l[a + 2..b];
             let rest: String = inner
@@ -208,8 +210,60 @@ fn strip_ids(text: &str) -> String {
     out
 }
 
+/// The bundled courses (`lessons/` in the repository, embedded by build.rs).
+mod bundled_lessons {
+    include!(concat!(env!("OUT_DIR"), "/lessons.rs"));
+}
+
+/// Create the Lessons workspace in `dest/lessons`, or bring an existing one up to date:
+/// new lessons are added and course files refreshed; lessons already there (with your
+/// answers) are left alone. Returns its path.
+#[tauri::command]
+pub fn create_lessons(dest: String) -> Result<String, String> {
+    let root = Path::new(&dest).join("lessons");
+    let ws = if root.join("theorize.toml").exists() {
+        Workspace::open(&root).map_err(|e| e.to_string())?
+    } else {
+        let ws = Workspace::init(&root, Some("Lessons")).map_err(|e| e.to_string())?;
+        let cfg = ws.root.join("theorize.toml");
+        let mut toml = std::fs::read_to_string(&cfg).map_err(|e| e.to_string())?;
+        toml.push_str("\n[python]\npacks = [\"core\", \"torch\"]\n");
+        std::fs::write(&cfg, toml).map_err(|e| e.to_string())?;
+        ws
+    };
+    for (rel, text) in bundled_lessons::FILES {
+        let p = ws.root.join(rel);
+        if p.exists() && !rel.ends_with("course.toml") {
+            continue;
+        }
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&p, strip_ids(text)).map_err(|e| e.to_string())?;
+    }
+    Ok(ws.root.display().to_string())
+}
+
+/// The original text of a bundled lesson (to reset an exercise or a whole lesson).
+#[tauri::command]
+pub fn lesson_original(path: String) -> Option<String> {
+    bundled_lessons::FILES
+        .iter()
+        .find(|(p, _)| *p == path)
+        .map(|(_, t)| strip_ids(t))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn exercise_names_survive_copying() {
+        let t = "::: exercise {#sum title=\"A\"}\n:::\n```th {#c_01Y answer=sum}\ns = ???\n```\n";
+        let s = super::strip_ids(t);
+        assert!(s.contains("{#sum title=\"A\"}"), "{s}");
+        assert!(s.contains("```th {answer=sum}"), "{s}");
+        assert!(!super::bundled_lessons::FILES.is_empty());
+    }
+
     #[test]
     fn examples_get_fresh_ids() {
         let t = "---\nid: doc_01X\ntheorize: 1\n---\n# T\n\n```th {#c_01Y name=\"s\"}\nx = 1\n```\n\n::: view {#v_01Z of=\"F\" kind=\"phase\"}\n:::\n";

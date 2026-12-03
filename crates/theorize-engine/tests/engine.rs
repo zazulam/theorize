@@ -628,3 +628,43 @@ fn run_history_figures_and_html_export() {
         "{path}"
     );
 }
+
+#[test]
+fn lesson_exercises_wait_then_check_the_answer() {
+    use theorize_schema::protocol::ExerciseStatus;
+    let text = "# L\n\n::: exercise {#sum title=\"Add\"}\nCompute $2 + 3$ as `s`.\n:::\n\n```th {answer=sum}\ns = ???\n```\n\n```th {check=sum hide=code}\ncheck s == 5 \"s is 2 + 3\"\n```\n\n::: hint\nCount.\n:::\n\n::: solution\n```th\ns = 5\n```\n:::\n";
+    let (_tmp, mut e, doc) = setup(text);
+    assert!(e.diagnostics(&doc).is_empty(), "{:?}", e.diagnostics(&doc));
+    let run = e.run_document(&doc).unwrap();
+    assert_eq!(
+        run.status,
+        RunStatus::Ok,
+        "an unanswered exercise isn't an error"
+    );
+    let ex = e.records().executions(&run.id).unwrap();
+    assert!(ex.iter().all(|x| x.status == ExecStatus::Skipped));
+    assert_eq!(e.exercise_progress(&doc)[0].status, ExerciseStatus::Todo);
+
+    let answer = |e: &mut Engine, v: &str| {
+        let text = e.document_text(&doc).unwrap().to_owned();
+        let at = text.find("s = ").unwrap();
+        let end = at + text[at..].find('\n').unwrap();
+        let hash = e.document(&doc).unwrap().hash.clone();
+        let edit = TextEdit {
+            range: theorize_schema::document::TextRange { start: at, end },
+            text: format!("s = {v}"),
+        };
+        e.edit_document(&doc, &[edit], &hash).unwrap();
+    };
+    answer(&mut e, "6");
+    assert_eq!(e.exercise_progress(&doc)[0].status, ExerciseStatus::Wrong);
+    answer(&mut e, "2 + 3");
+    assert_eq!(e.exercise_progress(&doc)[0].status, ExerciseStatus::Done);
+
+    let (solved, problems) = theorize_engine::engine::lessons::solved_text("l.md", text);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(
+        solved.contains("```th {answer=sum}\ns = 5\n```"),
+        "{solved}"
+    );
+}

@@ -300,6 +300,19 @@
       ]
     },
     {
+      "description": "The workspace's courses (`courses/*/course.toml`) and progress (`lessons`).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "lessons.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
       "description": "Export the document as one HTML file (default `export/<name>.html`); `views` are\nbase64 PNGs of the live views by view ID (`doc.exported`).",
       "type": "object",
       "properties": {

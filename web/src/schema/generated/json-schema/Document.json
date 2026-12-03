@@ -130,18 +130,76 @@
           "required": [
             "kind"
           ]
+        },
+        {
+          "description": "`::: exercise {#name title=\"…\"}`: a lesson exercise's prompt.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "exercise"
+            }
+          },
+          "$ref": "#/$defs/ExerciseBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "`::: hint`: a hint for the exercise before it (or `for=\"name\"`), shown on request.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hint"
+            }
+          },
+          "$ref": "#/$defs/ExerciseNote",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "`::: solution`: a worked solution, shown on request. Its first code fence is the\nanswer cell's source when lessons are checked (`theorize lessons check`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "solution"
+            }
+          },
+          "$ref": "#/$defs/ExerciseNote",
+          "required": [
+            "kind"
+          ]
         }
       ]
     },
     "CellBlock": {
       "type": "object",
       "properties": {
+        "answer_for": {
+          "description": "`answer=name`: the learner's answer to an exercise. While its source still holds\nthe placeholder `???` it isn't run, and the exercise's checks wait.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "by": {
           "description": "Set while an agent-written cell is unreviewed (`by=\"agent:…\"`).",
           "type": [
             "string",
             "null"
           ]
+        },
+        "check_for": {
+          "description": "`check=name`: claims that decide an exercise.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "defines": {
           "description": "From static analysis; not stored in the file.",
@@ -238,6 +296,57 @@
     "DocId": {
       "description": "Document (`doc_`), stored in front matter.",
       "type": "string"
+    },
+    "ExerciseBlock": {
+      "description": "A lesson exercise (lessons; data model §3.6). The learner fills in the cell marked\n`answer=name`; cells marked `check=name` (usually `hide=code`) hold the claims that\ndecide it.",
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "The prompt (Markdown).",
+          "type": "string"
+        },
+        "id": {
+          "description": "Author-chosen name, unique in the document (`det-2x2`).",
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "body",
+        "range"
+      ]
+    },
+    "ExerciseNote": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "Markdown.",
+          "type": "string"
+        },
+        "exercise": {
+          "description": "The exercise it belongs to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        }
+      },
+      "required": [
+        "body",
+        "range"
+      ]
     },
     "FigureBlock": {
       "type": "object",

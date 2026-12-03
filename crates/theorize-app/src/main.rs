@@ -294,6 +294,8 @@ fn main() {
             launcher::recent_workspaces,
             launcher::create_workspace,
             launcher::create_example,
+            launcher::create_lessons,
+            launcher::lesson_original,
             launcher::python_status,
             launcher::python_install,
         ])

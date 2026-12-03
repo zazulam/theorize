@@ -89,11 +89,90 @@ enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    /// Courses and lessons in this workspace (`list` by default).
+    Lessons {
+        #[command(subcommand)]
+        action: Option<LessonsAction>,
+    },
     /// The Python environment that runs Python cells (`status` by default).
     Env {
         #[command(subcommand)]
         action: Option<EnvAction>,
     },
+}
+
+#[derive(clap::Subcommand)]
+enum LessonsAction {
+    /// Each course's lessons and your progress through their exercises.
+    List,
+    /// For lesson authors: run every lesson as written and with its solutions filled in,
+    /// and report anything that fails (works on copies; your answers aren't touched).
+    Check {
+        /// Print the report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn lessons_command(ws: Workspace, action: Option<LessonsAction>) -> Result<ExitCode> {
+    use theorize_schema::protocol::ExerciseStatus;
+    match action.unwrap_or(LessonsAction::List) {
+        LessonsAction::List => {
+            let mut engine = Engine::open(ws)?;
+            let courses = engine.lessons()?;
+            if courses.is_empty() {
+                println!("No courses here (a course is a folder in courses/ with a course.toml).");
+            }
+            for c in courses {
+                let (done, all) = c
+                    .lessons
+                    .iter()
+                    .flat_map(|l| &l.exercises)
+                    .fold((0, 0), |(d, a), x| {
+                        (d + (x.status == ExerciseStatus::Done) as usize, a + 1)
+                    });
+                println!("{}  ({done}/{all} exercises)", c.title);
+                for l in &c.lessons {
+                    let marks: String = l
+                        .exercises
+                        .iter()
+                        .map(|x| match x.status {
+                            ExerciseStatus::Done => '✓',
+                            ExerciseStatus::Wrong => '✗',
+                            ExerciseStatus::Todo => '·',
+                        })
+                        .collect();
+                    println!("  {:<44} {marks}", l.title);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        LessonsAction::Check { json } => {
+            let reports = theorize_engine::engine::lessons::check_lessons(&ws.root, |what| {
+                if !json {
+                    eprintln!("checking {what}");
+                }
+            })?;
+            let bad = reports.iter().filter(|r| !r.problems.is_empty()).count();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&reports)?);
+            } else {
+                for r in &reports {
+                    let mark = if r.problems.is_empty() { "✓" } else { "✗" };
+                    println!("{mark} {} ({} exercises)", r.path, r.exercises);
+                    for p in &r.problems {
+                        println!("    {p}");
+                    }
+                }
+                println!("\n{} lessons, {bad} with problems", reports.len());
+            }
+            Ok(if bad == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+    }
 }
 
 #[derive(clap::Subcommand)]
@@ -199,6 +278,9 @@ fn real_main() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         Command::Env { action } => env_command(workspace_for(cli.workspace.as_deref())?, action),
+        Command::Lessons { action } => {
+            lessons_command(workspace_for(cli.workspace.as_deref())?, action)
+        }
         Command::Init { dir, name } => {
             let ws = Workspace::init(&dir, name.as_deref())?;
             println!(

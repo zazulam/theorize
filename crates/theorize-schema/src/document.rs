@@ -40,6 +40,35 @@ pub enum Block {
     Cell(CellBlock),
     View(ViewBlock),
     Figure(FigureBlock),
+    /// `::: exercise {#name title="…"}`: a lesson exercise's prompt.
+    Exercise(ExerciseBlock),
+    /// `::: hint`: a hint for the exercise before it (or `for="name"`), shown on request.
+    Hint(ExerciseNote),
+    /// `::: solution`: a worked solution, shown on request. Its first code fence is the
+    /// answer cell's source when lessons are checked (`theorize lessons check`).
+    Solution(ExerciseNote),
+}
+
+/// A lesson exercise (lessons; data model §3.6). The learner fills in the cell marked
+/// `answer=name`; cells marked `check=name` (usually `hide=code`) hold the claims that
+/// decide it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ExerciseBlock {
+    /// Author-chosen name, unique in the document (`det-2x2`).
+    pub id: String,
+    pub title: Option<String>,
+    /// The prompt (Markdown).
+    pub body: String,
+    pub range: TextRange,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ExerciseNote {
+    /// The exercise it belongs to.
+    pub exercise: Option<String>,
+    /// Markdown.
+    pub body: String,
+    pub range: TextRange,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -115,6 +144,13 @@ pub struct CellBlock {
     pub source_range: TextRange,
     /// Set while an agent-written cell is unreviewed (`by="agent:…"`).
     pub by: Option<String>,
+    /// `answer=name`: the learner's answer to an exercise. While its source still holds
+    /// the placeholder `???` it isn't run, and the exercise's checks wait.
+    #[serde(default)]
+    pub answer_for: Option<String>,
+    /// `check=name`: claims that decide an exercise.
+    #[serde(default)]
+    pub check_for: Option<String>,
     /// From static analysis; not stored in the file.
     #[serde(default)]
     pub defines: Vec<String>,

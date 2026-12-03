@@ -712,6 +712,25 @@
     {
       "type": "object",
       "properties": {
+        "courses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Course"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "lessons"
+        }
+      },
+      "required": [
+        "type",
+        "courses"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "agents": {
           "type": "array",
           "items": {
@@ -1244,6 +1263,48 @@
           "required": [
             "kind"
           ]
+        },
+        {
+          "description": "`::: exercise {#name title=\"…\"}`: a lesson exercise's prompt.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "exercise"
+            }
+          },
+          "$ref": "#/$defs/ExerciseBlock",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "`::: hint`: a hint for the exercise before it (or `for=\"name\"`), shown on request.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hint"
+            }
+          },
+          "$ref": "#/$defs/ExerciseNote",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "`::: solution`: a worked solution, shown on request. Its first code fence is the\nanswer cell's source when lessons are checked (`theorize lessons check`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "solution"
+            }
+          },
+          "$ref": "#/$defs/ExerciseNote",
+          "required": [
+            "kind"
+          ]
         }
       ]
     },
@@ -1257,12 +1318,28 @@
     "CellBlock": {
       "type": "object",
       "properties": {
+        "answer_for": {
+          "description": "`answer=name`: the learner's answer to an exercise. While its source still holds\nthe placeholder `???` it isn't run, and the exercise's checks wait.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "by": {
           "description": "Set while an agent-written cell is unreviewed (`by=\"agent:…\"`).",
           "type": [
             "string",
             "null"
           ]
+        },
+        "check_for": {
+          "description": "`check=name`: claims that decide an exercise.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "defines": {
           "description": "From static analysis; not stored in the file.",
@@ -1613,6 +1690,34 @@
         "heuristic"
       ]
     },
+    "Course": {
+      "description": "A course: a folder of lessons with a `course.toml` (lessons).",
+      "type": "object",
+      "properties": {
+        "lessons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Lesson"
+          }
+        },
+        "path": {
+          "description": "The course folder, relative to the workspace (`courses/linear-algebra`).",
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "title",
+        "summary",
+        "lessons"
+      ]
+    },
     "Dep": {
       "oneOf": [
         {
@@ -1851,6 +1956,87 @@
         "skipped"
       ]
     },
+    "ExerciseBlock": {
+      "description": "A lesson exercise (lessons; data model §3.6). The learner fills in the cell marked\n`answer=name`; cells marked `check=name` (usually `hide=code`) hold the claims that\ndecide it.",
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "The prompt (Markdown).",
+          "type": "string"
+        },
+        "id": {
+          "description": "Author-chosen name, unique in the document (`det-2x2`).",
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "body",
+        "range"
+      ]
+    },
+    "ExerciseNote": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "Markdown.",
+          "type": "string"
+        },
+        "exercise": {
+          "description": "The exercise it belongs to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        }
+      },
+      "required": [
+        "body",
+        "range"
+      ]
+    },
+    "ExerciseProgress": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ExerciseStatus"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ]
+    },
+    "ExerciseStatus": {
+      "description": "`todo`: not answered (or not run since); `done`: every claim passes; `wrong`: a claim\nfails or errors.",
+      "type": "string",
+      "enum": [
+        "todo",
+        "done",
+        "wrong"
+      ]
+    },
     "Fact": {
       "description": "A cheap, always-shown property (`order = 24`).",
       "type": "object",
@@ -2050,6 +2236,39 @@
         "edit",
         "before",
         "context"
+      ]
+    },
+    "Lesson": {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "description": "Missing when the file isn't there.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exercises": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExerciseProgress"
+          }
+        },
+        "path": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "title",
+        "exercises"
       ]
     },
     "MathSpan": {

@@ -18,6 +18,15 @@ source_range: TextRange,
  */
 by: string | null, 
 /**
+ * `answer=name`: the learner's answer to an exercise. While its source still holds
+ * the placeholder `???` it isn't run, and the exercise's checks wait.
+ */
+answer_for: string | null, 
+/**
+ * `check=name`: claims that decide an exercise.
+ */
+check_for: string | null, 
+/**
  * From static analysis; not stored in the file.
  */
 defines: Array<string>, reads: Array<string>, };

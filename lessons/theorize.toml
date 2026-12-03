@@ -1,0 +1,17 @@
+[workspace]
+id = "ws_01M8XW0J2ECCCCFYANBMPJCCHV"
+name = "Lessons"
+
+[numeric]
+backend = "torch"
+dtype = "float64"
+device = "auto"
+
+[exact]
+backend = "light"
+
+[execution]
+mode = "reactive"
+
+[python]
+packs = ["core", "torch"]

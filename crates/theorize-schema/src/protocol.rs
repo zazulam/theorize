@@ -105,6 +105,9 @@ pub enum ClientMsg {
         #[serde(default)]
         at: Option<usize>,
     },
+    /// The workspace's courses (`courses/*/course.toml`) and progress (`lessons`).
+    #[serde(rename = "lessons.list")]
+    LessonsList {},
     /// Export the document as one HTML file (default `export/<name>.html`); `views` are
     /// base64 PNGs of the live views by view ID (`doc.exported`).
     #[serde(rename = "doc.export")]
@@ -361,6 +364,8 @@ pub enum EngineMsg {
     },
     #[serde(rename = "doc.exported")]
     DocExported { path: String, bytes: u64 },
+    #[serde(rename = "lessons")]
+    Lessons { courses: Vec<Course> },
     #[serde(rename = "agent.available")]
     AgentAvailable {
         agents: Vec<crate::agents::AgentInfo>,
@@ -444,4 +449,40 @@ mod tests {
             }
         }
     }
+}
+
+/// A course: a folder of lessons with a `course.toml` (lessons).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Course {
+    /// The course folder, relative to the workspace (`courses/linear-algebra`).
+    pub path: String,
+    pub title: String,
+    pub summary: String,
+    pub lessons: Vec<Lesson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Lesson {
+    pub path: String,
+    pub title: String,
+    /// Missing when the file isn't there.
+    pub doc: Option<DocId>,
+    pub exercises: Vec<ExerciseProgress>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ExerciseProgress {
+    pub id: String,
+    pub title: Option<String>,
+    pub status: ExerciseStatus,
+}
+
+/// `todo`: not answered (or not run since); `done`: every claim passes; `wrong`: a claim
+/// fails or errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum ExerciseStatus {
+    Todo,
+    Done,
+    Wrong,
 }
