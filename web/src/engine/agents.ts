@@ -36,6 +36,17 @@ export interface AgentsState {
   panelOpen: boolean;
   /** Activity per session, loaded on demand. */
   activity: Record<string, Activity[]>;
+  /** A prompt from elsewhere in the app (Quiz me…) for the panel to send, starting an
+   *  agent first if none is running. */
+  outbox: (Outgoing & { seq: number }) | null;
+}
+
+/** A prompt to send: text, context blocks, and optionally a skill's instructions. */
+export interface Outgoing {
+  text: string;
+  context?: Record<string, unknown>[];
+  /** A built-in skill (`skill.get`) to attach; `once`: only if the session hasn't had it yet. */
+  skill?: { name: string; lesson: string | null; once?: boolean };
 }
 
 export const useAgents = create<AgentsState>(() => ({
@@ -45,6 +56,7 @@ export const useAgents = create<AgentsState>(() => ({
   asks: [],
   panelOpen: false,
   activity: {},
+  outbox: null,
 }));
 
 const set = useAgents.setState;
@@ -120,6 +132,55 @@ export async function promptAgent(sid: string, text: string, context: Record<str
   } catch (e) {
     toast((e as Error).message, "error");
   }
+}
+
+let outSeq = 0;
+/** Open the panel and send a prompt there (the panel starts an agent if it must). */
+export function sendToAgent(o: Outgoing) {
+  set({ outbox: { ...o, seq: ++outSeq }, panelOpen: true });
+}
+
+/** Whether the agent of a session takes embedded resources in prompts (ACP
+ *  `promptCapabilities.embeddedContext`, when the engine reports it). */
+export function acceptsEmbedded(sid: string): boolean {
+  const e = get().sessions[sid]?.entries.find((x) => x.sessionUpdate === "session_started");
+  const caps = (e?.promptCapabilities ?? (e?.agentCapabilities as { promptCapabilities?: unknown } | undefined)?.promptCapabilities) as { embeddedContext?: boolean } | undefined;
+  return caps?.embeddedContext === true;
+}
+
+/** A text block carrying a skill's instructions starts like this (the transcript shows a chip). */
+export const SKILL_RE = /^<skill name="([\w-]+)">/;
+export const SKILL_URI = "theorize://skill/";
+
+/** A skill's instructions as a prompt block: an embedded resource if the agent takes them, else text. */
+export async function skillBlock(sid: string, name: string, lesson: string | null): Promise<Record<string, unknown>> {
+  const r = await engine().ask({ type: "skill.get", name, lesson }, "skill");
+  if (acceptsEmbedded(sid)) return { type: "resource", resource: { uri: `${SKILL_URI}${name}`, mimeType: "text/markdown", text: r.text } };
+  return { type: "text", text: `<skill name="${name}">\n${r.text}\n</skill>` };
+}
+
+/** Whether a skill's instructions were already sent in this session. */
+function hadSkill(sid: string, name: string): boolean {
+  return (get().sessions[sid]?.entries ?? []).some(
+    (e) =>
+      e.sessionUpdate === "user_message" &&
+      ((e.content as Record<string, unknown>[]) ?? []).some(
+        (b) => (b.type === "text" && SKILL_RE.exec(String(b.text))?.[1] === name) || (b.type === "resource" && (b.resource as { uri?: string })?.uri === `${SKILL_URI}${name}`),
+      ),
+  );
+}
+
+/** Send an `Outgoing` on a session (`fresh`: the session has just started). */
+export async function deliver(sid: string, o: Outgoing, fresh: boolean) {
+  const context = [...(o.context ?? [])];
+  if (o.skill && (fresh || !o.skill.once || !hadSkill(sid, o.skill.name))) {
+    try {
+      context.push(await skillBlock(sid, o.skill.name, o.skill.lesson));
+    } catch (e) {
+      toast(`Couldn't load the ${o.skill.name} skill: ${(e as Error).message}`, "error");
+    }
+  }
+  await promptAgent(sid, o.text, context);
 }
 
 export async function cancelAgent(sid: string) {

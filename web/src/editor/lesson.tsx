@@ -2,10 +2,10 @@
 // solutions folded behind a button, and hidden-code check cells shown as their claims.
 
 import { highlightCode } from "@lezer/highlight";
-import { MoreHorizontal } from "lucide-react";
+import { Lock, MoreHorizontal, Sparkles } from "lucide-react";
 import { Fragment, memo, type ReactNode } from "react";
-import { exerciseKey, noteKey, setNoteOpen, STATUS_GLYPH, STATUS_TEXT, useLessons } from "../engine/lessons";
-import type { DocId } from "../engine/store";
+import { exerciseKey, nextQuiz, noteKey, quizInfo, quizMe, reviewQuiz, setNoteOpen, STATUS_GLYPH, STATUS_TEXT, submitQuiz, useLessons } from "../engine/lessons";
+import { openDoc, toast, useApp, type DocId } from "../engine/store";
 import type { ExerciseStatus } from "../schema/generated/ts/ExerciseStatus";
 import { codeLanguage, codeStyle } from "./language";
 import { escapeHtml, inlineHtml, katexHtml, mathLatex } from "./math";
@@ -107,10 +107,18 @@ export const LessonMarkdown = memo(function LessonMarkdown({ text }: { text: str
 
 // ── exercise cards ──────────────────────────────────────────────────────────
 
-export function StatusBadge({ status }: { status: ExerciseStatus }) {
+/** An exercise's badge: its status, or in a quiz before marking just whether it's answered. */
+export type Badge = ExerciseStatus | "answered" | "unanswered";
+
+const BADGE_GLYPH: Record<Badge, string> = { ...STATUS_GLYPH, answered: "●", unanswered: "○" };
+const BADGE_TEXT: Record<Badge, string> = { ...STATUS_TEXT, answered: "answered", unanswered: "not answered" };
+const QUIZ_TEXT: Partial<Record<Badge, string>> = { done: "right", wrong: "wrong" };
+
+export function StatusBadge({ status, quiz = false }: { status: Badge; quiz?: boolean }) {
+  const title = status === "wrong" ? (quiz ? "Wrong in your submission" : "A check fails: not right yet") : status === "answered" ? "Marked when you submit" : undefined;
   return (
-    <span className={`ex-status ${status}`} data-status={status} title={status === "wrong" ? "A check fails: not right yet" : undefined}>
-      <span aria-hidden="true">{STATUS_GLYPH[status]}</span> {STATUS_TEXT[status]}
+    <span className={`ex-status ${status}`} data-status={status} title={title}>
+      <span aria-hidden="true">{BADGE_GLYPH[status]}</span> {(quiz && QUIZ_TEXT[status]) || BADGE_TEXT[status]}
     </span>
   );
 }
@@ -121,7 +129,9 @@ export interface ExerciseProps {
   number: number;
   title: string | null;
   body: string;
-  status: ExerciseStatus;
+  status: Badge;
+  /** In a quiz: "Question n", marked right or wrong only once submitted. */
+  quiz?: boolean;
   onShowSource(): void;
   /** Put the answer cell back as the lesson had it (null when not available). */
   onReset: (() => void) | null;
@@ -132,10 +142,12 @@ export function ExerciseCard(p: ExerciseProps) {
   return (
     <section className={`exercise ${p.status}`} aria-label={`Exercise ${p.number}`} data-exercise={p.name}>
       <header className="exercise-head">
-        <span className="exercise-n">Exercise {p.number}</span>
+        <span className="exercise-n">
+          {p.quiz ? "Question" : "Exercise"} {p.number}
+        </span>
         {p.title && <span className="exercise-title" dangerouslySetInnerHTML={{ __html: inlineHtml(p.title) }} />}
         <span className="grow" />
-        <StatusBadge status={p.status} />
+        <StatusBadge status={p.status} quiz={p.quiz} />
         <span className="embed-menu-wrap" ref={menuRef}>
           <button className="icon-btn" title="More" aria-label="Exercise menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
             <MoreHorizontal size={15} />
@@ -169,6 +181,8 @@ export interface NoteProps {
   n: number;
   count: number;
   body: string;
+  /** A quiz's solution before the quiz has been submitted. */
+  locked?: boolean;
 }
 
 export function NoteCard(p: NoteProps) {
@@ -176,6 +190,14 @@ export function NoteCard(p: NoteProps) {
   const open = useLessons((s) => !!s.open[key]);
   const label = p.kind === "hint" ? (p.count > 1 ? `hint ${p.n}` : "hint") : "solution";
   const toggle = () => setNoteOpen(key, !open, p.kind === "solution" ? exerciseKey(p.doc, p.exercise) : undefined);
+  if (p.locked)
+    return (
+      <div className={`lesson-note folded locked ${p.kind}`}>
+        <span className="note-locked faint small">
+          <Lock size={12} /> The solution unlocks when you submit the quiz
+        </span>
+      </div>
+    );
   if (!open)
     return (
       <div className={`lesson-note folded ${p.kind}`}>
@@ -214,4 +236,97 @@ export function CheckSummary({ doc, cell, exercise, stale }: { doc: DocId; cell:
 
 function Waiting() {
   return <div className="out-text faint small">runs when you answer</div>;
+}
+
+// ── quizzes ─────────────────────────────────────────────────────────────────
+
+function openPath(path: string) {
+  void openDoc({ path }).catch((e: Error) => toast(e.message, "error"));
+}
+
+/** The card at the top of a quiz: what it tests, attempts, Submit, then the score. */
+export function QuizHeader({ doc }: { doc: DocId }) {
+  const d = useApp((s) => s.open[doc]);
+  const attempts = useLessons((s) => s.quizzes[doc]);
+  const submitting = useLessons((s) => !!s.submitting[doc]);
+  const courses = useLessons((s) => s.courses);
+  const info = quizInfo(d, attempts);
+  if (!d || !info) return null;
+  const lesson = courses.flatMap((c) => c.lessons).find((l) => l.path === info.lesson);
+  const n = d.doc.blocks.filter((b) => b.kind === "exercise").length;
+  const { last, best, phase } = info;
+  const tries = attempts === undefined ? "…" : attempts.length === 0 ? "not submitted yet" : `${attempts.length} attempt${attempts.length > 1 ? "s" : ""}`;
+  return (
+    <section className={`quiz-card ${phase}`} aria-label="Quiz" data-phase={phase}>
+      <div className="quiz-main">
+        <div className="quiz-title">
+          Quiz on{" "}
+          <button className="quiz-lesson" title={`Open the lesson (${info.lesson})`} onClick={() => openPath(info.lesson)}>
+            {lesson?.title ?? info.lesson}
+          </button>
+        </div>
+        <div className="quiz-meta">
+          {n} question{n === 1 ? "" : "s"} · {tries}
+          {best && attempts && attempts.length > 1 && (
+            <>
+              {" "}
+              · best {best.score}/{best.total}
+            </>
+          )}
+        </div>
+        {phase === "open" && <div className="quiz-hint">Nothing is marked while you work: answer every question, then press Submit.</div>}
+        {phase === "changed" && <div className="quiz-hint warn">Your answers changed since you submitted — submit again to mark them.</div>}
+      </div>
+      {last && (
+        <div className={`quiz-score ${phase}`} aria-label="Score" title={phase === "changed" ? "Your last submission's score" : undefined}>
+          <span className="quiz-score-n">
+            {last.score} / {last.total}
+          </span>
+          <span className="quiz-score-label">{phase === "changed" ? "last submission" : last.score === last.total ? "all right" : "right"}</span>
+        </div>
+      )}
+      <div className="quiz-actions">
+        <button className="btn primary" disabled={submitting} onClick={() => void submitQuiz(doc)}>
+          {submitting ? "Marking…" : phase === "open" ? "Submit" : "Submit again"}
+        </button>
+        {last && (
+          <>
+            <button className="btn" onClick={() => reviewQuiz(d.doc.path, info.lesson)} title="The agent goes through your answers with you">
+              <Sparkles size={13} /> Review with the agent
+            </button>
+            <button className="btn" onClick={() => nextQuiz(d.doc.path, info.lesson)} title="The agent reviews this quiz with you, then writes the next one">
+              Next quiz
+            </button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** A lesson's strip above its title: its best quiz score, and Quiz me. */
+export function LessonStrip({ path, title }: { path: string; title: string }) {
+  const lesson = useLessons((s) => s.courses.flatMap((c) => c.lessons).find((l) => l.path === path));
+  const best = lesson ? bestQuiz(lesson.quizzes) : null;
+  return (
+    <section className="lesson-strip" aria-label="Lesson">
+      <span className="lesson-strip-tag">Lesson</span>
+      <span className="grow" />
+      {best && (
+        <span className="small faint" title={`Best quiz score (${lesson!.quizzes.length} quiz${lesson!.quizzes.length > 1 ? "zes" : ""})`}>
+          best quiz {best.best}/{best.questions}
+        </span>
+      )}
+      <button className="btn small" title="Your agent writes a quiz on this lesson" onClick={() => quizMe(path, title)}>
+        <Sparkles size={12} /> Quiz me
+      </button>
+    </section>
+  );
+}
+
+/** The quiz with the best score (as a fraction), if any has been attempted. */
+export function bestQuiz<Q extends { best: number | null; questions: number }>(qs: Q[]): Q | null {
+  let out: Q | null = null;
+  for (const q of qs) if (q.best !== null && (!out || q.best / Math.max(1, q.questions) > out.best! / Math.max(1, out.questions))) out = q;
+  return out;
 }

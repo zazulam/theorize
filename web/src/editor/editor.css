@@ -611,6 +611,33 @@
 .embed-menu .danger {
   color: var(--fail);
 }
+.embed-menu-head {
+  margin-top: 4px;
+  padding: 6px 10px 2px;
+  border-top: 1px solid var(--rule);
+  font: 600 10.5px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.embed-menu-rule {
+  margin: 4px 0;
+  border-top: 1px solid var(--rule);
+}
+.embed-menu-empty {
+  padding: 4px 10px 6px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.embed-menu button[role="menuitemcheckbox"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.embed-menu-tick {
+  width: 12px;
+  color: var(--accent);
+}
 /* Figures: frozen views with a caption, in a thin frame with a "frozen" tag. */
 .figure {
   margin: 0;
@@ -1113,4 +1140,140 @@
 .cm-prop-ins.inline .cm-prop-ins-text.rest {
   font: 16px/1.65 var(--font-ui);
   letter-spacing: 0;
+}
+
+/* ── quizzes: the header card, unmarked answers, locked solutions ── */
+.cm-doc-header {
+  padding: 4px 0 10px;
+}
+.quiz-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "main score" "actions actions";
+  gap: 10px 16px;
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--r-card);
+  background: var(--panel);
+  padding: 12px 16px;
+  font-family: var(--font-ui);
+}
+.quiz-card.marked {
+  border-top-color: var(--pass);
+}
+.quiz-card.changed {
+  border-top-color: var(--warn);
+}
+.quiz-main {
+  grid-area: main;
+  min-width: 0;
+}
+.quiz-title {
+  font: 600 17px var(--font-math);
+  color: var(--ink);
+}
+.quiz-lesson {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+.quiz-lesson:hover {
+  text-decoration: underline;
+}
+.quiz-meta {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.quiz-hint {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.quiz-hint.warn {
+  color: var(--warn);
+}
+.quiz-score {
+  grid-area: score;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+}
+.quiz-score-n {
+  font: 600 28px/1 var(--font-math);
+  color: var(--pass);
+  font-variant-numeric: tabular-nums;
+}
+.quiz-score.changed .quiz-score-n {
+  color: var(--faint);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.quiz-score-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-top: 3px;
+}
+.quiz-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.quiz-actions .btn:not(.primary),
+.lesson-strip .btn {
+  color: var(--agent);
+  border-color: color-mix(in srgb, var(--agent) 40%, var(--rule));
+}
+.lesson-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-ui);
+}
+.lesson-strip .grow {
+  flex: 1;
+}
+.lesson-strip-tag {
+  font: 600 11px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.lesson-strip .btn {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+.ex-status.answered {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.exercise.answered {
+  border-left-color: color-mix(in srgb, var(--accent) 60%, var(--rule));
+}
+.exercise.unanswered {
+  border-left-color: var(--rule);
+}
+.out-claim.masked {
+  color: var(--muted);
+}
+.claim-masked {
+  width: 14px;
+  text-align: center;
+  color: var(--faint);
+}
+.lesson-note.locked {
+  padding: 3px 8px;
+}
+.note-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

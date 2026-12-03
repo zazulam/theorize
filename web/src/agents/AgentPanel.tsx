@@ -5,8 +5,8 @@
 
 import { Check, ChevronDown, History as HistoryIcon, ChevronRight, Plus, Power, RotateCw, ShieldQuestion, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { cancelAgent, listAgents, promptAgent, setPanelOpen, startAgent, stopAgent, useAgents } from "../engine/agents";
-import { useApp } from "../engine/store";
+import { cancelAgent, deliver, listAgents, setPanelOpen, startAgent, stopAgent, useAgents, type Outgoing } from "../engine/agents";
+import { toast, useApp } from "../engine/store";
 import type { AgentInfo } from "../schema/generated/ts/AgentInfo";
 import { AgentGlyph, ProposalGlyph } from "./bits";
 import { Composer } from "./Composer";
@@ -61,7 +61,7 @@ function Rail() {
 
 // ── open panel ──────────────────────────────────────────────────────────────
 
-type Starting = { agent: AgentInfo; error?: string; then?: { text: string; context: Record<string, unknown>[] } };
+type Starting = { agent: AgentInfo; error?: string; then?: Outgoing };
 
 function Panel() {
   const available = useAgents((s) => s.available);
@@ -95,7 +95,7 @@ function Panel() {
       localStorage.setItem(PREF, agent.id);
       setPref(agent.id);
       setStarting(null);
-      if (then) void promptAgent(sid, then.text, then.context);
+      if (then) void deliver(sid, then, true);
     } catch (e) {
       setStarting({ agent, then, error: (e as Error).message });
     }
@@ -104,9 +104,26 @@ function Panel() {
   const live = !!ps && !ps.ended && ps.session.state !== "disconnected";
   const busy = !!ps?.busy;
   const send = (text: string, context: Record<string, unknown>[]) => {
-    if (live && active) void promptAgent(active, text, context);
+    if (live && active) void deliver(active, { text, context }, false);
     else if (preferred) void start(preferred, { text, context });
   };
+
+  // A prompt sent from elsewhere (Quiz me, Next quiz…): to the session shown if it's
+  // running, else to a new session of the default agent, once the agents are known.
+  const outbox = useAgents((s) => s.outbox);
+  const handled = useRef(0);
+  useEffect(() => {
+    if (!outbox || handled.current === outbox.seq || (starting && !starting.error)) return;
+    if (!live && !preferred && !available.length) return; // still looking for agents
+    handled.current = outbox.seq;
+    useAgents.setState({ outbox: null });
+    if (live && active) {
+      setView("chat");
+      void deliver(active, outbox, false);
+    } else if (preferred) void start(preferred, outbox);
+    else toast("No agent is available: set one up in Settings › Agents.", "error");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outbox, live, active, preferred, available.length]);
 
   const shownAgent = starting?.agent.name ?? ps?.session.name ?? preferred?.name ?? "Choose an agent";
   const state = starting && !starting.error ? "starting" : busy ? "acting" : live ? "idle" : ps?.ended ? "ended" : null;

@@ -7,12 +7,11 @@ import { createRoot, type Root } from "react-dom/client";
 import type { ReactElement } from "react";
 import { canReset, lessonOriginal } from "../engine/lessons";
 import { toast, useApp, type DocId } from "../engine/store";
-import type { ExerciseStatus } from "../schema/generated/ts/ExerciseStatus";
 import { scanBlocks } from "./blocks";
-import { CheckSummary, ExerciseCard, NoteCard } from "./lesson";
+import { CheckSummary, ExerciseCard, LessonStrip, NoteCard, QuizHeader, type Badge } from "./lesson";
 import { inlineHtml, katexHtml } from "./math";
 import { CellOutputs, EmbeddedView, FigureFrame } from "./outputs";
-import { blocksField } from "./state";
+import { blocksField, type DocHeader } from "./state";
 
 // ── React widgets ───────────────────────────────────────────────────────────
 
@@ -119,6 +118,18 @@ function blockActions(view: EditorView, dom: HTMLElement) {
       const to = r.to < view.state.doc.length ? r.to + 1 : r.to;
       view.dispatch({ changes: { from: r.from, to }, userEvent: "delete" });
     },
+    onStateLine(key: string, value: string | null) {
+      const r = blockRange(view, dom);
+      if (!r) return;
+      const lines = view.state.doc.sliceString(r.from, r.to).split("\n");
+      const i = lines.findIndex((l, k) => k > 0 && k < lines.length - 1 && l.startsWith(`${key}:`));
+      if (i >= 0) {
+        if (value === null) lines.splice(i, 1);
+        else lines[i] = `${key}: ${value}`;
+      } else if (value !== null) lines.splice(lines.length - 1, 0, `${key}: ${value}`);
+      else return;
+      view.dispatch({ changes: { from: r.from, to: r.to, insert: lines.join("\n") }, userEvent: "input.view" });
+    },
   };
 }
 
@@ -136,7 +147,15 @@ export class ViewWidget extends ReactWidget {
     super();
   }
   eq(o: ViewWidget) {
-    return o.doc === this.doc && o.viewId === this.viewId && o.key === this.key && o.name === this.name && o.kind === this.kind && o.height === this.height;
+    return (
+      o.doc === this.doc &&
+      o.viewId === this.viewId &&
+      o.key === this.key &&
+      o.name === this.name &&
+      o.kind === this.kind &&
+      o.height === this.height &&
+      JSON.stringify(o.state.overlay ?? null) === JSON.stringify(this.state.overlay ?? null)
+    );
   }
   render(view: EditorView, dom: HTMLElement) {
     return (
@@ -199,12 +218,13 @@ export class ExerciseWidget extends ReactWidget {
     readonly number: number,
     readonly title: string | null,
     readonly body: string,
-    readonly status: ExerciseStatus,
+    readonly status: Badge,
+    readonly quiz: boolean,
   ) {
     super();
   }
   eq(o: ExerciseWidget) {
-    return o.doc === this.doc && o.name === this.name && o.number === this.number && o.title === this.title && o.body === this.body && o.status === this.status;
+    return o.doc === this.doc && o.name === this.name && o.number === this.number && o.title === this.title && o.body === this.body && o.status === this.status && o.quiz === this.quiz;
   }
   render(view: EditorView, dom: HTMLElement) {
     const { onShowSource } = blockActions(view, dom);
@@ -216,8 +236,9 @@ export class ExerciseWidget extends ReactWidget {
         title={this.title}
         body={this.body}
         status={this.status}
+        quiz={this.quiz}
         onShowSource={onShowSource}
-        onReset={canReset() && !this.doc.startsWith("run:") ? () => void resetExercise(view, this.doc, this.name) : null}
+        onReset={canReset() && !this.quiz && !this.doc.startsWith("run:") ? () => void resetExercise(view, this.doc, this.name) : null}
       />
     );
   }
@@ -235,17 +256,39 @@ export class NoteWidget extends ReactWidget {
     readonly n: number,
     readonly count: number,
     readonly body: string,
+    readonly locked: boolean,
   ) {
     super();
   }
   eq(o: NoteWidget) {
-    return o.doc === this.doc && o.kind === this.kind && o.exercise === this.exercise && o.n === this.n && o.count === this.count && o.body === this.body;
+    return o.doc === this.doc && o.kind === this.kind && o.exercise === this.exercise && o.n === this.n && o.count === this.count && o.body === this.body && o.locked === this.locked;
   }
   render() {
-    return <NoteCard doc={this.doc} kind={this.kind} exercise={this.exercise} n={this.n} count={this.count} body={this.body} />;
+    return <NoteCard doc={this.doc} kind={this.kind} exercise={this.exercise} n={this.n} count={this.count} body={this.body} locked={this.locked} />;
   }
   get estimatedHeight() {
     return 36;
+  }
+}
+
+/** The card at the top of a quiz, or a lesson's Quiz me strip. */
+export class HeaderWidget extends ReactWidget {
+  readonly cls = "cm-embed cm-doc-header";
+  constructor(
+    readonly doc: DocId,
+    readonly header: DocHeader,
+  ) {
+    super();
+  }
+  eq(o: HeaderWidget) {
+    return o.doc === this.doc && JSON.stringify(o.header) === JSON.stringify(this.header);
+  }
+  render() {
+    const h = this.header;
+    return h.kind === "quiz" ? <QuizHeader doc={this.doc} /> : <LessonStrip path={h.path} title={h.title} />;
+  }
+  get estimatedHeight() {
+    return this.header.kind === "quiz" ? 120 : 32;
   }
 }
 

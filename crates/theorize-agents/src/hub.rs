@@ -358,7 +358,8 @@ impl AgentHub {
             .lock()
             .expect("sessions")
             .insert(sid.clone(), ps.clone());
-        self.record(&ps, json!({ "sessionUpdate": "session_started", "agent": spec.name, "agentInfo": agent_info, "mcp": if http { "http" } else { "stdio" } }));
+        let prompt_caps = init["agentCapabilities"]["promptCapabilities"].clone();
+        self.record(&ps, json!({ "sessionUpdate": "session_started", "agent": spec.name, "agentInfo": agent_info, "promptCapabilities": prompt_caps, "mcp": if http { "http" } else { "stdio" } }));
         let s = self.engine.lock().expect("engine").session(&sid).cloned();
         s.ok_or_else(|| "session vanished".into())
     }

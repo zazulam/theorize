@@ -1,8 +1,10 @@
-// Plot of a real function of one variable (also 1-D maps, with the line y = x).
+// Plot of a real function of one variable (also 1-D maps, with the line y = x), with other
+// 1-D functions of the document as overlays (view state `overlay: [g, h]`).
 
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ViewProps } from "../types";
-import { isMap, useSamples1D } from "./data";
+import { isMap, useSamples1D, type Samples } from "./data";
+import { isFunction1D, overlayColours, overlayNames, OverlaySampler } from "./overlays";
 import { useCamera2D, useRedraw } from "./hooks";
 import { drawAxes, drawCard, fmt, haloStroke, prepCanvas, projection, robustRange, themeColours, type Cam, type Proj } from "./lib";
 import { Legend, ToolStrip, ViewFrame, type LegendItem } from "./ui";
@@ -27,6 +29,18 @@ export function PlotView(p: ViewProps) {
     hi = P0.hi[0] + span * 0.5;
   const n = Math.min(8192, Math.max(64, Math.round(w * 2)));
   const q = useSamples1D(source, object, lo, hi, n);
+
+  // Overlays: each named 1-D function of the document, sampled on the same grid.
+  const names = overlayNames(state).filter((x) => x !== name);
+  const colours = overlayColours(t);
+  const overlays = names.map((x, i) => ({ name: x, colour: colours[i % colours.length], obj: p.others?.find((o) => o.name === x) }));
+  const odata = useRef<Record<string, Samples | null>>({});
+  const [oerr, setOerr] = useState<Record<string, string | null>>({});
+  const onOverlay = useCallback((x: string, d: Samples | null, e: string | null) => {
+    odata.current[x] = d;
+    setOerr((m) => (m[x] === e ? m : { ...m, [x]: e }));
+    redrawRef.current();
+  }, []);
 
   const fallback = useMemo<Cam>(() => {
     if (!q.data) return base;
@@ -88,6 +102,13 @@ export function PlotView(p: ViewProps) {
       c.stroke();
       c.setLineDash([]);
     }
+    for (const o of overlays) {
+      const od = odata.current[o.name];
+      if (!od || !o.obj) continue;
+      c.beginPath();
+      curvePath(c, P, od.x, od.y);
+      haloStroke(c, o.colour, 1.6);
+    }
     const d = q.data;
     if (!d) return;
     c.beginPath();
@@ -118,7 +139,14 @@ export function PlotView(p: ViewProps) {
         c.lineWidth = 2;
         c.strokeStyle = t.deep;
         c.stroke();
-        drawCard(c, X, Math.min(Math.max(Y, 20), h - 20), [`${name}(${xs}) ≈ ${fmt(y, 5)}`], w, h);
+        const lines = [`${name}(${xs}) ≈ ${fmt(y, 5)}`];
+        for (const o of overlays) {
+          const od = odata.current[o.name];
+          if (!od || !o.obj || od.x.length < 2) continue;
+          const j = Math.max(0, Math.min(od.x.length - 1, Math.round(((x - od.x[0]) / (od.x[od.x.length - 1] - od.x[0])) * (od.x.length - 1))));
+          if (Number.isFinite(od.y[j])) lines.push(`${o.name}(${xs}) ≈ ${fmt(od.y[j], 5)}`);
+        }
+        drawCard(c, X, Math.min(Math.max(Y, 20), h - 20), lines, w, h);
       }
       setCursor(`x = ${xs}, ${name}(x) ≈ ${fmt(y, 5)}`);
     }
@@ -128,9 +156,20 @@ export function PlotView(p: ViewProps) {
   redrawRef.current = redraw;
 
   const legend: LegendItem[] = [{ swatch: { kind: "line", colour: t.s1 }, label: <span className="math">y = {name}(x)</span> }];
+  for (const o of overlays) {
+    const problem = !o.obj ? "not defined" : !isFunction1D(o.obj.meta) ? "not a function of one variable" : oerr[o.name] ? "couldn't be sampled" : null;
+    legend.push({
+      swatch: { kind: "line", colour: o.colour },
+      label: (
+        <span className="math" data-overlay={o.name} title={problem ? `${o.name}: ${problem}` : undefined}>
+          y = {o.name}(x){problem && <span className="faint"> ({problem})</span>}
+        </span>
+      ),
+    });
+  }
   if (diag) legend.push({ swatch: { kind: "line", colour: "rgba(236,232,223,0.6)", dash: true, width: 1.4 }, label: <span className="math">y = x</span> });
 
-  const summary = `Plot of ${name} on x from ${fmt(P0.lo[0], 3)} to ${fmt(P0.hi[0], 3)}${map ? " (a map; the line y = x marks fixed points)" : ""}.`;
+  const summary = `Plot of ${name}${names.length ? ` with ${names.join(", ")}` : ""} on x from ${fmt(P0.lo[0], 3)} to ${fmt(P0.hi[0], 3)}${map ? " (a map; the line y = x marks fixed points)" : ""}.`;
   return (
     <ViewFrame
       busy={q.busy}
@@ -141,6 +180,9 @@ export function PlotView(p: ViewProps) {
         "0": () => setState({ camera: null }),
       }}
     >
+      {overlays.map((o) =>
+        o.obj && isFunction1D(o.obj.meta) ? <OverlaySampler key={o.name} name={o.name} source={o.obj.source} meta={o.obj.meta} lo={lo} hi={hi} n={n} onData={onOverlay} /> : null,
+      )}
       <canvas ref={canvas} role="img" aria-label={summary} />
       <div ref={hit} className="dyn-hit" />
       {map && <ToolStrip toggles={[{ id: "diag", label: "y = x", key: "d", icon: "diagonal", on: diag, set: (v) => setState({ diagonal: v }) }]} />}

@@ -4,7 +4,7 @@
 
 import { Check, ChevronRight, Circle, Clock3, Loader2, ShieldQuestion, TriangleAlert, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useAgents, replyPermission } from "../engine/agents";
+import { useAgents, replyPermission, SKILL_RE, SKILL_URI } from "../engine/agents";
 import { useApp } from "../engine/store";
 import type { PermissionAsk } from "../schema/generated/ts/PermissionAsk";
 import { AgentGlyph, fmtDuration, toolIcon } from "./bits";
@@ -139,11 +139,16 @@ function UserMessage({ blocks }: { blocks: Block[] }) {
   for (const b of blocks) {
     if (b.type === "text") {
       const m = String(b.text).match(CONTEXT_RE);
+      const skill = String(b.text).match(SKILL_RE);
       if (m) chips.push(m[1]);
+      else if (skill) chips.push(`${skill[1]} skill`);
       else texts.push(String(b.text));
     } else if (b.type === "image") images.push(b);
     else if (b.type === "resource_link") chips.push(String(b.name ?? b.uri));
-    else if (b.type === "resource") chips.push(String((b.resource as { uri?: string })?.uri ?? "resource"));
+    else if (b.type === "resource") {
+      const uri = String((b.resource as { uri?: string })?.uri ?? "resource");
+      chips.push(uri.startsWith(SKILL_URI) ? `${uri.slice(SKILL_URI.length)} skill` : uri);
+    }
   }
   const text = texts.join("\n\n");
   // Mentions typed in the text are highlighted there; others show as chips.
@@ -164,7 +169,7 @@ function UserMessage({ blocks }: { blocks: Block[] }) {
       {extra.length > 0 && (
         <div className="tx-ctx">
           {extra.map((c, i) => (
-            <span key={i} className="ctx-chip">
+            <span key={i} className={`ctx-chip${c.endsWith(" skill") ? " skill-chip" : ""}`} title={c.endsWith(" skill") ? "The skill's instructions were sent with this message" : undefined}>
               {c}
             </span>
           ))}

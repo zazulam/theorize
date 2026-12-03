@@ -121,6 +121,39 @@ test("F2 + F5: a new idea from scratch, with a claim", async ({ page }) => {
   await expect(claim(page, "origin is level 0")).toContainText("✗", { timeout: 10_000 });
 });
 
+test("plot overlays: other functions of the scratchpad on the same plot, native and Python", async ({ page }) => {
+  await page.goto(eng.url("scratch/first.md"));
+  await expect(page.getByRole("tab", { name: /first\.md/ })).toBeVisible();
+  page.once("dialog", (d) => void d.accept("scratch/overlays.md"));
+  await page.keyboard.press("Meta+n");
+  await expect(page.getByRole("tab", { name: /overlays\.md/ })).toBeVisible({ timeout: 10_000 });
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Meta+End");
+  await page.keyboard.insertText(
+    "```th\nf(x) = sin(x)\ng(x) = cos(x)\nh(x) = x^2/8\n```\n\n```python\nk = th.Function(lambda x: 0.5*x - 1)\n```\n\n::: view {of=\"f\" kind=\"plot\" height=300}\noverlay: [g]\n:::\n\nEnd.\n",
+  );
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const embed = page.locator(".embed", { has: page.locator('[data-view-kind="plot"]') }).first();
+  const legend = embed.locator(".dyn-legend");
+  await expect(legend.locator('[data-overlay="g"]')).toContainText("g(x)", { timeout: 30_000 });
+  await expect(legend.locator('[data-overlay="g"]')).not.toContainText("not defined");
+  // The ⋯ menu lists the other 1-D functions (native and Python); picking one adds it.
+  await embed.getByRole("button", { name: "More" }).click();
+  await expect(embed.getByRole("menuitemcheckbox", { name: "g" })).toHaveAttribute("aria-checked", "true");
+  await expect(embed.getByRole("menuitemcheckbox", { name: "k" })).toBeVisible({ timeout: 30_000 });
+  await embed.getByRole("menuitemcheckbox", { name: "h" }).click();
+  // (the menu stays open, to add several)
+  await embed.getByRole("menuitemcheckbox", { name: "k" }).click();
+  await expect(embed.getByRole("menuitemcheckbox", { name: "k" })).toHaveAttribute("aria-checked", "true");
+  await embed.getByRole("button", { name: "More" }).click(); // close the menu
+  await expect(legend.locator('[data-overlay="h"]')).toContainText("h(x)");
+  await expect(legend.locator('[data-overlay="k"]')).toContainText("k(x)");
+  await expect(legend.locator('[data-overlay="k"]')).not.toContainText(/not defined|couldn't|not a function/);
+  const fs = await import("node:fs");
+  await expect.poll(() => fs.readFileSync(`${eng.dir}/scratch/overlays.md`, "utf8"), { timeout: 10_000 }).toContain("overlay: [g, h, k]");
+  if (process.env.THEORIZE_SHOTS) await embed.screenshot({ path: `${process.env.THEORIZE_SHOTS}/plot-overlays.png` });
+});
+
 test("F10: an agent in the panel proposes; one hunk is accepted; its run is recorded", async ({ page }) => {
   await page.goto(eng.url("scratch/hopf-python.md"));
   await expect(page.getByRole("tab", { name: /hopf-python\.md/ })).toBeVisible();

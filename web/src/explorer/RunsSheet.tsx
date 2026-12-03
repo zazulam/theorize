@@ -3,7 +3,8 @@
 
 import { useEffect, useState } from "react";
 import type { Run } from "../schema/generated/ts/Run";
-import { fmtParam, useApp, type DocId, type SnapshotRecord } from "../engine/store";
+import { fmtParam, useApp, type DocId, type DocState, type SnapshotRecord } from "../engine/store";
+import { exerciseKey, runResultsHidden, useLessons, type ClaimMask } from "../engine/lessons";
 import { blobUrl } from "../app/figures";
 import { mathName } from "../editor/outputs";
 import { viewKind } from "../views/registry";
@@ -57,13 +58,36 @@ export function RunsSheet({ doc, runs, numberOf, onClose }: { doc: DocId; runs: 
             ×
           </button>
         </div>
-        {error ? <div className="fail pad">{error}</div> : !diff ? <div className="faint pad">Loading…</div> : <Compare d={diff} na={na} nb={nb} cellName={cellName} />}
+        {error ? <div className="fail pad">{error}</div> : !diff ? <div className="faint pad">Loading…</div> : <Compare doc={doc} d={diff} na={na} nb={nb} cellName={cellName} />}
       </div>
     </div>
   );
 }
 
-function Compare({ d, na, nb, cellName }: { d: RunDiff; na: number; nb: number; cellName(id: string): string }) {
+/** The exercise a recorded claim checks (by its id, label or text in the current document). */
+function exerciseOf(doc: DocState | undefined, c: ManifestCheck | null): string | null {
+  if (!doc || !c) return null;
+  const checkFor = new Map<string, string>();
+  for (const b of doc.doc.blocks) if (b.kind === "cell" && b.check_for) checkFor.set(b.id, b.check_for);
+  if (!checkFor.size) return null;
+  const now = doc.checks[c.id] ?? Object.values(doc.checks).find((k) => k.label && k.label === c.label);
+  if (now && checkFor.has(now.cell)) return checkFor.get(now.cell)!;
+  const expr = c.expr.split("\n")[0];
+  for (const b of doc.doc.blocks) if (b.kind === "cell" && b.check_for && expr && b.source.includes(expr)) return b.check_for;
+  return null;
+}
+
+function Compare({ doc, d, na, nb, cellName }: { doc: DocId; d: RunDiff; na: number; nb: number; cellName(id: string): string }) {
+  // Exercises' checks give nothing away (values until the solution is shown; in a quiz
+  // never submitted, not even right or wrong).
+  const st = useApp((s) => s.open[doc]);
+  const ls = useLessons();
+  const maskOf = (c: ClaimDiff): ClaimMask => {
+    const x = exerciseOf(st, c.b ?? c.a);
+    if (!x) return { status: false, values: false };
+    if (runResultsHidden(doc)) return { status: true, values: true };
+    return { status: false, values: !ls.seen[exerciseKey(doc, x)] };
+  };
   const changedObjects = d.objects.filter((o) => o.change !== "same");
   const same = d.objects.length - changedObjects.length;
   const shots = d.snapshots.a.length + d.snapshots.b.length;
@@ -114,17 +138,22 @@ function Compare({ d, na, nb, cellName }: { d: RunDiff; na: number; nb: number; 
           {d.claims
             .filter((c) => c.changed)
             .map((c) => (
-              <ClaimRow key={c.label} c={c} />
+              <ClaimRow key={c.label} c={c} mask={maskOf(c)} />
             ))}
           {unchanged.length > 0 && (
             <details className="cmp-unchanged">
               <summary className="small muted">
-                {unchanged.length === d.claims.length ? "unchanged" : `${unchanged.length} unchanged`} ·{" "}
-                {tallyOf(unchanged).pass > 0 && <span className="pass">{tallyOf(unchanged).pass}✓</span>}{" "}
-                {tallyOf(unchanged).bad > 0 && <span className="fail">{tallyOf(unchanged).bad}✗</span>}
+                {unchanged.length === d.claims.length ? "unchanged" : `${unchanged.length} unchanged`}
+                {!unchanged.some((c) => maskOf(c).status) && (
+                  <>
+                    {" "}
+                    · {tallyOf(unchanged).pass > 0 && <span className="pass">{tallyOf(unchanged).pass}✓</span>}{" "}
+                    {tallyOf(unchanged).bad > 0 && <span className="fail">{tallyOf(unchanged).bad}✗</span>}
+                  </>
+                )}
               </summary>
               {unchanged.map((c) => (
-                <ClaimRow key={c.label} c={c} />
+                <ClaimRow key={c.label} c={c} mask={maskOf(c)} />
               ))}
             </details>
           )}
@@ -204,11 +233,17 @@ function tallyOf(cs: ClaimDiff[]) {
   return { pass, bad: cs.length - pass };
 }
 
-function ClaimRow({ c }: { c: ClaimDiff }) {
+function ClaimRow({ c, mask }: { c: ClaimDiff; mask: ClaimMask }) {
+  if (mask.status)
+    return (
+      <div className={`cmp-claim masked ${c.changed ? "" : "same"}`} title="A quiz question: marked when you submit the quiz">
+        <span className="faint">·</span> → <span className="faint">·</span> <span className="claim-label">{c.label}</span>
+      </div>
+    );
   return (
     <div className={`cmp-claim ${c.changed ? "" : "same"}`}>
       <ClaimCell c={c.a} /> → <ClaimCell c={c.b} /> <span className="claim-label">{c.label}</span>
-      {c.changed && (c.a || c.b) && (
+      {c.changed && (c.a || c.b) && !mask.values && (
         <div className="faint small mono cmp-claim-vals">
           {values(c.a)} → {values(c.b)}
         </div>

@@ -58,6 +58,17 @@ test("an exercise: to do, answer it, ✓; a hint; the panel's progress", async (
   await expect(sum.locator(".ex-status")).toContainText("done");
   await expect(row.locator(".lesson-count")).toHaveText("1/2", { timeout: 20_000 });
 
+  // Comparing the wrong run with the right one: the check's values stay hidden there too.
+  const runs = page.locator(".ex-row.run");
+  await runs.nth(0).click();
+  await runs.nth(1).click({ modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "Compare" }).click();
+  const sheet = page.getByRole("dialog", { name: "Runs" });
+  const claimRow = sheet.locator(".cmp-claim", { hasText: "s = a + b" }).first();
+  await expect(claimRow).toContainText("✓", { timeout: 20_000 });
+  await expect(claimRow).not.toContainText("(1, 8)");
+  await sheet.getByRole("button", { name: "Close" }).click();
+
   // The solution unfolds on request; then the check's values show.
   await page.getByRole("button", { name: "Show solution" }).first().click();
   await expect(page.getByRole("complementary", { name: "Solution" }).first()).toContainText("s = (1, 8)");

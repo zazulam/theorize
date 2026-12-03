@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Component as ReactComponent } from "react";
 import { viewKind } from "./registry";
-import type { DataSource, ObjectMeta, SelectedItem } from "./types";
+import type { DataSource, ObjectMeta, SelectedItem, Sibling } from "./types";
 import "./views.css";
 
 export interface ViewHostProps {
@@ -22,6 +22,8 @@ export interface ViewHostProps {
   emptyAction?: ReactNode;
   /** The shared selection for this object (see ViewProps.linked). */
   linked?: SelectedItem | null;
+  /** The document's other objects (see ViewProps.others). */
+  others?: Sibling[];
   /** Hide the header (embedded views draw their own). */
   bare?: boolean;
   height?: number;
@@ -83,6 +85,7 @@ export function ViewHost(p: ViewHostProps) {
               select={p.select}
               setCursor={p.setCursor}
               linked={p.linked ?? null}
+              others={p.others}
               width={size.w}
               height={size.h}
             />

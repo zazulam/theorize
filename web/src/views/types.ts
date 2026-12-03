@@ -45,6 +45,13 @@ export interface SelectedItem {
   data?: unknown;
 }
 
+/** Another object of the same document (for views that draw several, e.g. plot overlays). */
+export interface Sibling {
+  name: string;
+  meta: ObjectMeta;
+  source: DataSource;
+}
+
 export interface ViewProps {
   object: ObjectMeta;
   source: DataSource;
@@ -63,6 +70,8 @@ export interface ViewProps {
    * whatever the selecting view put in its `SelectedItem.data`.
    */
   linked?: SelectedItem | null;
+  /** The document's other objects, when the view lives in a document. */
+  others?: Sibling[];
 }
 
 export interface ViewKindDef {

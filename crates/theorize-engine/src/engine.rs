@@ -576,10 +576,7 @@ impl Engine {
     /// A cell's names: defined and read (static analysis).
     pub fn cell_names(&self, doc: &DocId, cell: &CellId) -> Option<(Vec<String>, Vec<String>)> {
         let a = self.docs.get(doc)?.analysis.get(cell)?;
-        Some((
-            a.defines.to_vec(),
-            a.reads.iter().cloned().collect(),
-        ))
+        Some((a.defines.to_vec(), a.reads.iter().cloned().collect()))
     }
 
     /// How a cell's last execution ended, if it has run since the document was opened.

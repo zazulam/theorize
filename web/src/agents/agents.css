@@ -499,6 +499,12 @@ margin: 0 0 6px;
   color: var(--accent);
   font: 12px var(--font-mono);
 }
+.ag-panel .ctx-chip.skill-chip {
+  font-family: var(--font-ui, inherit);
+  background: rgba(242, 196, 107, 0.08);
+  border-color: rgba(242, 196, 107, 0.3);
+  color: var(--warn);
+}
 .ag-panel .ctx-chip button {
   border: 0;
   background: none;

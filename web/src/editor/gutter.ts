@@ -140,7 +140,9 @@ function markers(state: EditorState): RangeSet<GutterMarker> {
     const hasSrc = firstSrc <= doc.lines && (c.close === null || firstSrc < c.close);
     // Claims: find each claim's line in the source.
     const claimLines = new Map<number, { status: Exclude<Claim, null>; label: string }>();
-    if (c.id) {
+    // A quiz doesn't mark its checks before it's submitted.
+    const masked = !!c.checkFor && !!live.quiz && live.quiz.phase !== "marked";
+    if (c.id && !masked) {
       const source = doc.sliceString(c.sourceFrom, c.sourceTo);
       for (const k of checks) {
         if (k.cell !== c.id) continue;

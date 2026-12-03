@@ -7,7 +7,7 @@ import { syntaxTree } from "@codemirror/language";
 import { StateField, type EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import { exerciseStatus } from "../engine/lessons";
-import type { ExerciseStatus } from "../schema/generated/ts/ExerciseStatus";
+import type { Badge } from "./lesson";
 import { mathLatex } from "./math";
 import { blocksField, liveField, setLive } from "./state";
 import {
@@ -16,6 +16,7 @@ import {
   EmptyBlockWidget,
   ExerciseWidget,
   FigureWidget,
+  HeaderWidget,
   LabelWidget,
   MathPreviewWidget,
   MathWidget,
@@ -69,6 +70,8 @@ function build(state: EditorState): DecorationSet {
   }
   // Empty scratchpad: a hint where the writing starts.
   const bodyFrom = blocks.front ? blocks.front.to + 1 : 0;
+  // A quiz's header card, or a lesson's Quiz me strip.
+  if (live.header && !src && bodyFrom <= doc.length) out.push(Decoration.widget({ widget: new HeaderWidget(live.doc, live.header), block: true, side: -1 }).range(bodyFrom));
   if (!src && bodyFrom <= doc.length && doc.sliceString(bodyFrom).trim() === "" && !touches(bodyFrom, doc.length))
     out.push(Decoration.widget({ widget: new LabelWidget("Start writing, or press / to insert a cell", "cm-empty-hint"), side: 1 }).range(doc.length));
 
@@ -134,7 +137,7 @@ function build(state: EditorState): DecorationSet {
   }
 
   // ── lessons: exercises, hints and solutions ──
-  const exercises = new Map<string, { n: number; status: ExerciseStatus }>();
+  const exercises = new Map<string, { n: number; status: Badge }>();
   const noteCount = new Map<string, number>();
   const noteOf = new Map<number, { exercise: string; n: number }>();
   {
@@ -157,7 +160,12 @@ function build(state: EditorState): DecorationSet {
       for (const [x, e] of exercises) {
         const unanswered = blocks.cells.some((c) => c.answerFor === x && doc.sliceString(c.sourceFrom, c.sourceTo).includes("???"));
         const ids = new Set(blocks.cells.filter((c) => c.checkFor === x && c.id).map((c) => c.id));
-        e.status = exerciseStatus(unanswered, checks.filter((k) => ids.has(k.cell)));
+        const st = exerciseStatus(unanswered, checks.filter((k) => ids.has(k.cell)));
+        // A quiz shows no right or wrong until submitted (and not after the answers change).
+        const q = live.quiz;
+        if (!q) e.status = st;
+        else if (q.phase === "marked") e.status = q.marks?.[x] === "done" ? "done" : q.marks?.[x] ? "wrong" : st;
+        else e.status = unanswered ? "unanswered" : "answered";
       }
     }
   }
@@ -166,15 +174,17 @@ function build(state: EditorState): DecorationSet {
   for (const d of blocks.directives) {
     skip.push([d.from, d.to]);
     if (d.kind === "exercise" || d.kind === "hint" || d.kind === "solution") {
-      if (d.close !== null && !src && !inside(d.from, d.to)) {
+      // A quiz's solution stays folded until the quiz is submitted, wherever the cursor is.
+      const locked = d.kind === "solution" && !!live.quiz && !live.quiz.submitted;
+      if (d.close !== null && !src && (locked || !inside(d.from, d.to))) {
         if (d.kind === "exercise") {
           const name = d.id ?? "";
           const e = exercises.get(name) ?? { n: 0, status: "todo" as const };
-          out.push(Decoration.replace({ widget: new ExerciseWidget(live.doc, name, e.n, d.attrs.title ?? null, d.body.trim(), e.status), block: true }).range(d.from, d.to));
+          out.push(Decoration.replace({ widget: new ExerciseWidget(live.doc, name, e.n, d.attrs.title ?? null, d.body.trim(), e.status, !!live.quiz), block: true }).range(d.from, d.to));
         } else {
           const note = noteOf.get(d.from) ?? { exercise: "", n: 1 };
           const count = noteCount.get(`${note.exercise}:${d.kind}`) ?? 1;
-          out.push(Decoration.replace({ widget: new NoteWidget(live.doc, d.kind, note.exercise, note.n, count, d.body.trim()), block: true }).range(d.from, d.to));
+          out.push(Decoration.replace({ widget: new NoteWidget(live.doc, d.kind, note.exercise, note.n, count, d.body.trim(), locked), block: true }).range(d.from, d.to));
         }
       } else lines(d.from, d.to, "cm-dir-src");
       continue;
@@ -184,7 +194,10 @@ function build(state: EditorState): DecorationSet {
         const name = d.attrs.of ?? "";
         const kind = d.attrs.kind ?? "auto";
         const height = Number.parseInt(d.attrs.height ?? "", 10) || 360;
-        const state = (d.id && live.viewStates[d.id]) || {};
+        let state = (d.id && live.viewStates[d.id]) || {};
+        // Overlays come straight from the text, so they follow it without waiting for the engine.
+        const overlay = /^overlay:\s*(.*)$/m.exec(d.body);
+        if (overlay) state = { ...state, overlay: parseList(overlay[1]) };
         out.push(Decoration.replace({ widget: new ViewWidget(live.doc, d.id, `${name}|${kind}`, name, kind, height, state), block: true }).range(d.from, d.to));
       } else {
         out.push(Decoration.replace({ widget: new FigureWidget(live.doc, d.attrs.snap ?? null, d.body.trim(), d.attrs.from ?? null), block: true }).range(d.from, d.to));
@@ -340,6 +353,16 @@ function build(state: EditorState): DecorationSet {
   }
 
   return Decoration.set(out, true);
+}
+
+/** A one-line YAML list (`[g, h]`, or one name) as strings. */
+function parseList(src: string): string[] {
+  return src
+    .trim()
+    .replace(/^\[|\]$/g, "")
+    .split(",")
+    .map((x) => x.trim().replace(/^["']|["']$/g, ""))
+    .filter(Boolean);
 }
 
 export const scratchpadDecorations = StateField.define<DecorationSet>({

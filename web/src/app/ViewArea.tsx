@@ -3,7 +3,9 @@
 import { Grid2x2, MoreHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyViewImage, cursorByte, freezeView } from "./figures";
-import { engineSource } from "../engine/query";
+import { engineSource, siblingsOf } from "../engine/query";
+import { OverlayMenuItems } from "../views/dynamics/overlays";
+import type { Sibling } from "../views/types";
 import { closeView, objectByName, runDoc, select, setViewKind, setViewState, useApp, type ViewTab } from "../engine/store";
 import { viewKind } from "../views/registry";
 import { Inspector } from "../inspector/Inspector";
@@ -64,7 +66,7 @@ export function ViewArea() {
 }
 
 /** ⋯ on a view in the view area: Freeze as figure (at the cursor), Copy as snapshot. */
-function ViewMenu({ v, ready }: { v: ViewTab; ready: boolean }) {
+function ViewMenu({ v, ready, others }: { v: ViewTab; ready: boolean; others: Sibling[] | undefined }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -98,6 +100,7 @@ function ViewMenu({ v, ready }: { v: ViewTab; ready: boolean }) {
           <button role="menuitem" disabled={!ready} onClick={() => (setOpen(false), void copyViewImage(el()))}>
             Copy as snapshot
           </button>
+          {v.kind === "plot" && <OverlayMenuItems others={others} name={v.name} state={v.state} onChange={(overlay) => setViewState(v.id, { overlay })} />}
         </div>
       )}
     </span>
@@ -109,6 +112,7 @@ export function OpenView({ v, height, bare }: { v: ViewTab; height?: number; bar
   const obj = objectByName(doc, v.name);
   const linked = useApp((s) => (s.selection && obj && s.selection.oid === obj.id ? (s.selection.item ?? null) : null));
   const source = useMemo(() => (obj ? engineSource(obj) : null), [obj?.id, obj?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const others = useMemo(() => (doc ? siblingsOf(doc.objects) : undefined), [doc?.objects]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="open-view" data-view-id={v.id} onMouseDown={() => useApp.setState({ activeView: v.id })}>
       <ViewHost
@@ -123,6 +127,7 @@ export function OpenView({ v, height, bare }: { v: ViewTab; height?: number; bar
         height={height}
         bare={bare}
         linked={linked}
+        others={others}
         actions={
           <>
             {obj && obj.views.filter((k) => viewKind(k)).length > 1 ? (
@@ -142,7 +147,7 @@ export function OpenView({ v, height, bare }: { v: ViewTab; height?: number; bar
                   ))}
               </select>
             ) : null}
-            {!bare && <ViewMenu v={v} ready={!!obj && !!viewKind(v.kind)} />}
+            {!bare && <ViewMenu v={v} ready={!!obj && !!viewKind(v.kind)} others={others} />}
           </>
         }
         emptyAction={

@@ -805,3 +805,32 @@ fn quiz_validation_catches_weak_checks() {
         .is_ok()
     );
 }
+
+#[test]
+fn new_documents_get_one_front_matter() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("t")).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let doc = e.create_document("scratch/idea.md", None).unwrap();
+    let text = e.document_text(&doc).unwrap().to_owned();
+    let hash = e.document(&doc).unwrap().hash.clone();
+    let edit = TextEdit {
+        range: theorize_schema::document::TextRange {
+            start: text.len(),
+            end: text.len(),
+        },
+        text: "Words.\n\n```th\na = 1\ncheck a == 1 \"one\"\n```\n".into(),
+    };
+    e.edit_document(&doc, &[edit], &hash).unwrap();
+    let after = std::fs::read_to_string(tmp.path().join("scratch/idea.md")).unwrap_or_default();
+    let mem = e.document_text(&doc).unwrap().to_owned();
+    assert_eq!(
+        mem.matches("\n---\n").count() + usize::from(mem.starts_with("---\n")),
+        2,
+        "{mem}"
+    );
+    assert!(
+        after.is_empty() || after.matches("id: doc_").count() == 1,
+        "{after}"
+    );
+}

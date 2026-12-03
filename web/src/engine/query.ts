@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ObjectRecord } from "../schema/generated/ts/ObjectRecord";
-import type { Answer, DataSource, QueryOpts } from "../views/types";
+import type { Answer, DataSource, QueryOpts, Sibling } from "../views/types";
 import { engine } from "./client";
 
 /** An engine object as a data source (re-queries when its version changes). */
@@ -62,4 +62,15 @@ export function useQuery<T = Answer>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return st;
+}
+
+/** A document's objects as views see them (for overlays), by first name. */
+export function siblingsOf(objects: Record<string, ObjectRecord>): Sibling[] {
+  return Object.values(objects)
+    .filter((o) => o.names[0] && !o.names[0].startsWith("_") && o.status !== "error")
+    .map((o) => ({
+      name: o.names[0],
+      meta: { name: o.names[0], type: o.type, summary: o.summary, latex: o.latex, facts: o.facts, views: o.views, queries: o.queries },
+      source: engineSource(o),
+    }));
 }

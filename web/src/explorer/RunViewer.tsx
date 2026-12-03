@@ -6,6 +6,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { History, Star } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { runResultsHidden, useLessons } from "../engine/lessons";
 import { fmtParam, useApp, type RunView } from "../engine/store";
 import { scratchpadDecorations } from "../editor/decorations";
 import { codeHighlight, scratchpadLanguage } from "../editor/language";
@@ -35,7 +36,9 @@ export function RunViewer() {
 
 function Banner({ rv }: { rv: RunView }) {
   const r = rv.run;
-  const t = tally(r);
+  // A quiz not yet submitted: its runs don't tell how many answers are right.
+  useLessons((s) => s.quizzes[rv.doc]);
+  const t = runResultsHidden(rv.doc) ? null : tally(r);
   return (
     <div className="run-banner" role="region" aria-label={`Viewing run ${rv.number}`}>
       <div className="run-banner-line">
@@ -114,9 +117,13 @@ function RunText({ rv }: { rv: RunView }) {
       view.current = null;
     };
   }, [rv.key, rv.text]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isQuiz = useApp((s) => !!s.open[rv.doc]?.doc.quiz);
+  const hidden = useLessons(() => runResultsHidden(rv.doc));
   useEffect(() => {
-    view.current?.dispatch({ effects: setLive.of({ cells: rv.cells, checks: rv.checks }) });
-  }, [rv.key, rv.text, rv.cells, rv.checks]);
+    // In a quiz's past run, exercises show right or wrong only once it has been submitted.
+    const quiz = isQuiz ? { phase: hidden ? ("open" as const) : ("marked" as const), submitted: !hidden, marks: null } : null;
+    view.current?.dispatch({ effects: setLive.of({ cells: rv.cells, checks: rv.checks, quiz }) });
+  }, [rv.key, rv.text, rv.cells, rv.checks, isQuiz, hidden]);
   return <div className="editor-host run-viewer" ref={host} />;
 }
 

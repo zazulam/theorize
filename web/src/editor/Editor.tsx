@@ -8,6 +8,7 @@ import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorSelection, EditorState, Prec } from "@codemirror/state";
 import { drawSelection, dropCursor, EditorView, keymap, rectangularSelection } from "@codemirror/view";
 import { useEffect, useRef } from "react";
+import { lessonAt, quizInfo, useLessons } from "../engine/lessons";
 import { interrupt, registerEditor, useApp, type DocId, type DocState } from "../engine/store";
 import { scanBlocks } from "./blocks";
 import { dropObjects, insertMenu, runCellAt, scratchpadKeymap, staleTracker } from "./commands";
@@ -17,7 +18,7 @@ import { proposalKeymap, proposals } from "./proposals";
 import { cellGutter } from "./gutter";
 import { codeHighlight, scratchpadLanguage } from "./language";
 import { ensureShorthand } from "./math";
-import { blocksField, liveField, liveFor, setLive, type Diag } from "./state";
+import { blocksField, liveField, liveFor, setLive, type Diag, type DocHeader, type QuizLive } from "./state";
 import { dropSync, flushEditor, remote, syncFor } from "./sync";
 import "./editor.css";
 
@@ -90,7 +91,18 @@ function pushLive(view: EditorView, d: DocState) {
     .getState()
     .proposals.filter((p) => p.doc === d.doc.id && (p.status === "open" || p.status === "stale"))
     .sort((a, b) => a.created.localeCompare(b.created));
-  view.dispatch({ effects: setLive.of({ cells: d.cells, checks: d.checks, viewStates, diagnostics, proposals }) });
+  view.dispatch({ effects: setLive.of({ cells: d.cells, checks: d.checks, viewStates, diagnostics, proposals, ...lessonLive(d) }) });
+}
+
+/** Quiz mode and the header card, for a quiz or a lesson. */
+export function lessonLive(d: DocState): { header: DocHeader | null; quiz: QuizLive | null } {
+  const info = quizInfo(d, useLessons.getState().quizzes[d.doc.id]);
+  if (info) {
+    const marks = info.phase === "marked" && info.last ? Object.fromEntries(info.last.questions.map((q) => [q.id, q.status])) : null;
+    return { header: { kind: "quiz" }, quiz: { phase: info.phase, submitted: info.attempts.length > 0, marks } };
+  }
+  const l = lessonAt(d.doc.path);
+  return { header: l ? { kind: "lesson", path: l.path, title: l.title } : null, quiz: null };
 }
 
 export function Editor() {
@@ -143,8 +155,14 @@ export function Editor() {
       prevProposals = s.proposals;
       if (changed && sync.view === v) pushLive(v, d);
     });
+    // Quiz attempts and the courses list decide quiz mode and the header card.
+    const unsubLessons = useLessons.subscribe((s, p) => {
+      const d = useApp.getState().open[active];
+      if (d && (s.courses !== p.courses || s.quizzes !== p.quizzes) && sync.view === v) pushLive(v, d);
+    });
     return () => {
       unsub();
+      unsubLessons();
       scrollPos.set(active, v.scrollDOM.scrollTop);
       if (sync.view === v) {
         sync.state = v.state;

@@ -1,10 +1,11 @@
 // Explorer (product design §6.7): Scratchpads · Objects · Claims · Runs.
 
-import { ChevronDown, ChevronRight, FilePlus, FileText, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, FilePlus, FileText, Sparkles, Star } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Run } from "../schema/generated/ts/Run";
 import { openDoc, openView, select, toast, useApp } from "../engine/store";
-import { checkedExercise, exerciseKey, STATUS_GLYPH, useLessons } from "../engine/lessons";
+import { bestQuiz } from "../editor/lesson";
+import { checkedExercise, claimMask, hiddenChecks, quizMe, runResultsHidden, STATUS_GLYPH, useLessons } from "../engine/lessons";
 import type { ExerciseStatus } from "../schema/generated/ts/ExerciseStatus";
 import type { Lesson } from "../schema/generated/ts/Lesson";
 import { newScratchpad } from "../app/Palette";
@@ -100,26 +101,58 @@ function Lessons() {
               const st = lessonStatus(l);
               const n = l.exercises.filter((x) => x.status === "done").length;
               const on = (l.doc && l.doc === active) || l.path === activePath;
+              const best = bestQuiz(l.quizzes);
               return (
-                <button
-                  key={l.path}
-                  className={`ex-row indent lesson-row ${on ? "on" : ""}`}
-                  data-lesson={l.path}
-                  disabled={!l.doc}
-                  title={l.doc ? l.exercises.map((x) => `${STATUS_GLYPH[x.status]} ${x.title ?? x.id}`).join("\n") || l.title : `${l.path} is missing`}
-                  onClick={() => void openDoc(l.doc ?? { path: l.path }).catch((e: Error) => toast(e.message, "error"))}
-                >
-                  <span className={`lesson-mark ${st}`} aria-label={st}>
-                    {STATUS_GLYPH[st]}
-                  </span>
-                  <span className="trunc">{l.title}</span>
-                  <span className="grow" />
-                  {l.exercises.length > 0 && (
-                    <span className="faint small lesson-count">
-                      {n}/{l.exercises.length}
-                    </span>
-                  )}
-                </button>
+                <div key={l.path} className="lesson-item">
+                  <div className="lesson-line">
+                    <button
+                      className={`ex-row indent lesson-row ${on ? "on" : ""}`}
+                      data-lesson={l.path}
+                      disabled={!l.doc}
+                      title={l.doc ? l.exercises.map((x) => `${STATUS_GLYPH[x.status]} ${x.title ?? x.id}`).join("\n") || l.title : `${l.path} is missing`}
+                      onClick={() => void openDoc(l.doc ?? { path: l.path }).catch((e: Error) => toast(e.message, "error"))}
+                    >
+                      <span className={`lesson-mark ${st}`} aria-label={st}>
+                        {STATUS_GLYPH[st]}
+                      </span>
+                      <span className="trunc">{l.title}</span>
+                      <span className="grow" />
+                      {best && (
+                        <span className="small lesson-best" title="Best quiz score" aria-label={`best quiz ${best.best} of ${best.questions}`}>
+                          <Sparkles size={9} aria-hidden="true" /> {best.best}/{best.questions}
+                        </span>
+                      )}
+                      {l.exercises.length > 0 && (
+                        <span className="faint small lesson-count">
+                          {n}/{l.exercises.length}
+                        </span>
+                      )}
+                    </button>
+                    {l.doc && (
+                      <button className="icon-btn lesson-quiz-me" title={`Quiz me on ${l.title}`} aria-label={`Quiz me on ${l.title}`} onClick={() => quizMe(l.path, l.title)}>
+                        <Sparkles size={12} />
+                      </button>
+                    )}
+                  </div>
+                  {l.quizzes.map((q, i) => {
+                    const qon = q.doc === active || q.path === activePath;
+                    return (
+                      <button
+                        key={q.path}
+                        className={`ex-row lesson-quiz ${qon ? "on" : ""}`}
+                        data-quiz={q.path}
+                        title={`${q.title || q.path}: ${q.questions} question${q.questions === 1 ? "" : "s"}, ${q.attempts} attempt${q.attempts === 1 ? "" : "s"}`}
+                        onClick={() => void openDoc(q.doc ?? { path: q.path }).catch((e: Error) => toast(e.message, "error"))}
+                      >
+                        <span className="trunc">Quiz {i + 1}</span>
+                        <span className="grow" />
+                        <span className={`small quiz-best ${q.best === null ? "faint" : q.best === q.questions ? "pass" : ""}`}>
+                          {q.best === null ? "not taken" : `best ${q.best}/${q.questions}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
           </div>
@@ -133,6 +166,7 @@ function Files() {
   const docs = useApp((s) => s.docs);
   const active = useApp((s) => s.active);
   const open = useApp((s) => s.open);
+  const lessons = useLessons();
   const tree = useMemo(() => {
     const dirs = new Map<string, typeof docs>();
     for (const d of docs) {
@@ -164,7 +198,8 @@ function Files() {
           {dir && <div className="ex-dir faint">▾ {dir}</div>}
           {list.map((d) => {
             const st = open[d.id];
-            const failing = st && Object.values(st.checks).some((c) => c.status === "fail" || c.status === "error");
+            const hidden = st ? hiddenChecks(st, lessons) : null;
+            const failing = st && Object.values(st.checks).some((c) => (c.status === "fail" || c.status === "error") && !hidden!.has(c.id));
             const py = st?.host && st.host.state !== "dead";
             return (
               <button key={d.id} className={`ex-row ${d.id === active ? "on" : ""} ${dir ? "indent" : ""}`} onClick={() => void openDoc(d.id)} title={d.title}>
@@ -210,26 +245,40 @@ function Objects() {
 
 function Claims() {
   const open = useApp((s) => s.open);
-  const seen = useLessons((s) => s.seen);
-  const all = Object.values(open).flatMap((d) => Object.values(d.checks).map((c) => ({ c, d })));
-  const pass = all.filter(({ c }) => c.status === "pass").length;
+  const lessons = useLessons();
+  const all = Object.values(open).flatMap((d) =>
+    Object.values(d.checks).map((c) => {
+      // An exercise's check gives nothing away before its solution is shown, and a quiz's
+      // isn't marked before it's submitted.
+      const mask = claimMask(useApp.getState(), lessons, d.doc.id, checkedExercise(d.doc.id, c.cell));
+      return { c, d, mask };
+    }),
+  );
+  const marked = all.filter(({ mask }) => !mask.status);
+  const pass = marked.filter(({ c }) => c.status === "pass").length;
   return (
-    <Section title="Claims" extra={all.length > 0 && <span className={pass === all.length ? "pass small" : "fail small"}>{pass === all.length ? `${pass} ✓` : `${all.length - pass} ✗`}</span>}>
+    <Section
+      title="Claims"
+      extra={marked.length > 0 && <span className={pass === marked.length ? "pass small" : "fail small"}>{pass === marked.length ? `${pass} ✓` : `${marked.length - pass} ✗`}</span>}
+    >
       {all.length === 0 && <div className="faint small pad">Write th.check(...) or `check …` to track a claim.</div>}
-      {all.map(({ c, d }) => {
-        const glyph = c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "error" ? "⚠" : "○";
-        const cls = c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : c.status === "error" ? "warn" : "faint";
+      {all.map(({ c, d, mask }) => {
+        const glyph = mask.status ? "·" : c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "error" ? "⚠" : "○";
+        const cls = mask.status ? "faint" : c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : c.status === "error" ? "warn" : "faint";
         const failedAt = d.failedAt[c.id];
-        // An exercise's check gives nothing away before its solution is shown.
-        const x = checkedExercise(d.doc.id, c.cell);
-        const secret = !!x && !seen[exerciseKey(d.doc.id, x)];
+        const secret = mask.values;
         return (
-          <button key={c.id} className="ex-row claim" title={secret ? c.label : (c.message ?? c.expr)} onClick={() => useApp.setState({ active: d.doc.id })}>
+          <button
+            key={c.id}
+            className={`ex-row claim ${mask.status ? "masked" : ""}`}
+            title={mask.status ? `${c.label} (marked when you submit the quiz)` : secret ? c.label : (c.message ?? c.expr)}
+            onClick={() => useApp.setState({ active: d.doc.id })}
+          >
             <span className={cls}>{glyph}</span>
             <span className="claim-text">
               <span>{c.label}</span>
               {c.status !== "pass" && c.message && !secret && <span className="faint small trunc">{c.message}</span>}
-              {failedAt && c.status === "pass" && <span className="warn small">failed at {failedAt}</span>}
+              {failedAt && c.status === "pass" && !mask.status && <span className="warn small">failed at {failedAt}</span>}
             </span>
             <span className="faint small">{d.doc.path.split("/").pop()?.replace(".md", "")}</span>
           </button>
@@ -242,6 +291,8 @@ function Claims() {
 function Runs() {
   const doc = useApp((s) => (s.active ? s.open[s.active] : undefined));
   const viewing = useApp((s) => s.viewingRun);
+  // A quiz never submitted: its runs don't tell how many answers are right.
+  const hideTally = useLessons(() => !!doc && runResultsHidden(doc.doc.id));
   const [picked, setPicked] = useState<string[]>([]);
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -258,7 +309,7 @@ function Runs() {
         {shown.map((r, i) => {
           const on = picked.includes(r.id);
           const num = n - i;
-          const t = tally(r);
+          const t = hideTally ? null : tally(r);
           return (
             <div
               key={r.id}

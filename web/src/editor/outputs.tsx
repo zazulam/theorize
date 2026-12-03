@@ -4,8 +4,9 @@
 import { AlertTriangle, Check as CheckIcon, ChevronRight, Maximize2, MoreHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { FAMILY_GLYPH } from "../explorer/glyphs";
-import { engineSource } from "../engine/query";
-import { exerciseKey, useLessons } from "../engine/lessons";
+import { engineSource, siblingsOf } from "../engine/query";
+import { OverlayMenuItems } from "../views/dynamics/overlays";
+import { useClaimMask, type ClaimMask } from "../engine/lessons";
 import { docData, fmtParam, objectByName, openView, runDoc, select, useApp, type CellState, type DocId, type SnapshotRecord } from "../engine/store";
 import { copyViewImage, freezeView, snapshotImage } from "../app/figures";
 import type { CellOutput } from "../schema/generated/ts/CellOutput";
@@ -86,7 +87,7 @@ export function CellOutputs({
     [objects, cell],
   );
   const myParams = useMemo(() => Object.values(params ?? {}).filter((p) => p.owner.cell === cell), [params, cell]);
-  const secret = useLessons((s) => !!exercise && !s.seen[exerciseKey(doc, exercise)]);
+  const secret = useClaimMask(doc, exercise);
   if (hide) return null;
   const outputs = st?.outputs ?? EMPTY;
   const paramNames = new Set(myParams.map((p) => p.name));
@@ -126,7 +127,7 @@ function groupOutputs(outputs: CellOutput[]): CellOutput[] {
   return out;
 }
 
-function Output({ o, checks, secret }: { o: CellOutput; checks: Record<string, Check> | undefined; secret: boolean }) {
+function Output({ o, checks, secret }: { o: CellOutput; checks: Record<string, Check> | undefined; secret: ClaimMask }) {
   switch (o.kind) {
     case "text":
       return <TextOutput text={o.text} stream={o.stream} />;
@@ -178,11 +179,21 @@ export function claimGlyph(status: Check["status"] | "running", size = 14) {
   return <span className="claim-stale" aria-label="stale">○</span>;
 }
 
-/** A claim: its label and status, then the values compared (unless `secret`: an exercise's check before its solution is shown). */
-function ClaimLine({ c, secret }: { c: Check; secret: boolean }) {
+/** A claim: its label and status, then the values compared. An exercise's check shows no
+ *  values before its solution is shown, and in a quiz no status before it's marked. */
+function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
   const approx = c.tol !== null || /~=|approx/.test(c.expr);
   const parts: string[] = [];
-  if (secret)
+  if (secret.status)
+    return (
+      <div className="out-claim masked" title="Marked when you submit the quiz">
+        <span className="claim-masked" aria-label="not marked yet">
+          ·
+        </span>
+        <span className="claim-label">{c.label || "check"}</span>
+      </div>
+    );
+  if (secret.values)
     return (
       <div className={`out-claim ${c.status}`}>
         {claimGlyph(c.status)}
@@ -289,6 +300,8 @@ export interface EmbedProps {
   onShowSource(): void;
   onRemove(): void;
   onState?(s: Record<string, unknown>): void;
+  /** Write one key of the view block's state into its text (null removes it). */
+  onStateLine?(key: string, value: string | null): void;
 }
 
 export function EmbeddedView(p: EmbedProps) {
@@ -315,7 +328,13 @@ function LiveEmbed(p: EmbedProps) {
   const obj = objectByName(d, p.name);
   const kind = p.kind === "auto" ? (obj?.views[0] ?? p.kind) : p.kind;
   const [state, setState] = useState(p.state);
+  // Overlays written in the block's text (`overlay: [g, h]`) follow the text.
+  const overlayText = JSON.stringify(p.state.overlay ?? null);
+  useEffect(() => {
+    setState((s) => (JSON.stringify(s.overlay ?? null) === overlayText ? s : { ...s, overlay: p.state.overlay }));
+  }, [overlayText]); // eslint-disable-line react-hooks/exhaustive-deps
   const source = useMemo(() => (obj ? engineSource(obj) : null), [obj?.id, obj?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const others = useMemo(() => (d ? siblingsOf(d.objects) : undefined), [d?.objects]); // eslint-disable-line react-hooks/exhaustive-deps
   const { menu, setMenu, menuRef } = useMenu();
   const frame = useRef<HTMLDivElement>(null);
   const title = viewKind(kind)?.title ?? kind;
@@ -339,6 +358,7 @@ function LiveEmbed(p: EmbedProps) {
         select={(item) => (obj ? select(item ? { oid: obj.id, doc: p.doc, item } : { oid: obj.id, doc: p.doc }) : undefined)}
         setCursor={(c) => useApp.setState({ cursor: c })}
         height={p.height}
+        others={others}
         emptyAction={
           <button className="btn" onClick={() => runDoc(p.doc)}>
             Run the scratchpad
@@ -364,6 +384,19 @@ function LiveEmbed(p: EmbedProps) {
                   <button role="menuitem" disabled={!ready} onClick={() => (setMenu(false), void copyViewImage(ref().el))}>
                     Copy as snapshot
                   </button>
+                  {kind === "plot" && (
+                    <OverlayMenuItems
+                      others={others}
+                      name={p.name}
+                      state={state}
+                      onChange={(overlay) => {
+                        setState((s) => ({ ...s, overlay }));
+                        // Kept in the block's text: `overlay: [g, h]`.
+                        p.onStateLine?.("overlay", overlay.length ? `[${overlay.join(", ")}]` : null);
+                      }}
+                    />
+                  )}
+                  <div className="embed-menu-rule" />
                   <button role="menuitem" className="danger" onClick={() => (setMenu(false), p.onRemove())}>
                     Remove
                   </button>

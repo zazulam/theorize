@@ -454,3 +454,50 @@
 .lesson-course-head .small {
   flex: none;
 }
+/* Quizzes under their lesson, and Quiz me on hover. */
+.lesson-item {
+  display: flex;
+  flex-direction: column;
+}
+.lesson-line {
+  position: relative;
+  display: flex;
+}
+.lesson-line .lesson-row {
+  flex: 1;
+  min-width: 0;
+}
+.lesson-quiz-me {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  color: var(--agent);
+  background: var(--panel);
+}
+.lesson-line:hover .lesson-quiz-me,
+.lesson-quiz-me:focus-visible {
+  opacity: 1;
+}
+.lesson-best {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--agent);
+  font-variant-numeric: tabular-nums;
+}
+.ex-row.lesson-quiz {
+  padding-left: 46px;
+  min-height: 22px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.lesson-quiz .quiz-best {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.ex-row.claim.masked {
+  color: var(--muted);
+}

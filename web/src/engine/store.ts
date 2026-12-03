@@ -207,6 +207,8 @@ export function registerEditor(flush: (doc: DocId) => Promise<void>, drop: (doc:
 async function flush(doc: DocId) {
   if (flusher) await flusher(doc);
 }
+/** Send the editor's unsent edits for `doc` to the engine. */
+export const flushDoc = flush;
 
 // ── events ──────────────────────────────────────────────────────────────────
 
