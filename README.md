@@ -1,65 +1,125 @@
-# Theorize
+<p align="center">
+  <img src="assets/readme/icon.png" width="96" alt="Theorize">
+</p>
 
-An Integrated Math Environment: a desktop app where you write mathematical ideas as documents mixing prose, maths and live code, see every object you create in interactive views, test claims across parameters, and work alongside whatever AI agent you already use. Every run is recorded.
+<h1 align="center">Theorize</h1>
 
-- **Engine:** Rust, one per workspace; owns documents, objects, parameters, queries and records; native maths compiled for the engine and to WebAssembly.
-- **Hosts:** Python (PyTorch first, JAX optional, Sage for deep algebra) for values the engine can't hold itself.
-- **Clients:** the desktop app (Tauri + TypeScript), the `theorize` CLI, and agents via MCP; the app embeds agents via ACP.
+<p align="center">
+  <b>An integrated maths environment.</b><br>
+  Write mathematics as live documents, see every object you make, check what you claim,<br>
+  learn with built-in courses, and work with your AI agent alongside.
+</p>
 
-Status: **P4, the agent panel.** A macOS desktop app over the engine: live scratchpads, views, params, claims, runs, Explore, and your agent in a side panel with reviewable proposals.
+<p align="center">
+  <img src="assets/readme/phase-plane.gif" width="880" alt="Dragging a parameter through a Hopf bifurcation: the phase plane and the claims update live">
+</p>
 
-## The app
+Theorize is a desktop app (macOS) for doing mathematics the way you'd do it on paper,
+with a computer that understands what you wrote:
 
-```sh
-just app            # build the web UI and the macOS app bundle (target/release/bundle/macos/Theorize.app)
-just dev            # or: run it against the Vite dev server (hot reload)
+- **Live scratchpads**: Markdown with typeset maths and cells, in Theorize's own maths
+  language (instant, no setup) or Python (NumPy, SymPy, PyTorch, JAX, Sage). Cells re-run
+  as you type.
+- **Every object has views**: phase planes, plots, surfaces, domain colouring, linear
+  maps, spectra, Cayley graphs, subgroup lattices, character tables, models and their
+  loss landscapes, all interactive and linked.
+- **Claims you can trust**: `check` a statement and Theorize tests it on every run, across
+  parameter sliders and sweeps, and records the result.
+- **Lessons and quizzes**: five courses from first principles, with checked exercises,
+  and quizzes your AI agent writes for you and adapts as you go.
+- **Your agent, in the loop**: Claude Code, Codex, Gemini CLI or any ACP/MCP agent can
+  read, run, query and propose edits you review.
+- **History**: every run is recorded; reopen it, compare two, freeze a figure, export a
+  self-contained HTML page. A Jupyter kernel can drive a scratchpad, too.
+
+## Install
+
+**Download** the latest `Theorize_<version>_arm64.dmg` from
+[Releases](../../releases), open it and drag Theorize to Applications. Builds are signed
+and notarized by Apple. Requires macOS 13 or later on Apple silicon.
+
+On first launch, choose **Lessons** to start learning, an **example**, or **New
+workspace** (any folder; Theorize adds a `theorize.toml` and keeps its state in
+`.theorize/`).
+
+**Python** is only needed for Python cells. The first time a workspace runs one,
+Theorize sets up an environment for you with [uv](https://docs.astral.sh/uv/)
+(`brew install uv`), shared by workspaces with the same packages. To use an environment
+you already have, set it in the workspace's `theorize.toml`:
+
+```toml
+[python]
+executable = "/path/to/venv/bin/python"   # or: packs = ["core", "torch", "sage"]
 ```
 
-The launcher opens a folder, makes a new workspace, or copies an example (Hopf bifurcation; a tour of native maths). In a workspace:
-- **Scratchpads:** live-rendered Markdown with typeset maths (`$…$`, LaTeX or shorthand), and `th` and Python cells.
-  - Native cells re-run as you type. Python runs on ⇧↵ or **Run**.
-  - Below each cell: object chips, output, claims and errors.
-- **Views** of every object, opened from a chip, the Objects list, or automatically for a scratchpad's first object; or embedded in the text with `::: view`. Kinds:
-  - phase plane, plot, contour, surface, curve, cobweb, orbit;
-  - domain colouring, linear map, matrix, spectrum;
-  - Cayley graph, multiplication table, subgroup lattice, with selection linked between them.
-- **Parameters** as sliders: animate, sweep (claims across a range).
-- **Inspector** for the selection; **Claims** and **Runs** (open one, or ⇧-click two to compare).
-- **Explore:** the maths modules with a formula box and presets, computed in the page by WebAssembly. **Open as scratchpad** turns one into a scratchpad.
+## Learn with lessons
 
-**Agent panel** (⌘I): pick an agent found on this machine, ask it something, and watch it work in the transcript.
-- Agents: Claude Code, Codex, Gemini CLI, or any ACP command under `[[acp]]` in `theorize.toml`. Each runs with your own sign-in.
-- The transcript shows the agent's plan, one line per tool call, and snapshots.
-- The agent gets Theorize's tools automatically.
-- **Edits** arrive as proposals. They show as cards in the transcript and as inline diffs in the scratchpad; accept or reject each hunk.
-- **Running Python** it hasn't run before asks you first: allow once, for the session, or deny.
-- **File writes:** writes to scratchpads become proposals; writes to other workspace files ask you; nothing outside the workspace is allowed.
-- **History** shows each session's activity: reads, queries, runs, proposals, decisions.
+<p align="center">
+  <img src="assets/readme/exercise.gif" width="880" alt="Answering an exercise: a wrong answer is marked, the right one turns the exercise done">
+</p>
 
-The engine runs inside the app and also serves the workspace socket, so `theorize proposals`, `theorize mcp` clients and agents attach to the same engine.
+**Launcher → Lessons** creates a Lessons workspace with five courses, each starting
+from the beginning:
 
-For browser development: `theorize serve --http 127.0.0.1:7357` in a workspace, `cd web && npx vite`, then open `http://localhost:5173/?ws=ws://127.0.0.1:7357&token=$(cat .theorize/engine.token)`. `?gallery` shows every view kind on sample objects; `?explore` is Explore.
+| Course | Lessons | From → to |
+|---|---|---|
+| Linear algebra | 9 | vectors → eigenvalues and the SVD |
+| Calculus and differential equations | 9 | functions and limits → phase planes |
+| Abstract algebra | 9 | symmetry → quotients, rings and characters |
+| Probability and the maths of machine learning | 9 | counting → backpropagation |
+| Transformers | 8 | embeddings → training a small transformer |
 
-## Try it
+Every lesson is live: change the examples, drag the sliders, add cells. Each exercise has
+an answer cell (replace `???`), a hidden check that marks it as you type without giving
+the answer away, hints, and a worked solution. The **Lessons** panel tracks your
+progress.
 
-```sh
-cargo run -p theorize-cli -- run examples/basics/scratch/first.md
-```
+<p align="center">
+  <img src="assets/readme/lesson.png" width="880" alt="A linear algebra lesson: a matrix shown as a map of the plane">
+</p>
 
-A scratchpad is Markdown with `th` cells: native maths that the engine evaluates itself.
+**Quiz me** asks your AI agent for a quiz on a lesson. It reads the lesson and your past
+attempts, writes fresh questions (calculations and concept questions), and Theorize checks
+every question before you see it. Submit for your score; the agent then goes through what
+you missed like an oral exam, and the next quiz leans into it.
+
+<p align="center">
+  <img src="assets/readme/quiz.png" width="880" alt="A submitted quiz: the score, a question marked wrong, and its solution">
+</p>
+
+## A tour
+
+<table>
+<tr>
+<td width="50%"><img src="assets/readme/scratchpad.png" alt="A native scratchpad with a phase plane, claims and parameters"></td>
+<td width="50%"><img src="assets/readme/algebra.png" alt="The symmetries of a square and their Cayley graph"></td>
+</tr>
+<tr>
+<td><b>Scratchpads.</b> A Hopf bifurcation in four lines: the vector field, its Jacobian, claims about it, and a phase plane that finds the limit cycle.</td>
+<td><b>Algebra.</b> Groups, subgroups, quotients, rings and character tables, native and exact; Cayley graphs, tables and lattices linked by selection.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="assets/readme/transformer.png" alt="A tiny transformer trained in a lesson, with its learned attention and model view"></td>
+</tr>
+<tr>
+<td colspan="2"><b>Machine learning.</b> Models, data and optimizers are objects too: loss slices, Hessian spectra, the edge of stability, equivariance tests. Here a small transformer learns to reverse sequences, and its attention shows how.</td>
+</tr>
+</table>
+
+### The maths language
 
 ````markdown
 ```th
-mu = param(0.3, -1, 1)
+mu = param(0.3, -1, 1)                       # a slider
 F(x, y) = (mu*x - y - x*(x^2 + y^2), x + mu*y - y*(x^2 + y^2))
+J = jacobian(F, (0, 0))
+check tr(J) ~= 2*mu "trace at the origin is 2μ"
 G = D(4)
-check G / subgroup(G, r^2) == Z(2) × Z(2)
+check G / subgroup(G, r^2) == Z(2) × Z(2)    # groups compare up to isomorphism
 ```
 ````
 
-`theorize run` prints the objects, params and claims; `theorize check` fails when a claim fails; `theorize serve` holds the workspace for clients on `.theorize/engine.sock`.
-
-## Python cells
+### Python cells
 
 ````markdown
 ```python
@@ -90,7 +150,7 @@ The engine looks for Python in this order:
 
 `theorize env` shows what a workspace uses, and `theorize env install` sets it up ahead of time.
 
-## Use it with an agent
+### Agents from the terminal
 
 ```sh
 cargo build --release -p theorize-cli
@@ -109,7 +169,41 @@ theorize activity                  # everything agents did
 
 Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose" | "direct"`, `run = "never" | "ask" | "allowed"`), or per server with `theorize mcp --edit direct`. Native cells always run. `run` governs Python: without it, an agent can re-run unchanged code that already ran (for example by moving a param) but not new code, and previews never run Python.
 
-## Layout
+In a Lessons workspace the agent also has the **quiz** skill: the MCP prompt `quiz` (in
+Claude Code, `/mcp__theorize__quiz`) runs the same adaptive quizzes as **Quiz me**.
+
+Inside the app, the agent panel (⌘I) runs the same agents with a transcript, inline
+proposals and permission prompts.
+
+## Build from source
+
+You need [Rust](https://rustup.rs) (stable), [Node](https://nodejs.org) 22+,
+[just](https://just.systems), and the WebAssembly tools:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install tauri-cli --version "^2" --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+cd web && npm ci && cd ..
+```
+
+Then:
+
+```sh
+just app      # the app: target/release/bundle/macos/Theorize.app
+just dev      # the app against the Vite dev server, with hot reload
+just build    # the CLI: target/release/theorize
+```
+
+`just test` runs the Rust, Python and TypeScript tests, `just e2e` the app's flows in
+Chrome against a real engine, and `just check` the lints. Signed, notarized releases:
+see [RELEASING.md](RELEASING.md).
+
+For the web UI in a browser: `theorize serve --http 127.0.0.1:7357` in a workspace,
+`cd web && npx vite`, then open
+`http://localhost:5173/?ws=ws://127.0.0.1:7357&token=$(cat .theorize/engine.token)`.
+
+### Layout
 
 | Crate | What |
 |---|---|
@@ -130,8 +224,6 @@ Permissions live in `theorize.toml` under `[agents]` (`edit = "never" | "propose
 
 `just test`, `just check` and `just example` run the usual tasks; `just e2e` runs the app's core flows in Chrome against a real engine. The Python tests make `target/test-python` with uv the first time; `just test-torch` adds torch to it.
 
-## Design documents
-The design documents (decision log, product design, technical design, data model) are kept locally in `docs/` and are not committed.
+## License
 
-## Reference
-The v1 browser prototype (complex analysis, differential equations, linear & multivariable, groups, rings & number theory) lives in `../math-visualizer`. Its algorithms and tests are ported into `theorize-math`, and its renderers become the app's first view kinds.
+Dual-licensed under MIT or Apache-2.0, at your option.
