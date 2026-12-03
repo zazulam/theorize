@@ -108,6 +108,8 @@ enum LessonsAction {
     /// For lesson authors: run every lesson as written and with its solutions filled in,
     /// and report anything that fails (works on copies; your answers aren't touched).
     Check {
+        /// Only this course (its folder name, e.g. `linear-algebra`).
+        course: Option<String>,
         /// Print the report as JSON.
         #[arg(long)]
         json: bool,
@@ -147,12 +149,16 @@ fn lessons_command(ws: Workspace, action: Option<LessonsAction>) -> Result<ExitC
             }
             Ok(ExitCode::SUCCESS)
         }
-        LessonsAction::Check { json } => {
-            let reports = theorize_engine::engine::lessons::check_lessons(&ws.root, |what| {
-                if !json {
-                    eprintln!("checking {what}");
-                }
-            })?;
+        LessonsAction::Check { course, json } => {
+            let reports = theorize_engine::engine::lessons::check_lessons(
+                &ws.root,
+                course.as_deref(),
+                |what| {
+                    if !json {
+                        eprintln!("checking {what}");
+                    }
+                },
+            )?;
             let bad = reports.iter().filter(|r| !r.problems.is_empty()).count();
             if json {
                 println!("{}", serde_json::to_string_pretty(&reports)?);

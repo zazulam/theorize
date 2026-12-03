@@ -233,6 +233,7 @@ pub struct LessonCheck {
 /// in (every exercise done). Works on copies in a temporary folder; `root` isn't touched.
 pub fn check_lessons(
     root: &std::path::Path,
+    only: Option<&str>,
     mut progress: impl FnMut(&str),
 ) -> Result<Vec<LessonCheck>> {
     use theorize_schema::records::ExecStatus;
@@ -246,7 +247,16 @@ pub fn check_lessons(
     drop(setup);
     let mut reports = Vec::new();
     let mut fixes: Vec<(String, Vec<String>)> = Vec::new();
-    for l in courses.iter().flat_map(|c| &c.lessons) {
+    for l in courses
+        .iter()
+        .filter(|c| {
+            only.is_none_or(|o| {
+                c.path.trim_start_matches("courses/")
+                    == o.trim_start_matches("courses/").trim_end_matches('/')
+            })
+        })
+        .flat_map(|c| &c.lessons)
+    {
         let mut problems = Vec::new();
         match std::fs::read_to_string(plain.join(&l.path)) {
             Ok(text) => {

@@ -1,0 +1,84 @@
+---
+title: Writing lessons
+summary: The lesson format (exercises, answers, checks, hints, solutions), courses, and checking a course.
+keywords: [lessons, course, exercise, hint, solution, authoring, teaching]
+related: [lessons/learning]
+---
+# Writing lessons
+
+A lesson is an ordinary scratchpad with **exercises**. A course is a folder of lessons in
+`courses/` with a `course.toml`. The Lessons workspace (Launcher → Lessons) is built this
+way, and you can write your own courses beside it.
+
+## A course
+
+```toml
+# courses/linear-algebra/course.toml
+title = "Linear algebra"
+summary = "Vectors, matrices as maps, determinants, eigenvalues and the SVD."
+order = 1                                  # position in the Lessons panel
+lessons = ["01-vectors.md", "02-matrices.md"]
+```
+
+## An exercise
+
+````markdown
+::: exercise {#sum title="Adding vectors"}
+Let $a = (2, 5)$ and $b = (-1, 3)$. Compute $a + b$ and store it as `s`.
+:::
+
+```th {answer=sum}
+s = ???
+```
+
+```th {check=sum hide=code}
+check s == (1, 8) "s = a + b"
+```
+
+::: hint
+Add the first components together, then the second.
+:::
+
+::: solution
+$a + b = (2 - 1,\ 5 + 3) = (1, 8)$.
+
+```th
+s = (1, 8)
+```
+:::
+````
+
+- `::: exercise {#name title="…"}`: the prompt. The name is unique in the lesson.
+- **Answer cell** (`answer=name`): what the learner edits. It starts with the
+  placeholder `???`; while `???` is there the cell isn't run and the exercise waits, with
+  no error. Say in the prompt which name to define.
+- **Check cells** (`check=name`, usually `hide=code` so the answer isn't on show):
+  `check` claims (or `th.check(...)` in Python) that pass exactly when the answer is
+  right. Use `~=` for numbers that come from floating point. Label every claim with what
+  it tests ("s = a + b"), not the expected value.
+- `::: hint` (any number) and `::: solution` follow the exercise, folded until asked for.
+  The solution explains, then gives the answer cell's code in its **first code block**:
+  `theorize lessons check` puts that code in the answer cell to prove the exercise can
+  be solved.
+
+An exercise is **done** when every claim in its check cells passes, **wrong** when one
+fails, and **to do** before that. Python works the same way (`answer = ???` is fine:
+the cell isn't run until `???` is gone).
+
+## Checking a course
+
+```
+theorize lessons check linear-algebra
+```
+
+runs every lesson twice, on copies (your files aren't touched): **as written** (no cell
+fails, every claim outside exercises passes, every exercise waits) and **solved** (with
+each solution's code in its answer cell, every exercise is done). Fix everything it
+reports. `theorize lessons list` shows progress.
+
+## Style
+
+- Start from what the learner can see: a picture or a computation, then the definition.
+- Short sections, each with a live cell or a view they can play with (`param` sliders).
+- Worked example before every exercise kind; exercises go from routine to thoughtful.
+- Claims in the explanation (`check …`) show facts are true, not just stated.
