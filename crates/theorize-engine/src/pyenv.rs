@@ -427,7 +427,7 @@ pub fn managed_envs() -> Vec<ManagedEnv> {
             last_used,
         });
     }
-    out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    out.sort_by_key(|e| std::cmp::Reverse(e.bytes));
     out
 }
 
