@@ -668,3 +668,21 @@ fn lesson_exercises_wait_then_check_the_answer() {
         "{solved}"
     );
 }
+
+#[test]
+fn vectors_act_with_matrices_and_index_from_one() {
+    let text = "# V\n\n```th\nA = mat(2, 1; 1, 3)\nv = (3, 4)\nw = (1, -2)\ncheck A * v == (10, 15) \"matvec\"\ncheck (v + w)/2 == (2, 1) \"halve\"\ncheck dot(v, w) == -5 \"dot\"\ncheck cross((1, 0, 0), (0, 1, 0)) == (0, 0, 1) \"cross\"\ncheck v[2] == 4 \"index\"\ncheck A[1, 2] == 1 \"entry\"\ncheck (1 2 3)(1 2) == (1 3) \"perm equality\"\n```\n";
+    let (_tmp, mut e, doc) = setup(text);
+    e.run_document(&doc).unwrap();
+    for l in [
+        "matvec",
+        "halve",
+        "dot",
+        "cross",
+        "index",
+        "entry",
+        "perm equality",
+    ] {
+        assert_eq!(status(&e, &doc, l), CheckStatus::Pass, "{l}");
+    }
+}

@@ -1,0 +1,14 @@
+title = "Calculus and differential equations"
+summary = "Functions, limits, derivatives, integrals, and differential equations from slope fields to phase planes, from the beginning."
+order = 2
+lessons = [
+  "01-functions.md",
+  "02-limits.md",
+  "03-derivative.md",
+  "04-rules.md",
+  "05-using-derivatives.md",
+  "06-integrals.md",
+  "07-differential-equations.md",
+  "08-growth-and-logistic.md",
+  "09-phase-planes.md",
+]

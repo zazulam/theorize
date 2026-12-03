@@ -1009,6 +1009,57 @@ fn eval(cx: &mut Cx<'_>, n: &Node) -> R<Value> {
         }
         Expr::Call { func, args, kwargs } => call(cx, func, args, kwargs, sp),
         Expr::Index { base, args } => {
+            // `v[i]`, `A[i, j]`: entries, counted from 1 as in maths.
+            if let Ok(b) = eval(cx, base)
+                && matches!(b, Value::Tuple(_) | Value::Matrix(_))
+            {
+                let mut idx = Vec::new();
+                for a in args {
+                    let v = eval(cx, a)?;
+                    match v.as_int() {
+                        Some(i) if i >= 1 => idx.push(i as usize - 1),
+                        _ => return err(sp, "indices are whole numbers from 1"),
+                    }
+                }
+                return match (&b, idx.as_slice()) {
+                    (Value::Tuple(xs), [i]) => xs.get(*i).cloned().map_or_else(
+                        || {
+                            err(
+                                sp,
+                                format!("index {} is past the end ({} entries)", i + 1, xs.len()),
+                            )
+                        },
+                        Ok,
+                    ),
+                    (Value::Matrix(m), [i, j]) => m.get(*i, *j).map(real_value).map_or_else(
+                        || {
+                            err(
+                                sp,
+                                format!(
+                                    "entry ({}, {}) is outside the {}×{} matrix",
+                                    i + 1,
+                                    j + 1,
+                                    m.rows(),
+                                    m.cols()
+                                ),
+                            )
+                        },
+                        Ok,
+                    ),
+                    (Value::Matrix(m), [i]) if m.cols() == 1 || m.rows() == 1 => {
+                        let k = *i;
+                        let x = if m.cols() == 1 {
+                            m.get(k, 0)
+                        } else {
+                            m.get(0, k)
+                        };
+                        x.map(real_value)
+                            .map_or_else(|| err(sp, "index past the end"), Ok)
+                    }
+                    (Value::Matrix(_), _) => err(sp, "a matrix entry is A[row, column]"),
+                    _ => err(sp, "a vector entry is v[i]"),
+                };
+            }
             // ZZ[i], ZZ[w]: rings of integers (P0 exposes them by name only).
             let _ = (base, args);
             err(
@@ -1163,6 +1214,37 @@ fn binary(op: BinaryOp, a: Value, b: Value, sp: &Range<usize>) -> R<Value> {
                 .collect::<R<_>>()?;
             return Ok(Value::Tuple(Arc::new(v)));
         }
+        // A matrix acts on a vector written as a tuple: `A * (x, y)`.
+        (Value::Matrix(m), Value::Tuple(xs)) if matches!(op, Mul) => {
+            let v: Option<Vec<f64>> = xs.iter().map(Value::as_f64).collect();
+            let Some(v) = v else {
+                return err(sp, "a matrix acts on vectors of real numbers");
+            };
+            if v.len() != m.cols() {
+                return err(
+                    sp,
+                    format!(
+                        "a {}×{} matrix acts on vectors with {} entries, not {}",
+                        m.rows(),
+                        m.cols(),
+                        m.cols(),
+                        v.len()
+                    ),
+                );
+            }
+            let out = m.matvec(&v).or_else(|e| err(sp, e.to_string()))?;
+            return Ok(Value::Tuple(Arc::new(
+                out.into_iter().map(real_value).collect(),
+            )));
+        }
+        (Value::Tuple(xs), s) if s.is_numeric() && matches!(op, Div) => {
+            let v: Vec<Value> = xs
+                .iter()
+                .cloned()
+                .map(|x| binary(op, x, s.clone(), sp))
+                .collect::<R<_>>()?;
+            return Ok(Value::Tuple(Arc::new(v)));
+        }
         (s, Value::Tuple(ys)) | (Value::Tuple(ys), s) if s.is_numeric() && matches!(op, Mul) => {
             let v: Vec<Value> = ys
                 .iter()
@@ -1228,6 +1310,10 @@ fn compare(
                 Ok((d <= tol.unwrap_or(1e-9) * scale, Some(d)))
             }
             (Value::Elem(g, x), Value::Elem(h, y)) => Ok((Arc::ptr_eq(g, h) && x == y, None)),
+            (Value::Perm(p), Value::Perm(q)) => {
+                let n = p.degree().max(q.degree());
+                Ok((p.images(n) == q.images(n), None))
+            }
             (Value::Group(g), Value::Group(h)) => {
                 // Groups compare up to isomorphism, as identified.
                 let (ig, ih) = (g.identify(), h.identify());
@@ -1644,6 +1730,32 @@ fn call(
                 s.into_iter().map(Value::Real).collect(),
             )))
         }
+        "dot" => match vals.as_slice() {
+            [Value::Tuple(a), Value::Tuple(b)] if a.len() == b.len() => {
+                let mut acc = Value::Int(0);
+                for (x, y) in a.iter().zip(b.iter()) {
+                    let p = binary(BinaryOp::Mul, x.clone(), y.clone(), sp)?;
+                    acc = binary(BinaryOp::Add, acc, p, sp)?;
+                }
+                Ok(acc)
+            }
+            [Value::Tuple(_), Value::Tuple(_)] => {
+                err(sp, "dot needs two vectors of the same length")
+            }
+            _ => err(sp, "dot(v, w) takes two vectors, e.g. dot((1, 2), (3, 4))"),
+        },
+        "cross" => match vals.as_slice() {
+            [Value::Tuple(a), Value::Tuple(b)] if a.len() == 3 && b.len() == 3 => {
+                let m = |x: &Value, y: &Value| binary(BinaryOp::Mul, x.clone(), y.clone(), sp);
+                let s = |x: Value, y: Value| binary(BinaryOp::Sub, x, y, sp);
+                Ok(Value::Tuple(Arc::new(vec![
+                    s(m(&a[1], &b[2])?, m(&a[2], &b[1])?)?,
+                    s(m(&a[2], &b[0])?, m(&a[0], &b[2])?)?,
+                    s(m(&a[0], &b[1])?, m(&a[1], &b[0])?)?,
+                ])))
+            }
+            _ => err(sp, "cross(v, w) takes two vectors in 3-D"),
+        },
         "norm" => match vals.as_slice() {
             [Value::Matrix(m)] => m
                 .norm_2()
@@ -3078,4 +3190,13 @@ fn character_table_json(
         "residual": t.residual,
         "exact": t.characters.iter().all(|c| c.exact.iter().all(Option::is_some)),
     })
+}
+
+/// A real number as a value: whole numbers stay integers (so `A * (1, 0) == (2, 3)`).
+fn real_value(x: f64) -> Value {
+    if x.is_finite() && x == x.round() && x.abs() < 9.0e15 {
+        Value::Int(x as i64)
+    } else {
+        Value::Real(x)
+    }
 }
