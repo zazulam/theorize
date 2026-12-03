@@ -22,7 +22,7 @@ fn test_python() -> Option<PathBuf> {
             return Some(PathBuf::from(p));
         }
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-python");
-        let py = dir.join("bin/python");
+        let py = theorize_engine::pyenv::venv_python(&dir);
         if dir.join(".ready").exists() {
             return Some(py);
         }

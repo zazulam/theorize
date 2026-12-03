@@ -30,6 +30,9 @@
   width: 64px;
   height: 100%;
 }
+:root:not([data-platform="mac"]) .traffic-space {
+  width: 0;
+}
 .ws-name {
   font-weight: 600;
 }

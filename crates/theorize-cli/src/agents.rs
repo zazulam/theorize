@@ -125,9 +125,17 @@ fn install(ws: &Workspace, client: InstallClient) -> Result<()> {
         }
         InstallClient::ClaudeCode => (ws.root.join(".mcp.json"), "theorize".to_owned()),
         InstallClient::ClaudeDesktop => {
-            let home = std::env::var_os("HOME").context("HOME is not set")?;
-            let p = PathBuf::from(home)
-                .join("Library/Application Support/Claude/claude_desktop_config.json");
+            let home = theorize_engine::pyenv::home_dir().context("no home folder")?;
+            let dir = if cfg!(windows) {
+                std::env::var_os("APPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join("AppData/Roaming"))
+            } else if cfg!(target_os = "macos") {
+                home.join("Library/Application Support")
+            } else {
+                home.join(".config")
+            };
+            let p = dir.join("Claude/claude_desktop_config.json");
             (p, format!("theorize-{}", ws.meta().name))
         }
     };
@@ -206,7 +214,7 @@ fn attached(ws: &Workspace, msgs: Vec<ClientMsg>) -> Result<Option<Vec<EngineMsg
         .enable_all()
         .build()?;
     rt.block_on(async move {
-        let Ok(stream) = tokio::net::UnixStream::connect(&sock).await else {
+        let Ok(stream) = theorize_engine::local::connect(&sock).await else {
             return Ok(None);
         };
         let (mut ws, _) = tokio_tungstenite::client_async("ws://localhost/", stream).await?;

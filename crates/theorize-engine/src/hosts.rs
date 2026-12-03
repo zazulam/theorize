@@ -42,12 +42,14 @@ pub type SharedHost = Arc<Mutex<HostProc>>;
 impl HostProc {
     /// Start `python -m theorize.host` for a document and wait for its `hello`.
     pub fn spawn(env: &PythonEnv, host_pkg: &Path, root: &Path, doc: &DocId) -> Result<HostProc> {
-        let mut pythonpath = host_pkg.as_os_str().to_owned();
-        if let Some(old) = std::env::var_os("PYTHONPATH") {
-            pythonpath.push(":");
-            pythonpath.push(old);
-        }
+        let old = std::env::var_os("PYTHONPATH");
+        let pythonpath = std::env::join_paths(
+            std::iter::once(host_pkg.to_path_buf())
+                .chain(old.iter().flat_map(std::env::split_paths)),
+        )
+        .map_err(|e| Error::Host(format!("PYTHONPATH: {e}")))?;
         let mut cmd = Command::new(&env.python);
+        no_window(&mut cmd);
         if let Some(fallback) = openmp_fallback(&env.python) {
             cmd.env("DYLD_FALLBACK_LIBRARY_PATH", fallback);
         }
@@ -391,7 +393,7 @@ impl Interrupter {
             .remove(doc);
     }
 
-    /// Send SIGINT to the document's host (a KeyboardInterrupt in the running cell).
+    /// Interrupt the document's host (a KeyboardInterrupt in the running cell).
     pub fn interrupt(&self, doc: &DocId) -> bool {
         let pid = self
             .pids
@@ -400,15 +402,78 @@ impl Interrupter {
             .get(doc)
             .copied();
         match pid {
-            Some(p) => signal(p, libc::SIGINT),
+            Some(p) => signal(p, Sig::Interrupt),
             None => false,
         }
     }
 }
 
-pub fn signal(pid: u32, sig: i32) -> bool {
+/// Windows: start a console program without opening a console window (the app is a GUI
+/// process, so each child would otherwise get one).
+pub fn no_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+/// What to do to a host process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sig {
+    /// A KeyboardInterrupt in the running cell.
+    Interrupt,
+    /// End the process.
+    Kill,
+}
+
+#[cfg(unix)]
+pub fn signal(pid: u32, sig: Sig) -> bool {
+    let s = match sig {
+        Sig::Interrupt => libc::SIGINT,
+        Sig::Kill => libc::SIGKILL,
+    };
     // SAFETY: kill(2) with a pid we spawned; no memory is shared.
-    unsafe { libc::kill(pid as libc::pid_t, sig) == 0 }
+    unsafe { libc::kill(pid as libc::pid_t, s) == 0 }
+}
+
+/// Windows has no SIGINT for a process without a console: the host waits on a named
+/// event (`Local\theorize-interrupt-<pid>`, see `theorize/host.py`) and raises
+/// KeyboardInterrupt in its main thread when it's set.
+#[cfg(windows)]
+pub fn signal(pid: u32, sig: Sig) -> bool {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        EVENT_MODIFY_STATE, OpenEventW, OpenProcess, PROCESS_TERMINATE, SetEvent, TerminateProcess,
+    };
+    // SAFETY: handles are opened, used and closed here; the names are NUL-terminated.
+    unsafe {
+        match sig {
+            Sig::Interrupt => {
+                let name: Vec<u16> = format!("Local\\theorize-interrupt-{pid}")
+                    .encode_utf16()
+                    .chain([0])
+                    .collect();
+                let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
+                if h.is_null() {
+                    return false;
+                }
+                let ok = SetEvent(h) != 0;
+                CloseHandle(h);
+                ok
+            }
+            Sig::Kill => {
+                let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+                if h.is_null() {
+                    return false;
+                }
+                let ok = TerminateProcess(h, 1) != 0;
+                CloseHandle(h);
+                ok
+            }
+        }
+    }
 }
 
 /// Interrupts (then kills) a host if a cell runs past its timeout.
@@ -428,10 +493,10 @@ impl Watchdog {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 let el = t0.elapsed();
                 if !interrupted && el >= timeout {
-                    signal(pid, libc::SIGINT);
+                    signal(pid, Sig::Interrupt);
                     interrupted = true;
                 } else if interrupted && el >= timeout + std::time::Duration::from_secs(3) {
-                    signal(pid, libc::SIGKILL);
+                    signal(pid, Sig::Kill);
                     return;
                 }
             }

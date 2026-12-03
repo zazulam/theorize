@@ -428,7 +428,33 @@ def _tree_model(obj):
     return is_tree_model(obj)
 
 
+def _windows_interrupts():
+    """Windows: the engine can't send SIGINT to a process without a console, so it sets
+    the named event ``Local\\theorize-interrupt-<pid>`` instead; a thread waits on it and
+    raises KeyboardInterrupt in the main thread (between bytecodes, like SIGINT)."""
+    import _thread
+    import ctypes
+    import threading
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateEventW.restype = ctypes.c_void_p
+    k32.CreateEventW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p]
+    k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    # Auto-reset, so each SetEvent is one interrupt.
+    event = k32.CreateEventW(None, 0, 0, f"Local\\theorize-interrupt-{os.getpid()}")
+    if not event:
+        return
+
+    def wait():
+        while k32.WaitForSingleObject(event, 0xFFFFFFFF) == 0:
+            _thread.interrupt_main()
+
+    threading.Thread(target=wait, name="theorize-interrupts", daemon=True).start()
+
+
 def main():
+    if sys.platform == "win32":
+        _windows_interrupts()
     rfile = os.fdopen(os.dup(0), "rb")
     wfile = os.fdopen(os.dup(1), "wb")
     # Keep the channel private: stray reads see EOF, stray writes go to stderr.

@@ -3,13 +3,13 @@
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use theorize_engine::Engine;
+use theorize_engine::local::{Stream, connect};
 use theorize_engine::server::{decode_binary, serve, socket_path, token_path};
 use theorize_engine::workspace::Workspace;
-use tokio::net::UnixStream;
 use tokio_tungstenite::tungstenite::Message;
 
 async fn next_json(
-    ws: &mut tokio_tungstenite::WebSocketStream<UnixStream>,
+    ws: &mut tokio_tungstenite::WebSocketStream<Stream>,
     want: impl Fn(&serde_json::Value) -> bool,
 ) -> (serde_json::Value, Vec<Vec<u8>>) {
     loop {
@@ -51,7 +51,7 @@ async fn serve_round_trip() {
     let token = std::fs::read_to_string(token_path(&state)).unwrap();
 
     // Without the token: refused.
-    let stream = UnixStream::connect(&sock).await.unwrap();
+    let stream = connect(&sock).await.unwrap();
     let (mut bad, _) = tokio_tungstenite::client_async("ws://localhost/", stream)
         .await
         .unwrap();
@@ -61,7 +61,7 @@ async fn serve_round_trip() {
     let (v, _) = next_json(&mut bad, |_| true).await;
     assert_eq!(v["code"], "auth");
 
-    let stream = UnixStream::connect(&sock).await.unwrap();
+    let stream = connect(&sock).await.unwrap();
     let (mut c, _) = tokio_tungstenite::client_async("ws://localhost/", stream)
         .await
         .unwrap();
