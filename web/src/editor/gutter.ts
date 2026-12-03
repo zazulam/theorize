@@ -131,6 +131,8 @@ function markers(state: EditorState): RangeSet<GutterMarker> {
   const checks = Object.values(live.checks);
   for (const c of blocks.cells) {
     if (!c.runnable) continue;
+    // An exercise's check with hidden code shows as its claims, without a gutter.
+    if (c.checkFor && c.hideCode && c.close !== null && !live.source) continue;
     const cs = c.id ? live.cells[c.id] : undefined;
     const running = cs?.status === "running" || cs?.status === "queued";
     out.push(new RunMarker(running, c.by).range(doc.line(c.open).from));

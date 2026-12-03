@@ -67,7 +67,7 @@ export const thLanguage = StreamLanguage.define<{ _: null }>({
   tokenTable: { function: t.function(t.variableName) },
 });
 
-function codeLanguage(info: string): Language | null {
+export function codeLanguage(info: string): Language | null {
   const lang = info.trim().split(/[\s{]/)[0];
   if (lang === "python" || lang === "py") return pythonLanguage;
   if (lang === "th") return thLanguage;
@@ -79,8 +79,7 @@ export function scratchpadLanguage() {
 }
 
 /** Code colours (mockup): operators/keywords violet, calls sky, strings green, numbers peach. */
-export const codeHighlight = syntaxHighlighting(
-  HighlightStyle.define([
+export const codeStyle = HighlightStyle.define([
     { tag: [t.keyword, t.operator, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword], color: "#c4b5ff" },
     { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "#8cc8ff" },
     { tag: [t.string, t.special(t.string)], color: "#9be3b0" },
@@ -88,5 +87,5 @@ export const codeHighlight = syntaxHighlighting(
     { tag: t.comment, color: "#7d818a", fontStyle: "italic" },
     { tag: [t.className, t.typeName], color: "#f2c46b" },
     { tag: t.self, color: "#c4b5ff" },
-  ]),
-);
+]);
+export const codeHighlight = syntaxHighlighting(codeStyle);

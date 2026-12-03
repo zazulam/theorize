@@ -1,9 +1,12 @@
 // Explorer (product design §6.7): Scratchpads · Objects · Claims · Runs.
 
 import { ChevronDown, ChevronRight, FilePlus, FileText, Star } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Run } from "../schema/generated/ts/Run";
-import { openDoc, openView, select, useApp } from "../engine/store";
+import { openDoc, openView, select, toast, useApp } from "../engine/store";
+import { checkedExercise, exerciseKey, STATUS_GLYPH, useLessons } from "../engine/lessons";
+import type { ExerciseStatus } from "../schema/generated/ts/ExerciseStatus";
+import type { Lesson } from "../schema/generated/ts/Lesson";
 import { newScratchpad } from "../app/Palette";
 import { RunsSheet } from "./RunsSheet";
 import { labelRun, openRun, runNumber, tally } from "./history";
@@ -21,6 +24,7 @@ export function Explorer({ collapsed, onExpand }: { collapsed: boolean; onExpand
     );
   return (
     <nav className="explorer" aria-label="Explorer">
+      <Lessons />
       <Files />
       <Objects />
       <Claims />
@@ -29,10 +33,29 @@ export function Explorer({ collapsed, onExpand }: { collapsed: boolean; onExpand
   );
 }
 
-function Section({ title, extra, children, defaultOpen = true }: { title: string; extra?: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+function Section({
+  title,
+  extra,
+  children,
+  defaultOpen = true,
+  focus = 0,
+}: {
+  title: string;
+  extra?: ReactNode;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  /** Bumped to open the section and bring it into view. */
+  focus?: number;
+}) {
   const [open, setOpen] = useState(defaultOpen);
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    setOpen(true);
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, [focus]);
   return (
-    <section className="ex-section">
+    <section className="ex-section" ref={ref} aria-label={title}>
       <button className="ex-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         <span className="section-label">{title}</span>
@@ -41,6 +64,68 @@ function Section({ title, extra, children, defaultOpen = true }: { title: string
       </button>
       {open && <div className="ex-body">{children}</div>}
     </section>
+  );
+}
+
+/** A lesson's mark: ✓ every exercise done, ✗ one not right yet, · otherwise. */
+function lessonStatus(l: Lesson): ExerciseStatus {
+  if (l.exercises.length && l.exercises.every((x) => x.status === "done")) return "done";
+  if (l.exercises.some((x) => x.status === "wrong")) return "wrong";
+  return "todo";
+}
+
+function Lessons() {
+  const courses = useLessons((s) => s.courses);
+  const focus = useLessons((s) => s.focus);
+  const active = useApp((s) => s.active);
+  const activePath = useApp((s) => (s.active ? s.open[s.active]?.doc.path : undefined));
+  if (!courses.length) return null;
+  return (
+    <Section title="Lessons" focus={focus}>
+      {courses.map((c) => {
+        const all = c.lessons.flatMap((l) => l.exercises);
+        const done = all.filter((x) => x.status === "done").length;
+        return (
+          <div key={c.path} className="lesson-course">
+            <div className="ex-dir lesson-course-head" title={c.summary}>
+              <span className="trunc">{c.title}</span>
+              <span className="grow" />
+              {all.length > 0 && (
+                <span className={`small ${done === all.length ? "pass" : "faint"}`} aria-label={`${done} of ${all.length} exercises done`}>
+                  {done}/{all.length}
+                </span>
+              )}
+            </div>
+            {c.lessons.map((l) => {
+              const st = lessonStatus(l);
+              const n = l.exercises.filter((x) => x.status === "done").length;
+              const on = (l.doc && l.doc === active) || l.path === activePath;
+              return (
+                <button
+                  key={l.path}
+                  className={`ex-row indent lesson-row ${on ? "on" : ""}`}
+                  data-lesson={l.path}
+                  disabled={!l.doc}
+                  title={l.doc ? l.exercises.map((x) => `${STATUS_GLYPH[x.status]} ${x.title ?? x.id}`).join("\n") || l.title : `${l.path} is missing`}
+                  onClick={() => void openDoc(l.doc ?? { path: l.path }).catch((e: Error) => toast(e.message, "error"))}
+                >
+                  <span className={`lesson-mark ${st}`} aria-label={st}>
+                    {STATUS_GLYPH[st]}
+                  </span>
+                  <span className="trunc">{l.title}</span>
+                  <span className="grow" />
+                  {l.exercises.length > 0 && (
+                    <span className="faint small lesson-count">
+                      {n}/{l.exercises.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </Section>
   );
 }
 
@@ -125,6 +210,7 @@ function Objects() {
 
 function Claims() {
   const open = useApp((s) => s.open);
+  const seen = useLessons((s) => s.seen);
   const all = Object.values(open).flatMap((d) => Object.values(d.checks).map((c) => ({ c, d })));
   const pass = all.filter(({ c }) => c.status === "pass").length;
   return (
@@ -134,12 +220,15 @@ function Claims() {
         const glyph = c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "error" ? "⚠" : "○";
         const cls = c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : c.status === "error" ? "warn" : "faint";
         const failedAt = d.failedAt[c.id];
+        // An exercise's check gives nothing away before its solution is shown.
+        const x = checkedExercise(d.doc.id, c.cell);
+        const secret = !!x && !seen[exerciseKey(d.doc.id, x)];
         return (
-          <button key={c.id} className="ex-row claim" title={c.message ?? c.expr} onClick={() => useApp.setState({ active: d.doc.id })}>
+          <button key={c.id} className="ex-row claim" title={secret ? c.label : (c.message ?? c.expr)} onClick={() => useApp.setState({ active: d.doc.id })}>
             <span className={cls}>{glyph}</span>
             <span className="claim-text">
               <span>{c.label}</span>
-              {c.status !== "pass" && c.message && <span className="faint small trunc">{c.message}</span>}
+              {c.status !== "pass" && c.message && !secret && <span className="faint small trunc">{c.message}</span>}
               {failedAt && c.status === "pass" && <span className="warn small">failed at {failedAt}</span>}
             </span>
             <span className="faint small">{d.doc.path.split("/").pop()?.replace(".md", "")}</span>

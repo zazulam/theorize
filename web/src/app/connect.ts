@@ -23,5 +23,7 @@ export async function connect(): Promise<EngineClient> {
   await loadWorkspace();
   const { loadProposals, listAgents } = await import("../engine/agents");
   await Promise.allSettled([loadProposals(), listAgents()]);
+  const { watchLessons } = await import("../engine/lessons");
+  watchLessons();
   return client;
 }

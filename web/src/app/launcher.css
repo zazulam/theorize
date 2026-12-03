@@ -71,3 +71,7 @@
   height: 0.8em;
   flex: none;
 }
+.launcher-note {
+  margin: -24px 6px 10px;
+  font-size: 12.5px;
+}

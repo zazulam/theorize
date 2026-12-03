@@ -13,6 +13,12 @@ export interface CellInfo {
   name: string | null;
   /** `by="agent:…"`: written by an agent and not yet edited. */
   by: string | null;
+  /** `answer=name`: the learner's answer to an exercise (lessons). */
+  answerFor: string | null;
+  /** `check=name`: claims that decide an exercise. */
+  checkFor: string | null;
+  /** `hide=code`: the source stays out of sight (only the outputs show). */
+  hideCode: boolean;
   /** Whole block, fences included: start of the opening line to end of the closing line (no newline). */
   from: number;
   to: number;
@@ -28,8 +34,10 @@ export interface CellInfo {
   fence: { from: number; to: number };
 }
 
+export type DirectiveKind = "view" | "figure" | "exercise" | "hint" | "solution";
+
 export interface DirectiveInfo {
-  kind: "view" | "figure";
+  kind: DirectiveKind;
   id: string | null;
   attrs: Record<string, string>;
   from: number;
@@ -98,12 +106,14 @@ function isFenceClose(line: string, ch: string, len: number): boolean {
   return n >= len && t.slice(n).trim() === "";
 }
 
-function parseDirectiveOpen(line: string): { kind: "view" | "figure"; attrs: string } | null {
+const DIRECTIVES: readonly string[] = ["view", "figure", "exercise", "hint", "solution"];
+
+function parseDirectiveOpen(line: string): { kind: DirectiveKind; attrs: string } | null {
   if (!line.startsWith(":::")) return null;
   const rest = line.slice(3).trimStart();
   const m = /^([^\s{]*)(.*)$/.exec(rest)!;
-  const kind = m[1];
-  if (kind !== "view" && kind !== "figure") return null;
+  const kind = m[1] as DirectiveKind;
+  if (!DIRECTIVES.includes(kind)) return null;
   const after = m[2].trim();
   const attrs = after.startsWith("{") && after.endsWith("}") ? after.slice(1, -1) : "";
   return { kind, attrs };
@@ -150,6 +160,9 @@ export function scanBlocks(doc: Text): Blocks {
         runnable,
         name: attrs.pairs.name ?? null,
         by: attrs.pairs.by ?? null,
+        answerFor: attrs.pairs.answer ?? null,
+        checkFor: attrs.pairs.check ?? null,
+        hideCode: attrs.pairs.hide === "code",
         from: line.from,
         to: closeLine ? closeLine.to : doc.length,
         open: n,

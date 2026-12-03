@@ -1,12 +1,18 @@
 // CodeMirror widgets: maths, bullets, rules, tables, cell outputs and embedded views.
 // React-rendered widgets get their own root and tell the editor when their height changes.
 
+import { Text } from "@codemirror/state";
 import { WidgetType, type EditorView } from "@codemirror/view";
 import { createRoot, type Root } from "react-dom/client";
 import type { ReactElement } from "react";
-import type { DocId } from "../engine/store";
+import { canReset, lessonOriginal } from "../engine/lessons";
+import { toast, useApp, type DocId } from "../engine/store";
+import type { ExerciseStatus } from "../schema/generated/ts/ExerciseStatus";
+import { scanBlocks } from "./blocks";
+import { CheckSummary, ExerciseCard, NoteCard } from "./lesson";
 import { inlineHtml, katexHtml } from "./math";
 import { CellOutputs, EmbeddedView, FigureFrame } from "./outputs";
+import { blocksField } from "./state";
 
 // ── React widgets ───────────────────────────────────────────────────────────
 
@@ -66,14 +72,15 @@ export class OutputsWidget extends ReactWidget {
     readonly cell: string,
     readonly stale: boolean,
     readonly hide: boolean,
+    readonly exercise: string | null = null,
   ) {
     super();
   }
   eq(o: OutputsWidget) {
-    return o.doc === this.doc && o.cell === this.cell && o.stale === this.stale && o.hide === this.hide;
+    return o.doc === this.doc && o.cell === this.cell && o.stale === this.stale && o.hide === this.hide && o.exercise === this.exercise;
   }
   render() {
-    return <CellOutputs doc={this.doc} cell={this.cell} stale={this.stale} hide={this.hide} />;
+    return <CellOutputs doc={this.doc} cell={this.cell} stale={this.stale} hide={this.hide} exercise={this.exercise} />;
   }
   get estimatedHeight() {
     return 32;
@@ -159,6 +166,108 @@ export class FigureWidget extends ReactWidget {
   }
   get estimatedHeight() {
     return 360;
+  }
+}
+
+// ── lessons ─────────────────────────────────────────────────────────────────
+
+/** Put an exercise's answer cell back as the bundled lesson has it. */
+async function resetExercise(view: EditorView, doc: DocId, name: string) {
+  const path = useApp.getState().open[doc]?.doc.path;
+  const text = path ? await lessonOriginal(path).catch(() => null) : null;
+  const orig = text ? scanBlocks(Text.of(text.split("\n"))).cells.find((c) => c.answerFor === name) : undefined;
+  if (!text || !orig) {
+    toast("This lesson isn't one Theorize ships, so there's no original to reset to.", "error");
+    return;
+  }
+  const cur = view.state.field(blocksField).cells.find((c) => c.answerFor === name);
+  if (!cur) {
+    toast(`No answer cell for this exercise (answer=${name}).`, "error");
+    return;
+  }
+  const src = Text.of(text.split("\n")).sliceString(orig.sourceFrom, orig.sourceTo);
+  if (view.state.doc.sliceString(cur.sourceFrom, cur.sourceTo) === src) return;
+  if (!confirm("Reset this exercise? Your answer is replaced by the original placeholder.")) return;
+  view.dispatch({ changes: { from: cur.sourceFrom, to: cur.sourceTo, insert: src }, userEvent: "input.reset" });
+}
+
+export class ExerciseWidget extends ReactWidget {
+  readonly cls = "cm-embed cm-exercise";
+  constructor(
+    readonly doc: DocId,
+    readonly name: string,
+    readonly number: number,
+    readonly title: string | null,
+    readonly body: string,
+    readonly status: ExerciseStatus,
+  ) {
+    super();
+  }
+  eq(o: ExerciseWidget) {
+    return o.doc === this.doc && o.name === this.name && o.number === this.number && o.title === this.title && o.body === this.body && o.status === this.status;
+  }
+  render(view: EditorView, dom: HTMLElement) {
+    const { onShowSource } = blockActions(view, dom);
+    return (
+      <ExerciseCard
+        doc={this.doc}
+        name={this.name}
+        number={this.number}
+        title={this.title}
+        body={this.body}
+        status={this.status}
+        onShowSource={onShowSource}
+        onReset={canReset() && !this.doc.startsWith("run:") ? () => void resetExercise(view, this.doc, this.name) : null}
+      />
+    );
+  }
+  get estimatedHeight() {
+    return 120;
+  }
+}
+
+export class NoteWidget extends ReactWidget {
+  readonly cls = "cm-embed cm-note";
+  constructor(
+    readonly doc: DocId,
+    readonly kind: "hint" | "solution",
+    readonly exercise: string,
+    readonly n: number,
+    readonly count: number,
+    readonly body: string,
+  ) {
+    super();
+  }
+  eq(o: NoteWidget) {
+    return o.doc === this.doc && o.kind === this.kind && o.exercise === this.exercise && o.n === this.n && o.count === this.count && o.body === this.body;
+  }
+  render() {
+    return <NoteCard doc={this.doc} kind={this.kind} exercise={this.exercise} n={this.n} count={this.count} body={this.body} />;
+  }
+  get estimatedHeight() {
+    return 36;
+  }
+}
+
+/** A check cell with `hide=code`, collapsed to its claims. */
+export class CheckWidget extends ReactWidget {
+  readonly cls = "cm-check";
+  constructor(
+    readonly doc: DocId,
+    readonly cell: string | null,
+    readonly exercise: string,
+    readonly stale: boolean,
+  ) {
+    super();
+  }
+  eq(o: CheckWidget) {
+    return o.doc === this.doc && o.cell === this.cell && o.exercise === this.exercise && o.stale === this.stale;
+  }
+  render() {
+    return <CheckSummary doc={this.doc} cell={this.cell} exercise={this.exercise} stale={this.stale} />;
+  }
+  get estimatedHeight() {
+    return 34;
   }
 }
 

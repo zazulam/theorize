@@ -1,0 +1,4 @@
+title = "Linear algebra"
+summary = "Vectors, matrices as maps, determinants, eigenvalues and the SVD, from the beginning."
+order = 1
+lessons = ["01-vectors.md"]

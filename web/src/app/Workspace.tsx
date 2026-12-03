@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Editor } from "../editor/Editor";
 import { AgentPanel } from "../agents/AgentPanel";
 import { setPanelOpen, useAgents } from "../engine/agents";
+import { useLessons } from "../engine/lessons";
 import { Explorer } from "../explorer/Explorer";
 import { RunViewer } from "../explorer/RunViewer";
 import { createDoc, dismissToast, runDoc, toast, useApp } from "../engine/store";
@@ -89,6 +90,11 @@ function Shell() {
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [viewsOpen, setViewsOpen] = useState(true);
   const toggles = { explorerOpen, setExplorerOpen, viewsOpen, setViewsOpen, bottomOpen, setBottomOpen };
+  // "Open Lessons panel" expands the explorer (the Lessons section opens itself).
+  const lessonsFocus = useLessons((s) => s.focus);
+  useEffect(() => {
+    if (lessonsFocus) setExplorerOpen(true);
+  }, [lessonsFocus]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {

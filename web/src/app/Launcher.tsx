@@ -99,6 +99,21 @@ export function Launcher({ onOpen, onExplore }: { onOpen(root: string): Promise<
             ))}
           </ul>
         )}
+        <div className="section-label">Lessons</div>
+        <ul className="launcher-list">
+          <li>
+            <button disabled={busy} onClick={() => go(async () => {
+              const dest = await pickFolder("Where should the Lessons workspace go?");
+              return dest ? invoke<string>("create_lessons", { dest }) : null;
+            })}>
+              <span className="math">Lessons</span>
+              <span className="faint">courses with exercises: linear algebra, calculus, algebra, probability, machine learning</span>
+            </button>
+          </li>
+        </ul>
+        <div className="faint small launcher-note">
+          Makes a “lessons” folder there. Choosing the same place again adds new lessons and leaves the ones you’ve worked in as they are.
+        </div>
         <div className="section-label">Examples</div>
         <ul className="launcher-list">
           {EXAMPLES.map((x) => (

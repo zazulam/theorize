@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openExport } from "./ExportSheet";
 import { closeDoc, createDoc, openDoc, restartHost, runDoc, toast, useApp } from "../engine/store";
+import { focusLessonsPanel, useLessons } from "../engine/lessons";
 
 export interface Command {
   title: string;
@@ -30,6 +31,7 @@ export function commands(): Command[] {
       { title: "Close scratchpad", hint: "⌘W", run: () => closeDoc(active) },
     );
   }
+  if (useLessons.getState().courses.length) list.push({ title: "Open Lessons panel", run: () => focusLessonsPanel() });
   list.push({ title: "Explore (no code)", run: () => useApp.setState({ exploring: true }) });
   return list;
 }

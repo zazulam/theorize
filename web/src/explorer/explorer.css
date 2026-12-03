@@ -414,3 +414,43 @@
 .export-actions .grow {
   flex: 1;
 }
+
+/* Lessons: courses → lessons with their progress. */
+.lesson-course-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+  color: var(--muted);
+}
+.lesson-course-head .grow {
+  flex: 1;
+}
+.lesson-course + .lesson-course {
+  margin-top: 4px;
+}
+.lesson-mark {
+  width: 12px;
+  text-align: center;
+  color: var(--faint);
+}
+.lesson-mark.done {
+  color: var(--pass);
+}
+.lesson-mark.wrong {
+  color: var(--fail);
+}
+.lesson-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lesson-count {
+  font-variant-numeric: tabular-nums;
+}
+.lesson-row .trunc {
+  min-width: 0;
+}
+.lesson-row .lesson-count,
+.lesson-course-head .small {
+  flex: none;
+}

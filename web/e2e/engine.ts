@@ -1,4 +1,5 @@
-// A fresh engine per test file: a copy of examples/basics served on a free port.
+// A fresh engine per test file: a copy of examples/basics (or another example, or the
+// e2e Lessons workspace, a fixed copy of the first sample lesson) served on a free port.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,9 +15,11 @@ export interface DevEngine {
   stop(): void;
 }
 
+/** `example` names a folder of `examples/`, or `lessons` for `e2e/fixtures/lessons`. */
 export async function startEngine(port: number, example = "basics", python = PY): Promise<DevEngine> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "theorize-e2e-"));
-  fs.cpSync(path.join(ROOT, "examples", example), dir, { recursive: true, filter: (p) => !p.includes(".theorize") });
+  const src = example === "lessons" ? path.join(ROOT, "web/e2e/fixtures/lessons") : path.join(ROOT, "examples", example);
+  fs.cpSync(src, dir, { recursive: true, filter: (p) => !p.includes(".theorize") });
   // A scripted ACP agent for the agent panel (never a real one in tests).
   const mock = path.join(ROOT, "crates/theorize-agents/tests/mock_acp_agent.py");
   fs.appendFileSync(path.join(dir, "theorize.toml"), `\n[[acp]]\nname = "Mock"\ncommand = "python3"\nargs = [${JSON.stringify(mock)}]\n`);

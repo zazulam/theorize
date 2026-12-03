@@ -2,9 +2,10 @@
 // line, text (collapsed after 10 lines), claims, errors; and the embedded view frame.
 
 import { AlertTriangle, Check as CheckIcon, ChevronRight, Maximize2, MoreHorizontal, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { FAMILY_GLYPH } from "../explorer/glyphs";
 import { engineSource } from "../engine/query";
+import { exerciseKey, useLessons } from "../engine/lessons";
 import { docData, fmtParam, objectByName, openView, runDoc, select, useApp, type CellState, type DocId, type SnapshotRecord } from "../engine/store";
 import { copyViewImage, freezeView, snapshotImage } from "../app/figures";
 import type { CellOutput } from "../schema/generated/ts/CellOutput";
@@ -55,7 +56,23 @@ function paramText(v: Param["value"]): string {
 
 const EMPTY: CellOutput[] = [];
 
-export function CellOutputs({ doc, cell, stale, hide }: { doc: DocId; cell: string; stale: boolean; hide?: boolean }) {
+export function CellOutputs({
+  doc,
+  cell,
+  stale,
+  hide,
+  exercise,
+  empty = null,
+}: {
+  doc: DocId;
+  cell: string;
+  stale: boolean;
+  hide?: boolean;
+  /** The exercise this cell checks: its claims' values stay hidden until the solution is shown. */
+  exercise?: string | null;
+  /** What to show when there are no outputs yet. */
+  empty?: ReactNode;
+}) {
   // An open scratchpad, or a past run being viewed (`run:<id>`).
   const st: CellState | undefined = useApp((s) => docData(s, doc)?.cells[cell]);
   const objects = useApp((s) => docData(s, doc)?.objects);
@@ -69,11 +86,12 @@ export function CellOutputs({ doc, cell, stale, hide }: { doc: DocId; cell: stri
     [objects, cell],
   );
   const myParams = useMemo(() => Object.values(params ?? {}).filter((p) => p.owner.cell === cell), [params, cell]);
+  const secret = useLessons((s) => !!exercise && !s.seen[exerciseKey(doc, exercise)]);
   if (hide) return null;
   const outputs = st?.outputs ?? EMPTY;
   const paramNames = new Set(myParams.map((p) => p.name));
   const chips = mine.filter((o) => !o.names.every((n) => paramNames.has(n)));
-  if (!outputs.length && !chips.length && !myParams.length) return null;
+  if (!outputs.length && !chips.length && !myParams.length) return empty;
   return (
     <div className={`cell-out ${stale ? "stale" : ""}`} data-cell={cell}>
       {(chips.length > 0 || myParams.length > 0) && (
@@ -91,7 +109,7 @@ export function CellOutputs({ doc, cell, stale, hide }: { doc: DocId; cell: stri
         </div>
       )}
       {groupOutputs(outputs).map((o, i) => (
-        <Output key={i} o={o} checks={checks} />
+        <Output key={i} o={o} checks={checks} secret={secret} />
       ))}
     </div>
   );
@@ -108,7 +126,7 @@ function groupOutputs(outputs: CellOutput[]): CellOutput[] {
   return out;
 }
 
-function Output({ o, checks }: { o: CellOutput; checks: Record<string, Check> | undefined }) {
+function Output({ o, checks, secret }: { o: CellOutput; checks: Record<string, Check> | undefined; secret: boolean }) {
   switch (o.kind) {
     case "text":
       return <TextOutput text={o.text} stream={o.stream} />;
@@ -121,7 +139,7 @@ function Output({ o, checks }: { o: CellOutput; checks: Record<string, Check> | 
       );
     case "check": {
       const c = checks?.[o.check];
-      return c ? <ClaimLine c={c} /> : null;
+      return c ? <ClaimLine c={c} secret={secret} /> : null;
     }
     case "error":
       return <ErrorOutput e={o.error} />;
@@ -160,9 +178,18 @@ export function claimGlyph(status: Check["status"] | "running", size = 14) {
   return <span className="claim-stale" aria-label="stale">○</span>;
 }
 
-function ClaimLine({ c }: { c: Check }) {
+/** A claim: its label and status, then the values compared (unless `secret`: an exercise's check before its solution is shown). */
+function ClaimLine({ c, secret }: { c: Check; secret: boolean }) {
   const approx = c.tol !== null || /~=|approx/.test(c.expr);
   const parts: string[] = [];
+  if (secret)
+    return (
+      <div className={`out-claim ${c.status}`}>
+        {claimGlyph(c.status)}
+        <span className="claim-label">{c.label || "check"}</span>
+        {c.status === "error" && c.message && <span className="claim-msg">{c.message}</span>}
+      </div>
+    );
   if (c.lhs !== null && c.rhs !== null) parts.push(`${c.lhs} ${approx ? "≈" : "="} ${c.rhs}`);
   if (c.err !== null && c.tol !== null) parts.push(`err ${fmtNum(c.err)}`);
   if (c.tol !== null) parts.push(`tol ${fmtNum(c.tol)}`);
@@ -269,7 +296,7 @@ export function EmbeddedView(p: EmbedProps) {
   return <LiveEmbed {...p} />;
 }
 
-function useMenu() {
+export function useMenu() {
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {

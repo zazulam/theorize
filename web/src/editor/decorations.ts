@@ -6,15 +6,20 @@
 import { syntaxTree } from "@codemirror/language";
 import { StateField, type EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+import { exerciseStatus } from "../engine/lessons";
+import type { ExerciseStatus } from "../schema/generated/ts/ExerciseStatus";
 import { mathLatex } from "./math";
 import { blocksField, liveField, setLive } from "./state";
 import {
   BulletWidget,
+  CheckWidget,
   EmptyBlockWidget,
+  ExerciseWidget,
   FigureWidget,
   LabelWidget,
   MathPreviewWidget,
   MathWidget,
+  NoteWidget,
   OutputsWidget,
   RuleWidget,
   TableWidget,
@@ -42,6 +47,9 @@ function build(state: EditorState): DecorationSet {
     for (let n = a; n <= b; n++) active.add(n);
   }
   const touches = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from);
+  // Lesson blocks open as source only with the cursor inside, not beside: moving past an
+  // exercise (or a solution) doesn't unfold it.
+  const inside = (from: number, to: number) => sel.some((r) => r.from > from && r.to < to);
   const lineActive = (pos: number) => active.has(doc.lineAt(pos).number);
   const lines = (from: number, to: number, cls: string) => {
     const a = doc.lineAt(from).number;
@@ -68,6 +76,12 @@ function build(state: EditorState): DecorationSet {
   for (const c of blocks.cells) {
     if (!c.runnable) continue;
     skip.push([c.from, c.to]);
+    // An exercise's check with hidden code: just its claims (⌘/ shows the code).
+    if (c.checkFor && c.hideCode && c.close !== null && !src) {
+      const stale = !!(c.id && live.stale.has(c.id));
+      out.push(Decoration.replace({ widget: new CheckWidget(live.doc, c.id, c.checkFor, stale), block: true }).range(c.from, c.to));
+      continue;
+    }
     const last = c.close ?? doc.lineAt(c.to).number;
     const cs = c.id ? live.cells[c.id] : undefined;
     const stale = !!(c.id && live.stale.has(c.id));
@@ -81,6 +95,7 @@ function build(state: EditorState): DecorationSet {
       if (n === last) cls += " cm-cell-last";
       if (n === c.open + 1) cls += " cm-cell-first";
       if (state) cls += ` is-${state}`;
+      if (c.answerFor) cls += " cm-answer";
       out.push(line(cls).range(doc.line(n).from));
     }
     const head = doc.line(c.open);
@@ -90,7 +105,8 @@ function build(state: EditorState): DecorationSet {
       out.push(hidden.range(c.fence.from, c.fence.to));
       if (c.attrs) {
         const label = [c.name, c.by ? `by ${c.by.replace(/^agent:/, "")}` : null].filter(Boolean).join(" · ");
-        if (label) out.push(Decoration.replace({ widget: new LabelWidget(`· ${label}`, c.by ? "cm-cell-name cm-cell-agent" : "cm-cell-name") }).range(c.attrs.from, c.attrs.to));
+        if (c.answerFor) out.push(Decoration.replace({ widget: new LabelWidget("your answer", "cm-answer-label") }).range(c.attrs.from, c.attrs.to));
+        else if (label) out.push(Decoration.replace({ widget: new LabelWidget(`· ${label}`, c.by ? "cm-cell-name cm-cell-agent" : "cm-cell-name") }).range(c.attrs.from, c.attrs.to));
         else out.push(hidden.range(c.attrs.from, c.attrs.to));
       }
     }
@@ -109,12 +125,60 @@ function build(state: EditorState): DecorationSet {
         if (l.to > l.from + indent) out.push(mark("cm-err-line").range(l.from + indent, l.to));
       }
     }
-    if (c.id) out.push(Decoration.widget({ widget: new OutputsWidget(live.doc, c.id, stale, false), block: true, side: 1 }).range(c.to));
+    // The placeholder the learner replaces.
+    if (c.answerFor) {
+      const text = doc.sliceString(c.sourceFrom, c.sourceTo);
+      for (let i = text.indexOf("???"); i >= 0; i = text.indexOf("???", i + 3)) out.push(mark("cm-answer-hole").range(c.sourceFrom + i, c.sourceFrom + i + 3));
+    }
+    if (c.id) out.push(Decoration.widget({ widget: new OutputsWidget(live.doc, c.id, stale, false, c.checkFor), block: true, side: 1 }).range(c.to));
+  }
+
+  // ── lessons: exercises, hints and solutions ──
+  const exercises = new Map<string, { n: number; status: ExerciseStatus }>();
+  const noteCount = new Map<string, number>();
+  const noteOf = new Map<number, { exercise: string; n: number }>();
+  {
+    let last: string | null = null;
+    for (const d of blocks.directives) {
+      if (d.kind === "exercise") {
+        last = d.id ?? `exercise-${exercises.size + 1}`;
+        exercises.set(last, { n: exercises.size + 1, status: "todo" });
+      } else if (d.kind === "hint" || d.kind === "solution") {
+        const x = d.attrs.for ?? last;
+        if (!x) continue;
+        const k = `${x}:${d.kind}`;
+        const n = (noteCount.get(k) ?? 0) + 1;
+        noteCount.set(k, n);
+        noteOf.set(d.from, { exercise: x, n });
+      }
+    }
+    if (exercises.size) {
+      const checks = Object.values(live.checks);
+      for (const [x, e] of exercises) {
+        const unanswered = blocks.cells.some((c) => c.answerFor === x && doc.sliceString(c.sourceFrom, c.sourceTo).includes("???"));
+        const ids = new Set(blocks.cells.filter((c) => c.checkFor === x && c.id).map((c) => c.id));
+        e.status = exerciseStatus(unanswered, checks.filter((k) => ids.has(k.cell)));
+      }
+    }
   }
 
   // ── view and figure blocks ──
   for (const d of blocks.directives) {
     skip.push([d.from, d.to]);
+    if (d.kind === "exercise" || d.kind === "hint" || d.kind === "solution") {
+      if (d.close !== null && !src && !inside(d.from, d.to)) {
+        if (d.kind === "exercise") {
+          const name = d.id ?? "";
+          const e = exercises.get(name) ?? { n: 0, status: "todo" as const };
+          out.push(Decoration.replace({ widget: new ExerciseWidget(live.doc, name, e.n, d.attrs.title ?? null, d.body.trim(), e.status), block: true }).range(d.from, d.to));
+        } else {
+          const note = noteOf.get(d.from) ?? { exercise: "", n: 1 };
+          const count = noteCount.get(`${note.exercise}:${d.kind}`) ?? 1;
+          out.push(Decoration.replace({ widget: new NoteWidget(live.doc, d.kind, note.exercise, note.n, count, d.body.trim()), block: true }).range(d.from, d.to));
+        }
+      } else lines(d.from, d.to, "cm-dir-src");
+      continue;
+    }
     if (d.close !== null && !src && !touches(d.from, d.to)) {
       if (d.kind === "view") {
         const name = d.attrs.of ?? "";
