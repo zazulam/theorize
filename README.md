@@ -89,6 +89,11 @@ an answer cell (replace `???`), a hidden check that marks it as you type without
 the answer away, hints, and a worked solution. The **Lessons** panel tracks your
 progress.
 
+**More courses** come from GitHub or a folder: **+** in the Lessons panel, or
+`theorize lessons add github:owner/repo`. To write and share your own, see
+[Write your first course](https://zazulam.github.io/theorize/help/lessons/first-course) and
+[Publishing a course](https://zazulam.github.io/theorize/help/lessons/publishing).
+
 <p align="center">
   <img src="assets/readme/lesson.png" width="880" alt="A linear algebra lesson: a matrix shown as a map of the plane">
 </p>

@@ -147,6 +147,16 @@ const groups = [
   ["history", "Runs and history"],
   ["interop", "Working with other tools"],
 ];
+// Pages in reading order where alphabetical won't do; the rest follow alphabetically.
+const pageOrder = {
+  lessons: ["learning", "quizzes", "first-course", "exercise-patterns", "publishing", "authoring"],
+};
+const rank = (p) => {
+  const order = pageOrder[p.folder] ?? [];
+  const i = order.indexOf(p.slug.split("/")[1]);
+  return i < 0 ? order.length : i;
+};
+pages.sort((a, b) => (a.folder === b.folder ? rank(a) - rank(b) || a.slug.localeCompare(b.slug) : 0));
 const known = new Set(groups.map(([g]) => g));
 for (const p of pages) {
   if (!known.has(p.folder)) {
@@ -201,6 +211,8 @@ fs.writeFileSync(
     `Theorize comes with ${courses.length} courses, each starting from the beginning. In the app, choose ` +
     `**Lessons** in the launcher: every lesson is a live scratchpad, with exercises checked as you type, hints, ` +
     `worked solutions, and quizzes your AI agent writes for you. See [Learning with lessons](/help/lessons/learning).\n\n` +
+    `You can also add courses from GitHub or a folder ([how](/help/lessons/learning#more-courses)), and ` +
+    `[write your own](/help/lessons/first-course) and [publish them](/help/lessons/publishing).\n\n` +
     courses
       .map((c) => `## ${c.title}\n\n${c.summary}\n\n${c.lessons.map((l, i) => `${i + 1}. ${l}`).join("\n")}`)
       .join("\n\n") +

@@ -1,8 +1,8 @@
 ---
 title: Learning with lessons
 summary: The Lessons workspace, working through exercises, hints and solutions, and progress.
-keywords: [lessons, course, exercise, learn, progress, hint, solution]
-related: [lessons/authoring]
+keywords: [lessons, course, exercise, learn, progress, hint, solution, add course, github, folder, update]
+related: [lessons/quizzes, lessons/first-course, lessons/publishing]
 ---
 # Learning with lessons
 
@@ -26,3 +26,26 @@ Each exercise has a prompt, an answer cell with `???` in it, and a hidden check.
 
 Everything else in a lesson is live too: change the examples, drag the sliders, add
 your own cells.
+
+## More courses
+
+Courses can come from anywhere, not just the ones Theorize ships: a GitHub repository
+someone publishes, or a folder (a class's shared drive, or your own).
+
+- **In the app:** click **+** in the **Lessons** panel, or run *Add courses from GitHub
+  or a folder* from the command palette. Enter `github:owner/repo` (or a github.com link,
+  or choose a folder) and press **Preview**. You see the courses, how many lessons each
+  has, which Python packs they need, and whether they contain Python cells. **Install**
+  adds them to `courses/`.
+- **From a terminal:** `theorize lessons add github:owner/repo/courses` (add `@v1.0` for
+  a release), then `theorize lessons sources` and `theorize lessons update`.
+
+Updating brings new lessons and keeps the lessons you've started exactly as you left them.
+**Reset exercise** puts an exercise back as the latest version has it.
+
+Lesson cells can run Python on your computer, so only add courses from people you trust.
+Theorize says when a course has Python cells, and asks before installing it.
+
+Courses you add work like the built-in ones: progress, hints, solutions and **Quiz me**.
+To write your own, start with [Write your first course](first-course.md).
+

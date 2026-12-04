@@ -1,6 +1,7 @@
 // Explorer (product design §6.7): Scratchpads · Objects · Claims · Runs.
 
-import { ChevronDown, ChevronRight, FilePlus, FileText, Sparkles, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, FilePlus, FileText, Plus, Sparkles, Star } from "lucide-react";
+import { openCourses } from "../app/CoursesSheet";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Run } from "../schema/generated/ts/Run";
 import { openDoc, openView, select, toast, useApp } from "../engine/store";
@@ -82,7 +83,24 @@ function Lessons() {
   const activePath = useApp((s) => (s.active ? s.open[s.active]?.doc.path : undefined));
   if (!courses.length) return null;
   return (
-    <Section title="Lessons" focus={focus}>
+    <Section
+      title="Lessons"
+      focus={focus}
+      extra={
+        <span
+          className="icon-btn"
+          role="button"
+          title="Add courses from GitHub or a folder"
+          aria-label="Add courses"
+          onClick={(e) => {
+            e.stopPropagation();
+            openCourses();
+          }}
+        >
+          <Plus size={13} />
+        </span>
+      }
+    >
       {courses.map((c) => {
         const all = c.lessons.flatMap((l) => l.exercises);
         const done = all.filter((x) => x.status === "done").length;

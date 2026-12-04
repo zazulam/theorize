@@ -190,13 +190,13 @@ export class FigureWidget extends ReactWidget {
 
 // ── lessons ─────────────────────────────────────────────────────────────────
 
-/** Put an exercise's answer cell back as the bundled lesson has it. */
+/** Put an exercise's answer cell back as the original lesson has it (a bundled course, or a course source's copy). */
 async function resetExercise(view: EditorView, doc: DocId, name: string) {
   const path = useApp.getState().open[doc]?.doc.path;
   const text = path ? await lessonOriginal(path).catch(() => null) : null;
   const orig = text ? scanBlocks(Text.of(text.split("\n"))).cells.find((c) => c.answerFor === name) : undefined;
   if (!text || !orig) {
-    toast("This lesson isn't one Theorize ships, so there's no original to reset to.", "error");
+    toast("There's no original of this lesson to reset to: it isn't a bundled course or from a course source.", "error");
     return;
   }
   const cur = view.state.field(blocksField).cells.find((c) => c.answerFor === name);

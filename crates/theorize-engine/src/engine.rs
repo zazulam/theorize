@@ -33,6 +33,7 @@ pub mod jupyter;
 pub mod lessons;
 mod python;
 pub mod quiz;
+pub mod sources;
 pub use agents::Need;
 
 /// Handles client messages the engine itself doesn't (the agent panel's `agent.*`),
@@ -293,6 +294,36 @@ impl Engine {
             .into(),
             ClientMsg::LessonsList {} => EngineMsg::Lessons {
                 courses: self.lessons()?,
+            }
+            .into(),
+            ClientMsg::CourseSourcesList {} => EngineMsg::CourseSources {
+                sources: self.course_source_info()?,
+            }
+            .into(),
+            ClientMsg::CourseSourcePreview { source } => EngineMsg::CourseSourcePreviewed {
+                preview: self.preview_course_source(&source)?,
+            }
+            .into(),
+            ClientMsg::CourseSourceAdd { source } => EngineMsg::CourseSourcesInstalled {
+                reports: vec![self.add_course_source(&source)?],
+            }
+            .into(),
+            ClientMsg::CourseSourcesUpdate { key } => EngineMsg::CourseSourcesInstalled {
+                reports: self.update_course_sources(key.as_deref())?,
+            }
+            .into(),
+            ClientMsg::CourseSourceRemove {
+                key,
+                delete_courses,
+            } => {
+                self.remove_course_source(&key, delete_courses)?;
+                EngineMsg::CourseSources {
+                    sources: self.course_source_info()?,
+                }
+                .into()
+            }
+            ClientMsg::LessonOriginal { path } => EngineMsg::LessonOriginalText {
+                text: self.lesson_original(&path),
             }
             .into(),
             ClientMsg::DocOpen { doc } => {

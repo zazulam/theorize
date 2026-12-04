@@ -1,14 +1,19 @@
 ---
 title: Writing lessons
-summary: The lesson format (exercises, answers, checks, hints, solutions), courses, and checking a course.
+summary: The reference for the lesson format (exercises, answers, checks, hints, solutions), course.toml, and checking a course.
 keywords: [lessons, course, exercise, hint, solution, authoring, teaching]
-related: [lessons/learning]
+related: [lessons/first-course, lessons/exercise-patterns, lessons/publishing, lessons/learning]
 ---
 # Writing lessons
 
 A lesson is an ordinary scratchpad with **exercises**. A course is a folder of lessons in
 `courses/` with a `course.toml`. The Lessons workspace (Launcher → Lessons) is built this
 way, and you can write your own courses beside it.
+
+This page is the reference. To learn by doing, start with
+[Write your first course](first-course.md); for ways to check answers, see
+[Exercise patterns](exercise-patterns.md); to share a course, see
+[Publishing a course](publishing.md).
 
 ## A course
 
@@ -18,7 +23,11 @@ title = "Linear algebra"
 summary = "Vectors, matrices as maps, determinants, eigenvalues and the SVD."
 order = 1                                  # position in the Lessons panel
 lessons = ["01-vectors.md", "02-matrices.md"]
+packs = ["torch"]                          # optional: Python packs the lessons need
 ```
+
+`packs` lists [Python packs](https://zazulam.github.io/theorize/guide/install#python) or PyPI requirements. Installing the
+course from a [course source](publishing.md) adds them to the learner's workspace.
 
 ## An exercise
 
@@ -85,7 +94,9 @@ theorize lessons check linear-algebra
 runs every lesson twice, on copies (your files aren't touched): **as written** (no cell
 fails, every claim outside exercises passes, every exercise waits) and **solved** (with
 each solution's code in its answer cell, every exercise is done). Fix everything it
-reports. `theorize lessons list` shows progress.
+reports. A third pass puts a **wrong answer** in each answer cell and fails if any
+exercise still turns done, which catches a check that doesn't read the answer.
+`theorize lessons list` shows progress.
 
 ## Style
 

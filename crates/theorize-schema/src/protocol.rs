@@ -108,6 +108,32 @@ pub enum ClientMsg {
     /// The workspace's courses (`courses/*/course.toml`) and progress (`lessons`).
     #[serde(rename = "lessons.list")]
     LessonsList {},
+    /// The workspace's course sources (`course_sources`).
+    #[serde(rename = "course_sources.list")]
+    CourseSourcesList {},
+    /// Fetch a course source (`github:owner/repo[/dir][@ref]`, a github.com URL, or a
+    /// folder) and say what it holds, installing nothing (`course_sources.preview`).
+    #[serde(rename = "course_sources.preview")]
+    CourseSourcePreview { source: String },
+    /// Add a course source and install its courses (`course_sources.installed`).
+    #[serde(rename = "course_sources.add")]
+    CourseSourceAdd { source: String },
+    /// Fetch course sources again (all, or one by key) and install new lessons.
+    #[serde(rename = "course_sources.update")]
+    CourseSourcesUpdate {
+        #[serde(default)]
+        key: Option<String>,
+    },
+    /// Stop using a course source; its courses stay unless `delete_courses`.
+    #[serde(rename = "course_sources.remove")]
+    CourseSourceRemove {
+        key: String,
+        #[serde(default)]
+        delete_courses: bool,
+    },
+    /// The original text of a lesson from a course source (`lesson.original`).
+    #[serde(rename = "lesson.original")]
+    LessonOriginal { path: String },
     /// Run a quiz and record the attempt (`quiz.result`).
     #[serde(rename = "quiz.submit")]
     QuizSubmit { doc: DocId },
@@ -379,6 +405,14 @@ pub enum EngineMsg {
     DocExported { path: String, bytes: u64 },
     #[serde(rename = "lessons")]
     Lessons { courses: Vec<Course> },
+    #[serde(rename = "course_sources")]
+    CourseSources { sources: Vec<SourceInfo> },
+    #[serde(rename = "course_sources.preview")]
+    CourseSourcePreviewed { preview: SourcePreview },
+    #[serde(rename = "course_sources.installed")]
+    CourseSourcesInstalled { reports: Vec<InstallReport> },
+    #[serde(rename = "lesson.original")]
+    LessonOriginalText { text: Option<String> },
     #[serde(rename = "quiz.result")]
     QuizResult { attempt: QuizAttempt },
     #[serde(rename = "quiz.attempts")]
@@ -468,6 +502,59 @@ mod tests {
             }
         }
     }
+}
+
+/// One course a course source offers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct SourceCourse {
+    /// Its folder name: it is installed as `courses/<name>/`.
+    pub name: String,
+    pub title: String,
+    pub lessons: usize,
+    /// Whether any lesson has Python cells (which run on this computer).
+    pub python: bool,
+    /// Python packs or PyPI requirements its lessons need (`packs` in `course.toml`),
+    /// added to the workspace's `[python] packs` when it is installed.
+    #[serde(default)]
+    pub packs: Vec<String>,
+}
+
+/// What fetching a course source found, before anything is installed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct SourcePreview {
+    pub key: String,
+    pub source: String,
+    /// The commit a GitHub source resolved to.
+    pub commit: Option<String>,
+    pub courses: Vec<SourceCourse>,
+    /// Files left out (not course files, too big, or links).
+    pub skipped: Vec<String>,
+}
+
+/// What installing or updating a course source changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct InstallReport {
+    pub key: String,
+    pub source: String,
+    pub commit: Option<String>,
+    pub courses: Vec<String>,
+    /// Lessons added that weren't there before (workspace paths).
+    pub added: Vec<String>,
+    /// Lessons kept as they were because the learner has a copy.
+    pub kept: usize,
+    /// Python packs added to the workspace for these courses.
+    #[serde(default)]
+    pub packs_added: Vec<String>,
+}
+
+/// A course source in `theorize.toml`, with what `courses.lock` recorded for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct SourceInfo {
+    pub key: String,
+    pub source: String,
+    pub commit: Option<String>,
+    pub fetched: Option<String>,
+    pub courses: Vec<String>,
 }
 
 /// A course: a folder of lessons with a `course.toml` (lessons).

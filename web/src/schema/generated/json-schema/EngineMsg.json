@@ -731,6 +731,78 @@
     {
       "type": "object",
       "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceInfo"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "course_sources"
+        }
+      },
+      "required": [
+        "type",
+        "sources"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "preview": {
+          "$ref": "#/$defs/SourcePreview"
+        },
+        "type": {
+          "type": "string",
+          "const": "course_sources.preview"
+        }
+      },
+      "required": [
+        "type",
+        "preview"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InstallReport"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "course_sources.installed"
+        }
+      },
+      "required": [
+        "type",
+        "reports"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "lesson.original"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "attempt": {
           "$ref": "#/$defs/QuizAttempt"
         },
@@ -2301,6 +2373,58 @@
         "context"
       ]
     },
+    "InstallReport": {
+      "description": "What installing or updating a course source changed.",
+      "type": "object",
+      "properties": {
+        "added": {
+          "description": "Lessons added that weren't there before (workspace paths).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "courses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kept": {
+          "description": "Lessons kept as they were because the learner has a copy.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "key": {
+          "type": "string"
+        },
+        "packs_added": {
+          "description": "Python packs added to the workspace for these courses.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "source",
+        "courses",
+        "added",
+        "kept"
+      ]
+    },
     "Lesson": {
       "type": "object",
       "properties": {
@@ -3335,6 +3459,115 @@
     "SnapshotId": {
       "description": "Snapshot (`snap_`).",
       "type": "string"
+    },
+    "SourceCourse": {
+      "description": "One course a course source offers.",
+      "type": "object",
+      "properties": {
+        "lessons": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "name": {
+          "description": "Its folder name: it is installed as `courses/<name>/`.",
+          "type": "string"
+        },
+        "packs": {
+          "description": "Python packs or PyPI requirements its lessons need (`packs` in `course.toml`),\nadded to the workspace's `[python] packs` when it is installed.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "python": {
+          "description": "Whether any lesson has Python cells (which run on this computer).",
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "lessons",
+        "python"
+      ]
+    },
+    "SourceInfo": {
+      "description": "A course source in `theorize.toml`, with what `courses.lock` recorded for it.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "courses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fetched": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "source",
+        "courses"
+      ]
+    },
+    "SourcePreview": {
+      "description": "What fetching a course source found, before anything is installed.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit a GitHub source resolved to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "courses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceCourse"
+          }
+        },
+        "key": {
+          "type": "string"
+        },
+        "skipped": {
+          "description": "Files left out (not course files, too big, or links).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "source",
+        "courses",
+        "skipped"
+      ]
     },
     "Stream": {
       "type": "string",

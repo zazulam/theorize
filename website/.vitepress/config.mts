@@ -36,6 +36,7 @@ export default defineConfig({
     nav: [
       { text: "Guide", link: "/guide/install", activeMatch: "/guide/" },
       { text: "Courses", link: "/courses" },
+      { text: "Create a course", link: "/help/lessons/first-course", activeMatch: "/help/lessons/(first-course|exercise-patterns|publishing|authoring)" },
       { text: "Help", link: "/help/", activeMatch: "/help/" },
       { text: "Download", link: `${repo}/releases/latest` },
     ],
