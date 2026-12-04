@@ -186,9 +186,8 @@ fn import_errors_say_what_to_do() {
         ("from lib/nope import F", "no scratchpad `lib/nope.md`"),
         (
             "from lib/dynamics import G",
-            "It defines: F, double, helper, mu",
+            "It defines: F, double, helper, mu, slow",
         ),
-        ("from lib/dynamics import slow", "defined by a Python cell"),
         (
             "from lib/dynamics import mu as m",
             "sliders keep their name",

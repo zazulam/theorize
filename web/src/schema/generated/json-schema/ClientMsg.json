@@ -496,6 +496,27 @@
       ]
     },
     {
+      "description": "Let a library run its Python definitions on this computer, or stop it\n(`libraries`).",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "libraries.allow_python"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "allow"
+      ]
+    },
+    {
       "description": "Copy a scratchpad into your library, as `my/<file name>` (`libraries`).",
       "type": "object",
       "properties": {

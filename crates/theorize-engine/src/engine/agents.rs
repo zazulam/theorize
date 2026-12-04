@@ -467,13 +467,14 @@ impl Engine {
             if cell.lang != CellLang::Th {
                 continue;
             }
-            let mut stack = vec![super::imports::import_path(path).to_owned()];
+            // A preview doesn't start Python: imports that need it say so.
+            let mut cx =
+                super::imports::ImportCtx::new(super::imports::import_path(path), &moved, None);
             env.imports = self.resolve_imports(
                 &super::libraries::Root::Workspace,
                 &cell.source,
-                &moved,
-                &mut stack,
-                &mut std::collections::BTreeSet::new(),
+                None,
+                &mut cx,
             );
             let eval = native::run_cell(&cell.source, &env);
             for p in eval.params {

@@ -2705,6 +2705,11 @@
           "description": "How imports name it: `from <name>/hopf import F`.",
           "type": "string"
         },
+        "python": {
+          "description": "Whether its Python definitions may run here (they run when imported).",
+          "type": "boolean",
+          "default": false
+        },
         "scratchpads": {
           "type": "array",
           "items": {

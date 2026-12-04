@@ -1,7 +1,7 @@
 // Libraries: scratchpads to import from beyond this workspace's own. Installed ones come
 // from a GitHub repository or a folder (`from <name>/… import F`); yours is a folder every
-// workspace imports from (`from my/… import F`). Only native definitions are imported, so
-// adding a library never runs its code on this computer.
+// workspace imports from (`from my/… import F`). An installed library's Python definitions
+// run here only once it is allowed to; native ones never run code on this computer.
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
@@ -21,7 +21,11 @@ export function openLibraries() {
 export async function addToMyLibrary() {
   const doc = useApp.getState().active;
   if (!doc) return;
-  const send = (overwrite: boolean) => engine().ask({ type: "libraries.add_personal", doc, overwrite }, "libraries");
+  const send = (overwrite: boolean) =>
+    engine().ask(
+      { type: "libraries.add_personal", doc, overwrite },
+      "libraries",
+    );
   try {
     await send(false);
   } catch (e) {
@@ -34,17 +38,23 @@ export async function addToMyLibrary() {
   }
   const path = useApp.getState().open[doc]?.doc.path ?? "";
   const name = path.split("/").pop()?.replace(/\.md$/, "") ?? "";
-  toast(`Added to your library: import it anywhere with from my/${name} import …`, "info");
+  toast(
+    `Added to your library: import it anywhere with from my/${name} import …`,
+    "info",
+  );
 }
 
 const short = (c: string | null) => (c ? c.slice(0, 12) : "");
 
 function Pads({ pads }: { pads: LibraryPad[] }) {
-  if (pads.length === 0) return <div className="faint small">No scratchpads yet.</div>;
+  if (pads.length === 0)
+    return <div className="faint small">No scratchpads yet.</div>;
   return (
     <ul className="library-pads small">
       {pads.map((p) => {
-        const line = p.names.length ? `from ${p.path} import ${p.names.join(", ")}` : null;
+        const line = p.names.length
+          ? `from ${p.path} import ${p.names.join(", ")}`
+          : null;
         return (
           <li key={p.path}>
             {line ? (
@@ -62,7 +72,7 @@ function Pads({ pads }: { pads: LibraryPad[] }) {
             ) : (
               <span className="mono">{p.path}</span>
             )}
-            {!line && <span className="faint"> · no native definitions</span>}
+            {!line && <span className="faint"> · no definitions</span>}
           </li>
         );
       })}
@@ -80,7 +90,10 @@ export function LibrariesSheet() {
   const [error, setError] = useState<string | null>(null);
   const close = () => useLibraries.setState({ open: false });
 
-  const run = async (label: string, msg: Parameters<ReturnType<typeof engine>["ask"]>[0]) => {
+  const run = async (
+    label: string,
+    msg: Parameters<ReturnType<typeof engine>["ask"]>[0],
+  ) => {
     setBusy(label);
     setError(null);
     try {
@@ -108,7 +121,11 @@ export function LibrariesSheet() {
 
   const add = async () => {
     if (!spec.trim()) return;
-    const ok = await run("Fetching…", { type: "libraries.add", source: spec.trim(), name: name.trim() || null });
+    const ok = await run("Fetching…", {
+      type: "libraries.add",
+      source: spec.trim(),
+      name: name.trim() || null,
+    });
     if (ok) {
       setSpec("");
       setName("");
@@ -116,30 +133,50 @@ export function LibrariesSheet() {
   };
   const chooseFolder = async () => {
     const { open: pick } = await import("@tauri-apps/plugin-dialog");
-    const r = await pick({ directory: true, multiple: false, title: "A folder of scratchpads" });
+    const r = await pick({
+      directory: true,
+      multiple: false,
+      title: "A folder of scratchpads",
+    });
     if (typeof r === "string") setSpec(r);
   };
   const missing = libs?.installed.some((l) => !l.downloaded);
 
   return (
     <div className="sheet-backdrop" onMouseDown={close}>
-      <div className="sheet card courses-sheet" role="dialog" aria-label="Libraries" onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        className="sheet card courses-sheet"
+        role="dialog"
+        aria-label="Libraries"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="sheet-head">
           <b>Libraries</b>
           <span className="grow" />
-          <button type="button" className="icon-btn" onClick={close} aria-label="Close">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={close}
+            aria-label="Close"
+          >
             ×
           </button>
         </div>
         <div className="sheet-body">
           <p className="muted small">
-            Import definitions from a library with <span className="mono">from name/scratchpad import F</span>. Only native definitions are imported, so a library never runs
-            code on this computer. Click an import line to copy it.
+            Import definitions from a library with{" "}
+            <span className="mono">from name/scratchpad import F</span>. Click
+            an import line to copy it. Importing Python definitions runs that
+            Python on this computer: from an installed library, only once you
+            allow it.
           </p>
 
           <div className="section-label">Your library</div>
           <p className="faint small">
-            <span className="mono">{libs?.personal_path}</span>: shared by all your workspaces as <span className="mono">my/…</span>. Open that folder as a workspace to edit it.
+            <span className="mono">{libs?.personal_path}</span>: shared by all
+            your workspaces as <span className="mono">my/…</span>. Open that
+            folder as a workspace to edit it; saved changes re-run the
+            scratchpads that import them.
           </p>
           {libs && <Pads pads={libs.personal} />}
           {active && (
@@ -163,22 +200,79 @@ export function LibrariesSheet() {
             <span className="section-label">Installed in this workspace</span>
             <span className="grow" />
             {missing && (
-              <button type="button" className="btn" disabled={!!busy} onClick={() => void run("Downloading…", { type: "libraries.update", name: null, locked: true })}>
+              <button
+                type="button"
+                className="btn"
+                disabled={!!busy}
+                onClick={() =>
+                  void run("Downloading…", {
+                    type: "libraries.update",
+                    name: null,
+                    locked: true,
+                  })
+                }
+              >
                 Download missing
               </button>
             )}
           </div>
-          {libs?.installed.length === 0 && <p className="faint small">None yet.</p>}
+          {libs?.installed.length === 0 && (
+            <p className="faint small">None yet.</p>
+          )}
           {libs?.installed.map((l) => (
             <div key={l.name} className="library">
               <div className="courses-source">
                 <div className="trunc small">
-                  <b className="mono">{l.name}</b> <span className="faint mono">{l.source}</span>
-                  {l.commit && <span className="faint mono"> at {short(l.commit)}</span>}
-                  {!l.downloaded && <div className="warn">Not downloaded on this computer yet</div>}
+                  <b className="mono">{l.name}</b>{" "}
+                  <span className="faint mono">{l.source}</span>
+                  {l.commit && (
+                    <span className="faint mono"> at {short(l.commit)}</span>
+                  )}
+                  {!l.downloaded && (
+                    <div className="warn">
+                      Not downloaded on this computer yet
+                    </div>
+                  )}
                 </div>
                 <span className="grow" />
-                <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void run("Updating…", { type: "libraries.update", name: l.name, locked: false })}>
+                <label
+                  className="library-python small"
+                  title="Let this library's Python definitions run on this computer when imported"
+                >
+                  <input
+                    type="checkbox"
+                    checked={l.python}
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      const allow = e.target.checked;
+                      if (
+                        allow &&
+                        !confirm(
+                          `Allow ${l.name} to run Python on this computer? Its Python definitions run when you import them, and like any Python they can read and change your files. Only allow code you trust.`,
+                        )
+                      )
+                        return;
+                      void run(allow ? "Allowing…" : "Saving…", {
+                        type: "libraries.allow_python",
+                        name: l.name,
+                        allow,
+                      });
+                    }}
+                  />
+                  Allow Python
+                </label>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={!!busy}
+                  onClick={() =>
+                    void run("Updating…", {
+                      type: "libraries.update",
+                      name: l.name,
+                      locked: false,
+                    })
+                  }
+                >
                   Update
                 </button>
                 <button
@@ -186,7 +280,15 @@ export function LibrariesSheet() {
                   className="btn ghost"
                   disabled={!!busy}
                   onClick={() => {
-                    if (confirm(`Stop using ${l.name}? Scratchpads that import from it will show an error.`)) void run("Removing…", { type: "libraries.remove", name: l.name });
+                    if (
+                      confirm(
+                        `Stop using ${l.name}? Scratchpads that import from it will show an error.`,
+                      )
+                    )
+                      void run("Removing…", {
+                        type: "libraries.remove",
+                        name: l.name,
+                      });
                   }}
                 >
                   Remove
@@ -210,13 +312,27 @@ export function LibrariesSheet() {
               aria-label="Library source"
               onChange={(e) => setSpec(e.target.value)}
             />
-            <input className="field mono library-name" value={name} placeholder="name" aria-label="Library name" onChange={(e) => setName(e.target.value)} />
+            <input
+              className="field mono library-name"
+              value={name}
+              placeholder="name"
+              aria-label="Library name"
+              onChange={(e) => setName(e.target.value)}
+            />
             {inTauri() && (
-              <button type="button" className="btn ghost" onClick={() => void chooseFolder()}>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => void chooseFolder()}
+              >
                 Folder…
               </button>
             )}
-            <button type="submit" className="btn" disabled={!spec.trim() || !!busy}>
+            <button
+              type="submit"
+              className="btn"
+              disabled={!spec.trim() || !!busy}
+            >
               Add
             </button>
           </form>

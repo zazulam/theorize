@@ -157,6 +157,10 @@ pub enum ClientMsg {
     /// Stop using a library (`libraries`).
     #[serde(rename = "libraries.remove")]
     LibraryRemove { name: String },
+    /// Let a library run its Python definitions on this computer, or stop it
+    /// (`libraries`).
+    #[serde(rename = "libraries.allow_python")]
+    LibraryAllowPython { name: String, allow: bool },
     /// Copy a scratchpad into your library, as `my/<file name>` (`libraries`).
     #[serde(rename = "libraries.add_personal")]
     LibraryAddPersonal {
@@ -644,6 +648,9 @@ pub struct LibraryInfo {
     /// False after a clone, until it is downloaded.
     pub downloaded: bool,
     pub scratchpads: Vec<LibraryPad>,
+    /// Whether its Python definitions may run here (they run when imported).
+    #[serde(default)]
+    pub python: bool,
 }
 
 /// A scratchpad of a library: its import path and the names it defines.

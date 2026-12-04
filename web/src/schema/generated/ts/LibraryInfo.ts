@@ -12,4 +12,8 @@ name: string, source: string, commit: string | null, fetched: string | null,
 /**
  * False after a clone, until it is downloaded.
  */
-downloaded: boolean, scratchpads: Array<LibraryPad>, };
+downloaded: boolean, scratchpads: Array<LibraryPad>, 
+/**
+ * Whether its Python definitions may run here (they run when imported).
+ */
+python: boolean, };

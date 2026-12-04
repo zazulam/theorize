@@ -1,7 +1,7 @@
 ---
 title: Using definitions from another scratchpad
-summary: Import functions, fields, groups and sliders from another scratchpad with `from lib/dynamics import F`, from libraries on GitHub, from your own library shared by all your workspaces, and your own Python modules.
-keywords: [import, from, library, libraries, reuse, module, share, definitions, scratchpad, python import, slider copy, github, my library]
+summary: Import functions, fields, groups, sliders and Python definitions from another scratchpad with `from lib/dynamics import F`, from libraries on GitHub, from your own library shared by all your workspaces, and your own Python modules.
+keywords: [import, from, library, libraries, reuse, module, share, definitions, scratchpad, python import, python definitions, slider copy, github, my library, allow python]
 related: [reference/language, reference/functions]
 ---
 # Using definitions from another scratchpad
@@ -40,8 +40,31 @@ name work too, as in Python.
   every open scratchpad.
 - **Libraries can import from other libraries.** Two scratchpads that import each other
   in a circle are an error.
-- **Only native (`th`) definitions can be imported for now.** A name a Python cell
-  defines can't be, nor anything that depends on one.
+
+## Python definitions
+
+Names a Python cell defines import the same way. Say `lib/fit.md` has
+
+```python
+import numpy as np
+a = th.param("a", 0.5, 0, 1)
+def g(x):
+    return np.tanh(a * x)
+```
+
+Then `from lib/fit import g` in a native cell of another scratchpad runs that Python cell
+in your scratchpad's Python (in a namespace of the library's own, so its other names
+don't mix with yours) and `g` becomes your scratchpad's own Python object:
+
+- Native cells use it like any Python function: `plot g`, `check g(0) == 0`.
+- Your Python cells can call it too: `y = g(2.0)`.
+- Its slider `a` comes along as your own copy, like a native one.
+- The library's Python isn't run again each time: only when its code, or a value it
+  uses from the library's native cells, changes. Moving a slider it reads only inside
+  functions just changes what they return.
+
+Its printed output isn't shown in your scratchpad, and its claims are checked in the
+library, not here.
 
 ## Sliders come along, as your own copy
 
@@ -78,14 +101,18 @@ scratchpads with what they define; click one to copy its import line.
   kept in `.theorize/libraries/`, apart from your scratchpads, so it can't be changed by
   mistake. **Update** fetches the newest version, and the scratchpads that import from it
   re-run.
-- Only native definitions are imported, so adding a library never runs its code on your
-  computer.
+- Adding a library never runs its code on your computer by itself. Native definitions are
+  safe to import. Python definitions would run the library's Python here, so they import
+  only once you **Allow Python** for that library in Libraries (or `theorize library
+  allow-python dynamics`). Only allow it for code you trust: like any Python, it can
+  read and change your files.
 - `theorize.toml` and `libraries.lock` say which libraries the workspace uses. Someone who
   clones the workspace gets them with **Download missing** (or
   `theorize library update --locked`), at the same commits.
 - Inside a library, scratchpads import each other by their paths in it.
-- From the terminal: `theorize library add github:someone/dynamics-lib --name dynamics`,
-  `theorize library update`, `theorize library remove dynamics`, `theorize library`.
+- From the terminal: `theorize library add github:someone/dynamics-lib --name dynamics`
+  (add `--allow-python` to allow its Python), `theorize library update`,
+  `theorize library remove dynamics`, `theorize library`.
 
 ## Your library
 
@@ -99,8 +126,9 @@ from my/hopf import F
 It lives in `~/Theorize Library` (set `THEORIZE_LIBRARY` to put it elsewhere). To add a
 scratchpad, run **Add this scratchpad to your library** from the command bar (or
 `theorize library mine hopf.md`): it is copied there, and `from my/hopf import …` works
-in any workspace. The folder is an ordinary workspace: open it in Theorize to edit what's
-in it. Scratchpads that import from it pick up changes the next time they run.
+in any workspace. The folder is an ordinary workspace: open it in Theorize (or any
+editor) to edit what's in it. When you save a change there, the open scratchpads that
+import it re-run. Its Python definitions import without asking: it's your own code.
 
 A scratchpad that imports from `my/…` only works where that library is: to share it
 with someone, share the library too (as a GitHub repository they add as a library).
