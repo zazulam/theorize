@@ -897,6 +897,7 @@ fn ink_blocks_save_and_export() {
             width: 3.0,
             points: vec![[100.0, 100.0, 0.4], [180.0, 120.0, 0.8]],
         }],
+        reviewed: None,
     };
     e.save_ink(&block.id, &ink).unwrap();
     assert!(
@@ -913,6 +914,7 @@ fn ink_blocks_save_and_export() {
             width: 1.0,
             points: vec![],
         }],
+        reviewed: None,
     };
     assert!(e.save_ink(&block.id, &bad).is_err());
 

@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use theorize_schema::InkId;
 use theorize_schema::document::{Ink, InkStroke};
+use theorize_schema::protocol::PendingInk;
 
 /// Largest ink file accepted (a few pages of dense handwriting).
 const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -31,6 +32,7 @@ impl Engine {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Ink {
                 v: 1,
                 strokes: vec![],
+                ..Default::default()
             }),
             Err(e) => Err(e.into()),
         }
@@ -50,11 +52,20 @@ impl Engine {
                 ));
             }
         }
-        let text = serde_json::to_string(&Ink {
-            v: 1,
-            strokes: ink.strokes.clone(),
-        })
-        .expect("ink serialises");
+        // The review mark stays with the file: clients send strokes only.
+        let reviewed = self.ink(id).ok().and_then(|old| old.reviewed);
+        self.write_ink(
+            id,
+            &Ink {
+                v: 1,
+                strokes: ink.strokes.clone(),
+                reviewed,
+            },
+        )
+    }
+
+    fn write_ink(&self, id: &InkId, ink: &Ink) -> Result<()> {
+        let text = serde_json::to_string(ink).expect("ink serialises");
         if text.len() > MAX_BYTES {
             return Err(Error::Protocol(format!(
                 "this ink block is over {} MB; split it into two",
@@ -68,6 +79,54 @@ impl Engine {
         std::fs::write(path, text)?;
         Ok(())
     }
+}
+
+impl Engine {
+    /// Mark an ink block's handwriting as reviewed as it is now: the user accepted a
+    /// transcription of it, or said it needs none.
+    pub fn mark_ink_reviewed(&self, id: &InkId) -> Result<()> {
+        let mut ink = self.ink(id)?;
+        if ink.strokes.is_empty() {
+            return Ok(());
+        }
+        ink.reviewed = Some(fingerprint(&ink));
+        self.write_ink(id, &ink)
+    }
+
+    /// A document's ink blocks with handwriting nobody has reviewed as text (or that
+    /// changed since), in document order.
+    pub fn pending_ink(&mut self, doc: &theorize_schema::DocId) -> Result<Vec<PendingInk>> {
+        let d = self
+            .document(doc)
+            .ok_or_else(|| Error::NoDocument(doc.to_string()))?;
+        let ids: Vec<InkId> = d
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                theorize_schema::document::Block::Ink(k) => Some(k.id.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut out = Vec::new();
+        for id in ids {
+            let Ok(ink) = self.ink(&id) else { continue };
+            if ink.strokes.is_empty() || ink.reviewed.as_deref() == Some(&fingerprint(&ink)) {
+                continue;
+            }
+            out.push(PendingInk {
+                ink_id: id,
+                strokes: ink.strokes.len() as u32,
+                changed: ink.reviewed.is_some(),
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// The strokes' fingerprint (what `reviewed` records).
+pub fn fingerprint(ink: &Ink) -> String {
+    let text = serde_json::to_string(&ink.strokes).expect("strokes serialise");
+    crate::docs::sha256_hex(text.as_bytes())[..16].to_owned()
 }
 
 fn is_hex_colour(c: &str) -> bool {
@@ -220,6 +279,7 @@ mod tests {
                     points: vec![[50.0, 50.0, 0.5]],
                 },
             ],
+            reviewed: None,
         };
         let s = svg(&ink, 200, Some("#ffffff"));
         assert!(s.contains(r##"viewBox="0 0 1000 200""##));
@@ -232,7 +292,8 @@ mod tests {
         assert!(
             png(&Ink {
                 v: 1,
-                strokes: vec![]
+                strokes: vec![],
+                ..Default::default()
             })
             .is_none()
         );
@@ -243,6 +304,7 @@ mod tests {
                 width: 3.0,
                 points: vec![[100.0, 100.0, 0.5], [300.0, 150.0, 0.5]],
             }],
+            reviewed: None,
         };
         let bytes = png(&ink).unwrap();
         let pm = tiny_skia::Pixmap::decode_png(&bytes).unwrap();

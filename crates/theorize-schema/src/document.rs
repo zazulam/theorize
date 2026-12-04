@@ -211,6 +211,11 @@ pub struct Ink {
     /// Format version (1).
     pub v: u32,
     pub strokes: Vec<InkStroke>,
+    /// A fingerprint of the strokes when the user last accepted a transcription of them
+    /// (or said none was needed). Different from the strokes' own: not reviewed since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reviewed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]

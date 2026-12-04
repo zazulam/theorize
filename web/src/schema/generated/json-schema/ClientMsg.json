@@ -435,6 +435,40 @@
       ]
     },
     {
+      "description": "A document's handwriting not yet reviewed as text (`ink.pending`).",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "type": {
+          "type": "string",
+          "const": "ink.pending"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
+      "description": "Mark an ink block's handwriting reviewed as it is (`ok`): a transcription was\naccepted elsewhere, or none is needed (a sketch).",
+      "type": "object",
+      "properties": {
+        "ink_id": {
+          "$ref": "#/$defs/InkId"
+        },
+        "type": {
+          "type": "string",
+          "const": "ink.reviewed"
+        }
+      },
+      "required": [
+        "type",
+        "ink_id"
+      ]
+    },
+    {
       "description": "An ink block's handwriting as a PNG cropped to the strokes (`ink.image`).",
       "type": "object",
       "properties": {
@@ -1057,6 +1091,13 @@
       "description": "The strokes of an ink block (`ink/<id>.json`). Coordinates are in ink units: the\ndrawing area is 1000 wide and `height` (from the block) tall, whatever its size on\nscreen.",
       "type": "object",
       "properties": {
+        "reviewed": {
+          "description": "A fingerprint of the strokes when the user last accepted a transcription of them\n(or said none was needed). Different from the strokes' own: not reviewed since.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "strokes": {
           "type": "array",
           "items": {

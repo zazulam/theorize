@@ -83,8 +83,10 @@ test("handwriting: insert, draw, saved, undo, reload", async ({ page }) => {
   await stroke(page, box, [0.25, 0.2], [0.25, 0.6]);
   await expect(canvas).toHaveAttribute("aria-label", "Handwriting, 0 strokes");
   await pad.getByRole("button", { name: "Undo stroke" }).click();
+  await expect(canvas).toHaveAttribute("aria-label", "Handwriting, 1 strokes");
 
-  // After a reload the handwriting is back.
+  // After a reload the handwriting is back, even straight after the last change (a save
+  // still waiting goes out when the page goes away).
   await page.reload();
   await expect(page.getByRole("tab", { name: /first\.md/ })).toBeVisible();
   // The editor only draws lines near the viewport: scroll to the end, where the block is.
@@ -116,4 +118,42 @@ test("Recognise sends the handwriting to the agent with the handwriting skill", 
   await expect(msg.locator(".skill-chip")).toHaveText("handwriting skill");
   await expect(msg).not.toContainText("Transcribe what is written");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/recognise.png` });
+});
+
+test("handwriting written elsewhere: opening the scratchpad offers to review it", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("theorize.agent.default", "custom:Mock"));
+  // As if synced from an iPad: the scratchpad and its handwriting, never reviewed.
+  const a = "ink_01JZ0000000000000000000011";
+  const b = "ink_01JZ0000000000000000000012";
+  fs.writeFileSync(path.join(eng.dir, "scratch/ipad.md"), `# From the iPad\n\n::: ink {#${a} height=300}\n:::\n\n::: ink {#${b} height=300}\n:::\n`);
+  fs.mkdirSync(path.join(eng.dir, "ink"), { recursive: true });
+  const strokes = (x: number) => JSON.stringify({ v: 1, strokes: [{ color: "#1f2937", width: 2.6, points: [[x, 100, 0.5], [x + 200, 160, 0.5]] }] });
+  fs.writeFileSync(path.join(eng.dir, "ink", `${a}.json`), strokes(100));
+  fs.writeFileSync(path.join(eng.dir, "ink", `${b}.json`), strokes(300));
+
+  await page.goto(eng.url("scratch/ipad.md"));
+  const bar = page.getByRole("status", { name: "Handwriting to review" });
+  await expect(bar).toContainText("2 handwriting sheets haven't been reviewed as text", { timeout: 15_000 });
+  await expect(bar).toContainText("Check what your agent proposes before accepting it");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ink-review.png` });
+
+  // Review with agent sends both sheets in one request.
+  await bar.getByRole("button", { name: /Review with agent/ }).click();
+  const msg = page.locator(".ag-panel .tx-user", { hasText: `ink blocks ${a}, ${b} (in that order) of scratch/ipad.md` });
+  await expect(msg).toBeVisible({ timeout: 30_000 });
+  // (The handwriting skill went with the earlier request in this agent session.)
+
+  // Not needed: reviewed as they are; the bar stays gone after a reload.
+  await bar.getByRole("button", { name: "Not needed" }).click();
+  await expect(bar).toHaveCount(0);
+  expect(JSON.parse(fs.readFileSync(path.join(eng.dir, "ink", `${a}.json`), "utf8")).reviewed).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole("tab", { name: /ipad\.md/ })).toBeVisible();
+  await expect(page.locator(".ink-block").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("status", { name: "Handwriting to review" })).toHaveCount(0);
+
+  // More writing on the iPad later: it asks again, as changed.
+  fs.writeFileSync(path.join(eng.dir, "ink", `${a}.json`), JSON.stringify({ ...JSON.parse(strokes(100)), strokes: [...JSON.parse(strokes(100)).strokes, ...JSON.parse(strokes(500)).strokes], reviewed: JSON.parse(fs.readFileSync(path.join(eng.dir, "ink", `${a}.json`), "utf8")).reviewed }));
+  await page.reload();
+  await expect(page.getByRole("status", { name: "Handwriting to review" })).toContainText("1 handwriting sheet changed since you last reviewed it", { timeout: 15_000 });
 });

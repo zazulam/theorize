@@ -24,7 +24,8 @@ scratchpad) turned into text they can keep: typeset maths, a runnable cell, or n
 3. **Propose it right after the ink block.** For a cell, `add_cell` with `after` set to the
    ink block's ID (put any prose before it in `prose`). For prose alone, `propose_edit`
    with `insert_after` the block's text (`read_ink` gives it). Never edit or remove the ink
-   block itself.
+   block itself. With several sheets, make **one proposal per sheet**, so each can be
+   accepted or rejected on its own (accepting one marks that sheet reviewed).
 4. **Reply in one or two lines**: what you transcribed and that it's waiting for their
    review. List any readings you weren't sure of.
 

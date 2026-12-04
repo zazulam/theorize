@@ -50,6 +50,19 @@ writes what you wrote, not what you meant: if it spots a slip, it says so instea
 it, and it lists any symbols it wasn't sure of (1 or l, x or ×, ν or v). In a guided lesson
 it only transcribes: it won't say whether your working is right.
 
+### Written on another device
+
+Handwriting written somewhere else, such as an iPad with the scratchpad in a synced folder
+(iCloud Drive, say), is waiting when you open the scratchpad on your Mac. A bar at the
+top lists the sheets that haven't been reviewed as text:
+
+- **Review with agent** sends them all to your agent, which proposes a transcription for
+  each sheet. Accepting one marks that sheet reviewed.
+- **Not needed** keeps them as handwriting (sketches, say) and stops asking.
+
+If you write more on a sheet later, it asks again. Recognition makes mistakes, so it
+always comes as a proposal: nothing is changed until you check it and accept it.
+
 Agents in a terminal can do the same: the `read_ink` tool shows them a sheet, and the
 `handwriting` prompt gives them these instructions.
 

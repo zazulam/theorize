@@ -137,6 +137,13 @@ pub enum ClientMsg {
     /// An ink block's strokes (`ink`).
     #[serde(rename = "ink.get")]
     InkGet { ink_id: crate::InkId },
+    /// A document's handwriting not yet reviewed as text (`ink.pending`).
+    #[serde(rename = "ink.pending")]
+    InkPending { doc: DocId },
+    /// Mark an ink block's handwriting reviewed as it is (`ok`): a transcription was
+    /// accepted elsewhere, or none is needed (a sketch).
+    #[serde(rename = "ink.reviewed")]
+    InkReviewed { ink_id: crate::InkId },
     /// An ink block's handwriting as a PNG cropped to the strokes (`ink.image`).
     #[serde(rename = "ink.image")]
     InkImage { ink_id: crate::InkId },
@@ -430,6 +437,11 @@ pub enum EngineMsg {
         ink_id: crate::InkId,
         ink: crate::document::Ink,
     },
+    #[serde(rename = "ink.pending")]
+    InkPendingList {
+        doc: DocId,
+        pending: Vec<PendingInk>,
+    },
     /// `png`: base64, or `None` if the block has no strokes.
     #[serde(rename = "ink.image")]
     InkPng {
@@ -652,4 +664,13 @@ pub enum ExerciseStatus {
     Todo,
     Done,
     Wrong,
+}
+
+/// Handwriting not yet reviewed as text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct PendingInk {
+    pub ink_id: crate::InkId,
+    pub strokes: u32,
+    /// It was reviewed before and has changed since.
+    pub changed: bool,
 }

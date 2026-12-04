@@ -191,24 +191,33 @@ export async function deliver(sid: string, o: Outgoing, fresh: boolean) {
   await promptAgent(sid, o.text, context);
 }
 
-/** Recognise: ask the agent to transcribe an ink block, with the handwriting as an image
- *  (agents that don't take images read it with the `read_ink` tool). */
-export async function recogniseInk(doc: string, inkId: string) {
+/** Recognise: ask the agent to transcribe ink blocks, with the handwriting as images
+ *  (agents that don't take images read it with the `read_ink` tool). The agent proposes;
+ *  nothing changes until the user accepts. */
+export async function recogniseInk(doc: string, inkIds: string[]) {
   const path = useApp.getState().docs.find((d) => d.id === doc)?.path ?? doc;
-  let png: string | null = null;
-  try {
-    png = (await engine().ask({ type: "ink.image", ink_id: inkId as never }, "ink.image")).png ?? null;
-  } catch (e) {
-    toast(`Couldn't render the handwriting: ${(e as Error).message}`, "error");
-    return;
+  const images: Record<string, unknown>[] = [];
+  const ids: string[] = [];
+  for (const id of inkIds) {
+    try {
+      const png = (await engine().ask({ type: "ink.image", ink_id: id as never }, "ink.image")).png;
+      if (png) {
+        images.push({ type: "image", mimeType: "image/png", data: png });
+        ids.push(id);
+      }
+    } catch (e) {
+      toast(`Couldn't render the handwriting: ${(e as Error).message}`, "error");
+      return;
+    }
   }
-  if (!png) {
+  if (!ids.length) {
     toast("There's no handwriting to recognise yet.");
     return;
   }
+  const which = ids.length === 1 ? `ink block ${ids[0]}` : `ink blocks ${ids.join(", ")} (in that order)`;
   sendToAgent({
-    text: `Transcribe my handwriting in ink block ${inkId} of ${path} and propose it right after the block (if no image of it is attached, read it with read_ink).`,
-    context: [{ type: "image", mimeType: "image/png", data: png }],
+    text: `Transcribe my handwriting in ${which} of ${path} and propose each right after its block (if no image of one is attached, read it with read_ink).`,
+    context: images,
     skill: { name: "handwriting", lesson: null, once: true },
   });
 }

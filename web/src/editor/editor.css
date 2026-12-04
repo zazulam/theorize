@@ -1347,3 +1347,34 @@
   font-size: 13px;
   text-align: center;
 }
+
+/* Handwriting to review (above the editor). */
+.ink-review {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel, var(--ground));
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.ink-review {
+  flex-wrap: wrap;
+}
+.ink-review-text {
+  flex: 1 1 240px;
+  line-height: 1.4;
+}
+.ink-review-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.ink-review .btn {
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
