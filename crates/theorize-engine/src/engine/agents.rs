@@ -442,11 +442,23 @@ impl Engine {
                 "Python cells are not run in previews; claims that use their objects see the current values".into(),
             );
         }
+        let moved: BTreeMap<String, ParamValue> = self
+            .docs
+            .get(doc)
+            .map(|d| {
+                d.params
+                    .iter()
+                    .filter(|(_, p)| p.param.from.is_some() && p.param.value != p.param.default)
+                    .map(|(n, p)| (n.clone(), p.param.value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut env = Sandbox {
             objects: BTreeMap::new(),
             params: BTreeMap::new(),
             current,
             live,
+            imports: Default::default(),
         };
         for (n, cell_id) in order.iter().enumerate() {
             let Some(cell) = st.cell(cell_id) else {
@@ -455,6 +467,13 @@ impl Engine {
             if cell.lang != CellLang::Th {
                 continue;
             }
+            let mut stack = vec![super::imports::import_path(path).to_owned()];
+            env.imports = self.resolve_imports(
+                &cell.source,
+                &moved,
+                &mut stack,
+                &mut std::collections::BTreeSet::new(),
+            );
             let eval = native::run_cell(&cell.source, &env);
             for p in eval.params {
                 let v = env
@@ -534,6 +553,7 @@ struct Sandbox {
     params: BTreeMap<String, ParamValue>,
     current: BTreeMap<String, ParamValue>,
     live: BTreeMap<String, Value>,
+    imports: super::imports::ImportMap,
 }
 
 impl Env for Sandbox {
@@ -549,6 +569,13 @@ impl Env for Sandbox {
             .get(name)
             .or_else(|| self.live.get(name))
             .cloned()
+    }
+    fn import(
+        &self,
+        path: &str,
+        names: &[String],
+    ) -> std::result::Result<theorize_native::Imported, String> {
+        super::imports::lookup(&self.imports, path, names)
     }
 }
 

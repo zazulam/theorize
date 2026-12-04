@@ -2827,6 +2827,13 @@
         "domain": {
           "$ref": "#/$defs/ParamDomain"
         },
+        "from": {
+          "description": "For a slider that came with `from lib/x import …`: the scratchpad it comes\nfrom. It is this scratchpad's own copy; its default is the library's value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "$ref": "#/$defs/ParamId"
         },

@@ -65,7 +65,7 @@ function ParamRow({ p, onSweep }: { p: Param; onSweep(): void }) {
   const closeMenu = () => menu.current?.removeAttribute("open");
   return (
     <div className="param" data-param={p.name}>
-      <span className="param-name math" title={p.name}>
+      <span className="param-name math" title={p.from ? `${p.name}, from ${p.from}` : p.name}>
         {pretty(p.name)}
       </span>
       <input
@@ -100,7 +100,9 @@ function ParamRow({ p, onSweep }: { p: Param; onSweep(): void }) {
           ⋯
         </summary>
         <div className="menu card">
-          <button onClick={() => { closeMenu(); setParam(p.id, p.default); }}>Reset to {fmtParam(p.default)}</button>
+          <button onClick={() => { closeMenu(); setParam(p.id, p.default); }}>
+            {p.from ? `Reset to library value (${fmtParam(p.default)})` : `Reset to ${fmtParam(p.default)}`}
+          </button>
           <button onClick={() => { closeMenu(); onSweep(); }}>Sweep…</button>
           <div className="faint small">
             range [{lo}, {hi}]
@@ -109,6 +111,11 @@ function ParamRow({ p, onSweep }: { p: Param; onSweep(): void }) {
           </div>
         </div>
       </details>
+      {p.from && (
+        <div className="param-from faint" title="This scratchpad's own copy: moving it changes nothing elsewhere">
+          from {p.from}
+        </div>
+      )}
     </div>
   );
 }

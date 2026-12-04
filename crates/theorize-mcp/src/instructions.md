@@ -24,7 +24,7 @@ check det(A) == -2                     # claims: == (exact for integers), ~= (ap
 check tr(J) ~= 2*mu, tol=1e-9 "label"  # optional tolerance and label
 check normal(H)                        # also order, index, abelian, cyclic, solvable, classes, subgroups, identify
 ```
-One statement per line; `#` comments; `^` or `**` powers; implicit multiplication (`2x`, `x y`). A name may be defined in only one cell per scratchpad. Groups compare up to isomorphism (`check G / H == Z(2) × Z(2)`).
+One statement per line; `#` comments; `^` or `**` powers; implicit multiplication (`2x`, `x y`). A name may be defined in only one cell per scratchpad. Groups compare up to isomorphism (`check G / H == Z(2) × Z(2)`). `from lib/dynamics import F, g as h` imports native definitions from another scratchpad of the workspace (path from the root, no `.md`); the sliders they use come along as this scratchpad's own copies (`Param.from` names the library), and editing the library re-runs its importers. Python cells can `import` .py modules from the workspace root.
 
 Python cells (```python) run on the document's Python host (one process per scratchpad; `th` is pre-imported):
 ```python

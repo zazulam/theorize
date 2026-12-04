@@ -29,6 +29,7 @@ use theorize_schema::{CellId, CheckId, DocId, ObjectId, PROTOCOL_VERSION, ParamI
 use tokio::sync::broadcast;
 
 mod agents;
+mod imports;
 pub mod ink;
 pub mod jupyter;
 pub mod lessons;
@@ -109,6 +110,8 @@ struct DocState {
     py_reads: HashMap<CellId, BTreeSet<String>>,
     /// Python cells that have run in the current host process.
     host_ran: BTreeSet<CellId>,
+    /// Native cells with imports: every scratchpad (path without `.md`) they read from.
+    import_deps: HashMap<CellId, BTreeSet<String>>,
     dirty: bool,
 }
 
@@ -137,6 +140,7 @@ impl DocState {
             last_status: HashMap::new(),
             py_reads: HashMap::new(),
             host_ran: BTreeSet::new(),
+            import_deps: HashMap::new(),
             dirty: false,
         }
     }
@@ -781,6 +785,7 @@ impl Engine {
             if !changed.is_empty() {
                 self.run_cells(id, &changed, true)?;
             }
+            self.rerun_importers(id)?;
         }
         Ok(())
     }
@@ -1076,8 +1081,49 @@ impl Engine {
         run: &RunId,
     ) -> Result<(ExecStatus, Vec<CellOutput>, Vec<ObjectId>)> {
         let prov = self.provenance();
+        let (imports, deps) = {
+            let st = &self.docs[doc];
+            // This cell's sliders that were moved: they override the library's values.
+            let moved: BTreeMap<String, ParamValue> = st
+                .params
+                .iter()
+                .filter(|(_, p)| p.param.owner.cell == cell.id && p.param.value != p.param.default)
+                .map(|(n, p)| (n.clone(), p.param.value.clone()))
+                .collect();
+            let mut stack = vec![imports::import_path(&st.ix.doc.path).to_owned()];
+            let mut deps = BTreeSet::new();
+            let mut m = self.resolve_imports(&cell.source, &moved, &mut stack, &mut deps);
+            // An imported slider can't take a name another cell already defines.
+            for ((path, _), r) in m.iter_mut() {
+                let Ok(imp) = r else { continue };
+                let taken = imp.params.iter().map(|p| &p.name).find(|n| {
+                    st.definer.get(*n).is_some_and(|c| c != &cell.id)
+                        || st
+                            .params
+                            .get(*n)
+                            .is_some_and(|p| p.param.owner.cell != cell.id)
+                });
+                if let Some(n) = taken {
+                    *r = Err(format!(
+                        "`{path}` brings the slider `{n}`, but another cell here already defines `{n}`; rename one of them"
+                    ));
+                }
+            }
+            (m, deps)
+        };
         let st = self.docs.get_mut(doc).expect("doc open");
-        let eval = native::run_cell(&cell.source, &DocEnv { st });
+        if deps.is_empty() {
+            st.import_deps.remove(&cell.id);
+        } else {
+            st.import_deps.insert(cell.id.clone(), deps);
+        }
+        let eval = native::run_cell(
+            &cell.source,
+            &DocEnv {
+                st,
+                imports: &imports,
+            },
+        );
         let mut outputs = eval.outputs;
         let mut defined = Vec::new();
 
@@ -1513,9 +1559,12 @@ fn upsert_param(
         .or_default()
         .clone();
     let value = match st.params.get(&decl.name) {
+        // A slider left at its default follows a new default (edited in the cell, or
+        // in the library an imported slider comes from); a moved one keeps its value.
         Some(p)
             if &p.param.owner.cell == cell
-                && native::param_in_domain(&p.param.value, &decl.domain) =>
+                && native::param_in_domain(&p.param.value, &decl.domain)
+                && (p.param.value != p.param.default || p.param.default == decl.default) =>
         {
             p.param.value.clone()
         }
@@ -1539,6 +1588,7 @@ fn upsert_param(
             doc: doc.clone(),
             cell: cell.clone(),
         },
+        from: decl.from,
     };
     st.params.insert(
         decl.name,
@@ -1723,6 +1773,7 @@ fn text_out(s: &str) -> CellOutput {
 /// Name lookup for native evaluation: params by value, objects by native value.
 struct DocEnv<'a> {
     st: &'a DocState,
+    imports: &'a imports::ImportMap,
 }
 
 impl Env for DocEnv<'_> {
@@ -1731,6 +1782,13 @@ impl Env for DocEnv<'_> {
     }
     fn object(&self, name: &str) -> Option<Value> {
         self.st.objects.get(name).and_then(ObjectEntry::native)
+    }
+    fn import(
+        &self,
+        path: &str,
+        names: &[String],
+    ) -> std::result::Result<native::Imported, String> {
+        imports::lookup(self.imports, path, names)
     }
 }
 
@@ -1808,6 +1866,12 @@ fn analyse(st: &mut DocState) {
         };
         // `_names` are private to their cell: neither shared nor clashing.
         let mut a = a;
+        // Sliders an import brought in last time: cells that read them come after it.
+        for (n, p) in &st.params {
+            if p.param.owner.cell == c.id && p.param.from.is_some() && !a.defines.contains(n) {
+                a.defines.push(n.clone());
+            }
+        }
         a.defines.retain(|n| !n.starts_with('_'));
         a.reads.retain(|n| !n.starts_with('_'));
         for n in &a.defines {

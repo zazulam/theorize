@@ -1056,3 +1056,46 @@ fn glsl_real_golden() {
     assert_eq!(glsl::glsl_float(1e-7), "1e-7");
     let _ = E;
 }
+
+#[test]
+fn parse_cell_imports() {
+    let src = "from lib/dynamics import F, hopf as H   # the model\n\
+               from lib/my-tools.md import (g,)\n\
+               x = F\n\
+               from = 3";
+    let (stmts, diags) = parse_cell(src);
+    assert!(diags.is_empty(), "{diags:?}");
+    match &stmts[0] {
+        Stmt::Import { path, names, span } => {
+            assert_eq!(path, "lib/dynamics");
+            assert_eq!(
+                names,
+                &[("F".into(), "F".into()), ("hopf".into(), "H".into())]
+            );
+            assert_eq!(&src[span.clone()], "from lib/dynamics import F, hopf as H");
+        }
+        s => panic!("{s:?}"),
+    }
+    assert_eq!(defined_names(&stmts[0]), ["F", "H"]);
+    match &stmts[1] {
+        Stmt::Import { path, names, .. } => {
+            assert_eq!(path, "lib/my-tools");
+            assert_eq!(names, &[("g".into(), "g".into())]);
+        }
+        s => panic!("{s:?}"),
+    }
+    assert!(matches!(&stmts[3], Stmt::Bind { name, .. } if name == "from"));
+
+    for bad in [
+        "from /abs import F",
+        "from ../up import F",
+        "from lib/x import *",
+        "from lib/x import",
+        "from lib/x import F G",
+        "from lib/x F",
+        "from lib/x import F, F",
+    ] {
+        let (_, diags) = parse_cell(bad);
+        assert!(!diags.is_empty(), "{bad} should not parse");
+    }
+}

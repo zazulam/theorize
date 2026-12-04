@@ -128,3 +128,51 @@ fn the_language_page_examples_run_and_hold() {
         bad.join("\n\n")
     );
 }
+
+/// The imports page: its first cell is `lib/dynamics.md`; the second imports from it.
+#[test]
+fn the_imports_page_example_runs_and_holds() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let page = std::fs::read_to_string(root.join("help/reference/imports.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let blocks: Vec<&str> = page
+        .split("```th\n")
+        .skip(1)
+        .map(|b| b.split("\n```").next().unwrap())
+        .collect();
+    assert_eq!(blocks.len(), 2, "a library cell and an importing cell");
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("lib")).unwrap();
+    for (path, b) in [("lib/dynamics.md", blocks[0]), ("use.md", blocks[1])] {
+        std::fs::write(
+            tmp.path().join(path),
+            format!("# example\n\n```th\n{b}\n```\n"),
+        )
+        .unwrap();
+    }
+    let ws = Workspace::init(tmp.path(), Some("imports")).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    for path in ["lib/dynamics.md", "use.md"] {
+        let doc = e
+            .open_document(&DocRef::Path { path: path.into() })
+            .unwrap();
+        e.run_document(&doc).unwrap();
+        let checks = e.checks(&doc);
+        assert!(!checks.is_empty(), "{path} has claims");
+        for c in checks {
+            assert_eq!(
+                c.status,
+                CheckStatus::Pass,
+                "{path}: {} ({:?})",
+                c.label,
+                c.message
+            );
+        }
+        assert!(
+            e.diagnostics(&doc).is_empty(),
+            "{path}: {:?}",
+            e.diagnostics(&doc)
+        );
+    }
+}

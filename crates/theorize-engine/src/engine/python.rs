@@ -469,6 +469,7 @@ impl Engine {
             kind,
             domain,
             default: ParamValue::Number(if int { v.round() } else { v }),
+            from: None,
         };
         let st = self.docs.get_mut(doc).expect("doc open");
         let p = upsert_param(st, &self.events, doc, cell, decl);

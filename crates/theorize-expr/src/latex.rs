@@ -39,6 +39,23 @@ pub fn stmt_to_latex(stmt: &Stmt) -> String {
             Some(l) => format!("{} \\quad \\text{{({})}}", tex(expr), escape_text(l)),
             None => tex(expr),
         },
+        Stmt::Import { path, names, .. } => {
+            let ns: Vec<String> = names
+                .iter()
+                .map(|(n, l)| {
+                    if n == l {
+                        ident_tex(n)
+                    } else {
+                        format!("{} \\text{{ as }} {}", ident_tex(n), ident_tex(l))
+                    }
+                })
+                .collect();
+            format!(
+                "\\text{{from {} import }} {}",
+                escape_text(path),
+                ns.join(", ")
+            )
+        }
     }
 }
 
