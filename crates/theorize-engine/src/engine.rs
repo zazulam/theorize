@@ -718,7 +718,7 @@ impl Engine {
             });
         }
         let text = docs::apply_edits(&st.text, edits).map_err(Error::BadEdit)?;
-        let mut ix = docs::index(&st.ix.doc.path, &text);
+        let mut ix = docs::index_as(&st.ix.doc.path, &text, Some(id));
         // The client's edits first; then, as a second change, the IDs the engine wrote
         // into new cells (`{#c_…}`), so clients can apply both in order.
         let mut changes = vec![(ix.doc.hash.clone(), edits.to_vec())];
@@ -727,7 +727,7 @@ impl Engine {
         } else {
             let id_edits = std::mem::take(&mut ix.id_edits);
             let t = docs::apply_edits(&text, &id_edits).map_err(Error::BadEdit)?;
-            ix = docs::index(&st.ix.doc.path, &t);
+            ix = docs::index_as(&st.ix.doc.path, &t, Some(id));
             changes.push((ix.doc.hash.clone(), id_edits));
             t
         };

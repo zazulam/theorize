@@ -43,6 +43,13 @@ struct FrontMatter {
 
 /// Index `text` as the document at workspace-relative `path`.
 pub fn index(path: &str, text: &str) -> Indexed {
+    index_as(path, text, None)
+}
+
+/// Index `text` as an open document whose ID is `known`: if the front matter's ID is
+/// missing or broken (say, text was typed above it), the document keeps `known` rather
+/// than getting a new ID that the engine and clients don't know about.
+pub fn index_as(path: &str, text: &str, known: Option<&DocId>) -> Indexed {
     let mut diags = Vec::new();
     let mut id_edits = Vec::new();
 
@@ -73,10 +80,10 @@ pub fn index(path: &str, text: &str) -> Indexed {
                     end: body_start,
                 }),
             ));
-            DocId::new()
+            known.cloned().unwrap_or_else(DocId::new)
         }
         None => {
-            let id = DocId::new();
+            let id = known.cloned().unwrap_or_else(DocId::new);
             id_edits.push(if body_start == 0 {
                 TextEdit {
                     range: TextRange { start: 0, end: 0 },
