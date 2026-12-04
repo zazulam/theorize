@@ -21,7 +21,7 @@ theorize-render = { path = "../theorize-render" }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 theorize-expr.workspace = true
 theorize-math.workspace = true
-theorize-native = { version = "0.1.0", path = "../theorize-native" }
+theorize-native = { version = "0.2.0", path = "../theorize-native" }
 theorize-schema.workspace = true
 theorize-pyast = { path = "../theorize-pyast" }
 thiserror.workspace = true
