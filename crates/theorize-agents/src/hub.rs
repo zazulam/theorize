@@ -253,6 +253,8 @@ impl AgentHub {
         cmd.args(&spec.args)
             .current_dir(&self.root)
             .env("PATH", registry::user_path());
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: the app has no console
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }

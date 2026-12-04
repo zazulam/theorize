@@ -7,7 +7,10 @@
     "devUrl": "http://localhost:5173",
     "frontendDist": "../../web/dist",
     "beforeDevCommand": "",
-    "beforeBuildCommand": "cd \"$(git rev-parse --show-toplevel)/web\" && npm run build"
+    "beforeBuildCommand": {
+      "script": "npm run build",
+      "cwd": "../../web"
+    }
   },
   "app": {
     "windows": [
@@ -29,15 +32,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "app",
-      "dmg"
-    ],
+    "targets": "all",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
+      "icons/icon.ico",
       "icons/icon.png"
     ],
     "category": "Education",
@@ -48,6 +49,11 @@
     },
     "publisher": "Theorize",
     "copyright": "© 2026 The Theorize authors",
-    "longDescription": "Theorize is an integrated maths environment: write mathematics as live documents mixing prose, typeset maths and code, explore every object in interactive views, check claims as you go, learn with built-in courses and quizzes, and work alongside your AI agent."
+    "longDescription": "Theorize is an integrated maths environment: write mathematics as live documents mixing prose, typeset maths and code, explore every object in interactive views, check claims as you go, learn with built-in courses and quizzes, and work alongside your AI agent.",
+    "linux": {
+      "deb": {
+        "section": "science"
+      }
+    }
   }
 }

@@ -1,7 +1,7 @@
 //! Agents the panel can start: built-in ACP agents found on this machine, plus `[[acp]]`
 //! entries in `theorize.toml`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use theorize_schema::agents::{AcpAgent, AgentInfo};
 use theorize_schema::workspace::WorkspaceFile;
@@ -33,46 +33,57 @@ impl AgentSpec {
     }
 }
 
-/// The user's login-shell PATH (apps started from Finder get a minimal one).
-pub fn user_path() -> &'static str {
-    static P: OnceLock<String> = OnceLock::new();
+/// The user's PATH. On macOS and Linux, the login shell's (apps started from Finder or a
+/// desktop launcher get a minimal one), plus the usual Homebrew folders.
+pub fn user_path() -> &'static std::ffi::OsStr {
+    static P: OnceLock<std::ffi::OsString> = OnceLock::new();
     P.get_or_init(|| {
-        let base = std::env::var("PATH").unwrap_or_default();
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        let from_shell = std::process::Command::new(shell)
-            .args(["-lc", "printf '__THEORIZE_PATH__%s' \"$PATH\""])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()
-            .and_then(|o| {
-                let s = String::from_utf8_lossy(&o.stdout).to_string();
-                s.rsplit_once("__THEORIZE_PATH__")
-                    .map(|(_, p)| p.trim().to_owned())
-            })
-            .unwrap_or_default();
-        let mut parts: Vec<String> = Vec::new();
-        for p in from_shell
-            .split(':')
-            .chain(base.split(':'))
-            .chain(["/opt/homebrew/bin", "/usr/local/bin"])
-        {
-            if !p.is_empty() && !parts.iter().any(|x| x == p) {
-                parts.push(p.to_owned());
+        let base = std::env::var_os("PATH").unwrap_or_default();
+        let mut parts: Vec<PathBuf> = Vec::new();
+        if cfg!(unix) {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+            let from_shell = std::process::Command::new(shell)
+                .args(["-lc", "printf '__THEORIZE_PATH__%s' \"$PATH\""])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .ok()
+                .and_then(|o| {
+                    let s = String::from_utf8_lossy(&o.stdout).to_string();
+                    s.rsplit_once("__THEORIZE_PATH__")
+                        .map(|(_, p)| p.trim().to_owned())
+                })
+                .unwrap_or_default();
+            parts.extend(std::env::split_paths(&from_shell));
+        }
+        parts.extend(std::env::split_paths(&base));
+        if cfg!(target_os = "macos") {
+            parts.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        }
+        let mut seen: Vec<PathBuf> = Vec::new();
+        for p in parts {
+            if !p.as_os_str().is_empty() && !seen.contains(&p) {
+                seen.push(p);
             }
         }
-        parts.join(":")
+        std::env::join_paths(seen).unwrap_or(base)
     })
 }
 
+/// A program on the user's PATH (on Windows also trying `.exe`, `.cmd` and `.bat`, the
+/// forms npm and installers leave there).
 pub fn which(name: &str) -> Option<PathBuf> {
-    if name.contains('/') {
+    if name.contains('/') || name.contains('\\') {
         let p = PathBuf::from(name);
         return p.is_file().then_some(p);
     }
-    user_path()
-        .split(':')
-        .map(|d| Path::new(d).join(name))
+    let exts: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    std::env::split_paths(user_path())
+        .flat_map(|d| exts.iter().map(move |e| d.join(format!("{name}{e}"))))
         .find(|c| c.is_file())
 }
 

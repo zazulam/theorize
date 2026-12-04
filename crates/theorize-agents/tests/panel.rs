@@ -21,7 +21,9 @@ fn test_python() -> Option<PathBuf> {
         return Some(PathBuf::from(p));
     }
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-python");
-    dir.join(".ready").exists().then(|| dir.join("bin/python"))
+    dir.join(".ready")
+        .exists()
+        .then(|| theorize_engine::pyenv::venv_python(&dir))
 }
 
 async fn ask(ext: &Arc<dyn Extension>, msg: ClientMsg) -> EngineMsg {

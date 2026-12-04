@@ -271,14 +271,13 @@ impl Engine {
     }
 }
 
-/// Serve `.theorize/host.sock`: kernels attach here (blocking; one thread per connection).
+/// Serve `.theorize/host.sock` (a loopback port on Windows): kernels attach here (blocking; one thread per connection).
 pub fn serve_host_socket(
     engine: Arc<Mutex<Engine>>,
     sock: std::path::PathBuf,
     token: String,
 ) -> std::io::Result<()> {
-    let _ = std::fs::remove_file(&sock);
-    let listener = std::os::unix::net::UnixListener::bind(&sock)?;
+    let listener = crate::local::bind_sync(&sock)?;
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let engine = engine.clone();
@@ -298,13 +297,13 @@ fn lock(e: &Arc<Mutex<Engine>>) -> std::sync::MutexGuard<'_, Engine> {
 }
 
 fn host_connection(
-    mut stream: std::os::unix::net::UnixStream,
+    mut stream: crate::local::SyncStream,
     engine: Arc<Mutex<Engine>>,
     token: &str,
 ) -> Result<()> {
     let (hello, _) = read_frame(&mut stream)?;
     let attach = &hello["attach"];
-    let refuse = |stream: &mut std::os::unix::net::UnixStream, e: &str| {
+    let refuse = |stream: &mut crate::local::SyncStream, e: &str| {
         let _ = write_frame(stream, &json!({ "type": "error", "error": e }), &[]);
     };
     if attach["token"].as_str() != Some(token) {

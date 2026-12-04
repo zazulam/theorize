@@ -7,6 +7,7 @@ pub mod error;
 pub mod export;
 pub mod history;
 pub mod hosts;
+pub mod local;
 pub mod pyenv;
 pub use theorize_native as native;
 pub mod records;

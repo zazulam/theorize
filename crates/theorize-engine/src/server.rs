@@ -11,14 +11,14 @@ use futures_util::{SinkExt, StreamExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use theorize_schema::protocol::{ClientMsg, EngineMsg, Envelope};
-use tokio::net::UnixListener;
 use tokio_tungstenite::tungstenite::Message;
 
 /// The workspace socket: `.theorize/engine.sock`, or, when that path is too long for a
 /// Unix socket (104 bytes on macOS), a short path in /tmp derived from the workspace.
+/// On Windows it's a file holding the engine's loopback address (see [`crate::local`]).
 pub fn socket_path(state_dir: &Path) -> PathBuf {
     let p = state_dir.join("engine.sock");
-    if p.as_os_str().len() < 100 {
+    if cfg!(not(unix)) || p.as_os_str().len() < 100 {
         return p;
     }
     let digest = crate::docs::sha256_hex(state_dir.as_os_str().as_encoded_bytes());
@@ -29,7 +29,7 @@ pub fn socket_path(state_dir: &Path) -> PathBuf {
 /// in /tmp); its path is also written to `.theorize/host.socket`.
 pub fn host_socket_path(state_dir: &Path) -> PathBuf {
     let p = state_dir.join("host.sock");
-    if p.as_os_str().len() < 100 {
+    if cfg!(not(unix)) || p.as_os_str().len() < 100 {
         return p;
     }
     let digest = crate::docs::sha256_hex(state_dir.as_os_str().as_encoded_bytes());
@@ -141,17 +141,19 @@ pub async fn serve_all(
         .workspace()
         .ensure_state_dir()?;
     let sock = socket_path(&state);
-    let _ = std::fs::remove_file(&sock);
     let token = random_token();
     write_private(&token_path(&state), &token)?;
-    let listener = UnixListener::bind(&sock)?;
+    let listener = crate::local::bind(&sock)?;
     set_private(&sock)?;
     // Jupyter kernels attach as hosts on their own socket (the host framing).
     let host_sock = host_socket_path(&state);
     crate::engine::jupyter::serve_host_socket(engine.clone(), host_sock.clone(), token.clone())?;
     set_private(&host_sock)?;
     // Kernels find the socket here (its path may be shortened, like the engine's).
-    write_private(&state.join("host.socket"), &host_sock.display().to_string())?;
+    write_private(
+        &state.join("host.socket"),
+        &crate::local::describe(&host_sock),
+    )?;
     tracing::info!(socket = %sock.display(), "engine listening");
     if let Some(addr) = http {
         let tcp = tokio::net::TcpListener::bind(addr).await?;
@@ -173,7 +175,7 @@ pub async fn serve_all(
         });
     }
     loop {
-        let (stream, _) = listener.accept().await?;
+        let stream = listener.accept().await?;
         let engine = engine.clone();
         let token = token.clone();
         let ext = ext.clone();

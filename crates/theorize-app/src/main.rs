@@ -1,3 +1,5 @@
+// No console window behind the app on Windows (release builds).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! The Theorize desktop app: one window per workspace, the engine in-process
 //! (technical design §6.4), the web UI in the WebView.
 //!

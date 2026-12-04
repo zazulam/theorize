@@ -67,9 +67,14 @@ def _connect(state):
             token = f.read().strip()
     except FileNotFoundError:
         raise ConnectionError("the Theorize engine isn't running on this workspace: open it in the app, or run `theorize serve` there") from None
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        s.connect(path)
+        if path.startswith("tcp:"):
+            # Windows: a loopback port, guarded by the token like the Unix socket.
+            host, _, port = path[4:].rpartition(":")
+            s = socket.create_connection((host, int(port)))
+        else:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect(path)
     except OSError as e:
         raise ConnectionError(f"can't reach the Theorize engine ({e}); is the app open on this workspace?") from None
     return s, token

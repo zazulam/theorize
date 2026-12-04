@@ -110,15 +110,27 @@ pub struct PythonEnv {
     pub dir: Option<PathBuf>,
 }
 
-/// The app data folder (`THEORIZE_DATA_DIR` overrides).
+/// The user's home folder (`HOME`, or `USERPROFILE` on Windows).
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The app data folder (`THEORIZE_DATA_DIR` overrides): Application Support on macOS,
+/// `%LOCALAPPDATA%` on Windows, the XDG data folder elsewhere.
 pub fn data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("THEORIZE_DATA_DIR") {
         return PathBuf::from(d);
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    if cfg!(target_os = "macos") {
+    let home = home_dir().unwrap_or_else(std::env::temp_dir);
+    if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData/Local"))
+            .join("theorize")
+    } else if cfg!(target_os = "macos") {
         home.join("Library/Application Support/theorize")
     } else if let Some(x) = std::env::var_os("XDG_DATA_HOME") {
         PathBuf::from(x).join("theorize")
@@ -146,7 +158,8 @@ pub fn managed_spec(version: &str, packs: &[String]) -> (Vec<String>, PathBuf) {
     (reqs, data_dir().join("envs").join(&key[..16]))
 }
 
-fn venv_python(dir: &Path) -> PathBuf {
+/// The interpreter inside a virtual environment (`bin/python`, or `Scripts\python.exe` on Windows).
+pub fn venv_python(dir: &Path) -> PathBuf {
     if cfg!(windows) {
         dir.join("Scripts/python.exe")
     } else {
@@ -235,7 +248,7 @@ pub fn ensure(ws: &Workspace, progress: &mut dyn FnMut(&str)) -> Result<PythonEn
 }
 
 fn run(cmd: &mut Command) -> Result<()> {
-    let out = cmd
+    let out = crate::hosts::no_window(cmd)
         .output()
         .map_err(|e| Error::Host(format!("could not run {cmd:?}: {e}")))?;
     if !out.status.success() {
@@ -270,7 +283,7 @@ pub fn find_uv() -> Option<PathBuf> {
             }
         }
     }
-    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let home = home_dir()?;
     [".local/bin", ".cargo/bin"]
         .iter()
         .map(|d| home.join(d).join(name))
@@ -296,9 +309,22 @@ pub fn host_package(state_dir: &Path) -> Result<PathBuf> {
     }
     // A stable name for the newest copy, for Jupyter kernels registered with
     // `theorize env jupyter` (their PYTHONPATH points here).
+    let current = state_dir.join("host").join("current");
+    #[cfg(not(unix))]
+    {
+        // No symlinks without extra rights on Windows: keep a copy, rewritten when the
+        // sources change.
+        let stamp = current.join(READY);
+        if std::fs::read_to_string(&stamp).ok().as_deref() != Some(&key[..16]) {
+            std::fs::create_dir_all(current.join("theorize"))?;
+            for (p, src) in HOST_FILES {
+                std::fs::write(current.join(p), src)?;
+            }
+            std::fs::write(&stamp, &key[..16])?;
+        }
+    }
     #[cfg(unix)]
     {
-        let current = state_dir.join("host").join("current");
         if std::fs::read_link(&current).ok().as_deref() != Some(root.as_path()) {
             let tmp = state_dir
                 .join("host")
@@ -320,10 +346,13 @@ pub fn install_kernel(ws: &Workspace, env: &PythonEnv) -> Result<PathBuf> {
     let data = std::env::var_os("JUPYTER_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            let home = std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default();
-            if cfg!(target_os = "macos") {
+            let home = home_dir().unwrap_or_default();
+            if cfg!(windows) {
+                std::env::var_os("APPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join("AppData/Roaming"))
+                    .join("jupyter")
+            } else if cfg!(target_os = "macos") {
                 home.join("Library/Jupyter")
             } else {
                 home.join(".local/share/jupyter")

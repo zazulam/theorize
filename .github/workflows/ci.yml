@@ -1,0 +1,61 @@
+# Tests on Linux, Windows and macOS for every push to main and every pull request.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The Python host tests make target/test-python with uv.
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Linux packages (WebKitGTK for the app)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+      # The app crate checks its web UI folder exists at compile time; the UI itself is
+      # built by the release workflow.
+      - name: Placeholder web UI
+        shell: bash
+        run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
+
+      # A fresh test Python on every run, outside target/: the Rust cache keeps target/
+      # but trims it, which can leave a cached environment half there.
+      - name: Test Python
+        shell: bash
+        run: |
+          uv venv --quiet --python 3.12 "$RUNNER_TEMP/test-python"
+          if [ "$RUNNER_OS" = Windows ]; then PY="$RUNNER_TEMP/test-python/Scripts/python.exe"; else PY="$RUNNER_TEMP/test-python/bin/python"; fi
+          uv pip install --quiet --python "$PY" numpy sympy
+          echo "THEORIZE_TEST_PYTHON=$PY" >> "$GITHUB_ENV"
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+      - name: Python tests
+        shell: pwsh
+        run: '& $env:THEORIZE_TEST_PYTHON -m unittest discover -s python/tests'
