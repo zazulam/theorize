@@ -268,6 +268,16 @@ export function runResultsHidden(doc: DocId): boolean {
 // ── asking the agent ────────────────────────────────────────────────────────
 
 /** Quiz me: ask the agent (with the quiz skill's instructions) to quiz on a lesson. */
+/** Ask the agent to tutor an exercise: questions and nudges, never the answer (the
+ *  `tutor` skill goes along once per session). */
+export function helpWith(lessonPath: string, exercise: string, number: number, title: string | null) {
+  const what = title ? `exercise ${number}, “${title}”` : `exercise ${number}`;
+  sendToAgent({
+    text: `Help me with ${what} (#${exercise}) in ${lessonPath}. Guide me with questions; don't give me the answer.`,
+    skill: { name: "tutor", lesson: lessonPath, once: true },
+  });
+}
+
 export function quizMe(lessonPath: string, title?: string) {
   const t = title ?? lessonAt(lessonPath)?.title ?? lessonPath;
   sendToAgent({ text: `Quiz me on ${t} (${lessonPath})`, skill: { name: "quiz", lesson: lessonPath } });

@@ -1277,3 +1277,9 @@
   align-items: center;
   gap: 6px;
 }
+.exercise-help {
+  align-self: center;
+  padding: 2px 8px;
+  font-size: 12px;
+  gap: 4px;
+}

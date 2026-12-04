@@ -14,6 +14,7 @@ use theorize_schema::protocol::{DocRef, ExerciseStatus, QuizAttempt, QuizQuestio
 pub fn skill(name: &str, lesson: Option<&str>) -> Option<String> {
     let text = match name {
         "quiz" => include_str!("../skills/quiz.md"),
+        "tutor" => include_str!("../skills/tutor.md"),
         _ => return None,
     };
     Some(text.replace("{{lesson}}", lesson.unwrap_or("")))

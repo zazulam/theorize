@@ -24,10 +24,17 @@ summary = "Vectors, matrices as maps, determinants, eigenvalues and the SVD."
 order = 1                                  # position in the Lessons panel
 lessons = ["01-vectors.md", "02-matrices.md"]
 packs = ["torch"]                          # optional: Python packs the lessons need
+tutor = "guide"                            # optional: "guide" (the default) or "open"
 ```
 
 `packs` lists [Python packs](https://zazulam.github.io/theorize/guide/install#python) or PyPI requirements. Installing the
 course from a [course source](publishing.md) adds them to the learner's workspace.
+
+`tutor` decides how AI agents help with the course's exercises. With `"guide"`, the
+default, an agent tutors with questions and never gives the final answer to an unfinished
+exercise. Its tools hide that exercise's checks and solution, and refuse to edit the
+learner's answer cell. `"open"` lets agents answer directly; use it for reference
+material rather than practice.
 
 ## An exercise
 

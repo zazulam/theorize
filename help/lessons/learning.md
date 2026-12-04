@@ -1,7 +1,7 @@
 ---
 title: Learning with lessons
 summary: The Lessons workspace, working through exercises, hints and solutions, and progress.
-keywords: [lessons, course, exercise, learn, progress, hint, solution, add course, github, folder, update]
+keywords: [lessons, course, exercise, learn, progress, hint, solution, help, tutor, agent, add course, github, folder, update]
 related: [lessons/quizzes, lessons/first-course, lessons/publishing]
 ---
 # Learning with lessons
@@ -26,6 +26,23 @@ Each exercise has a prompt, an answer cell with `???` in it, and a hidden check.
 
 Everything else in a lesson is live too: change the examples, drag the sliders, add
 your own cells.
+
+## Getting help from your agent
+
+**Help** on an exercise asks your AI agent to tutor you through it. It works like a good
+teacher in office hours:
+
+- it asks what you've tried, then guides with questions, the smallest nudge first;
+- it reads your answer and which checks fail, and asks about the specific gap;
+- when you get it right, it asks you to explain why, then goes through the solution with
+  you if you like.
+
+It won't give you the answer to an exercise you haven't finished, however you ask, and
+it can't edit your answer cell. Its tools don't show it the hidden checks or the solution
+until you're done. When you want the answer, the **Solution** button is yours to open.
+
+You can also just ask the agent about an exercise in the panel (⌘I); it tutors the same
+way.
 
 ## More courses
 

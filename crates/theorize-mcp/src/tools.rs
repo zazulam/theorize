@@ -551,7 +551,9 @@ fn list_documents(e: &mut Engine) -> R<ToolOut> {
 
 fn read_document(e: &mut Engine, a: &Json) -> R<ToolOut> {
     let doc = doc_arg(e, a)?;
-    let text = e.document_text(&doc).unwrap_or_default().to_owned();
+    // A guided lesson comes without the checks and solutions of unfinished exercises.
+    let text = e.agent_text(&doc).unwrap_or_default();
+    let guard = e.tutor_guard(&doc);
     let d = e.document(&doc).cloned().expect("open");
     let mut cells = Vec::new();
     let mut views = Vec::new();
@@ -580,6 +582,7 @@ fn read_document(e: &mut Engine, a: &Json) -> R<ToolOut> {
         .iter()
         .map(|c| json!({ "label": c.label, "status": c.status }))
         .collect();
+    let guided = guard.is_some();
     let diags: Vec<String> = e
         .diagnostics(&doc)
         .iter()
@@ -590,6 +593,13 @@ fn read_document(e: &mut Engine, a: &Json) -> R<ToolOut> {
         "\n(Not run in this session yet: run_document evaluates it.)"
     } else {
         ""
+    };
+    let note = if guided {
+        format!(
+            "{note}\n(A guided lesson: checks and solutions of exercises the learner hasn't finished are hidden, and their answer cells are theirs to write. Tutor with questions; see the `tutor` prompt.)"
+        )
+    } else {
+        note.to_owned()
     };
     Ok(ToolOut::text(format!("{} — {} (hash {}){}\n\n{}", d.path, d.title, &d.hash[..12], note, text)).with(json!({
         "id": d.id, "path": d.path, "title": d.title, "hash": d.hash,
@@ -643,6 +653,13 @@ fn propose(
     summary: &str,
     rationale: Option<&str>,
 ) -> R<ToolOut> {
+    if let Some(g) = e.tutor_guard(doc)
+        && let Some(why) = edits.iter().find_map(|ed| g.refuses(&ed.range))
+    {
+        return fail(format!(
+            "not in a guided lesson: {why}. Help the learner get there with questions and hints."
+        ));
+    }
     let p = e.propose_edit(sid, doc, edits, None, summary, rationale)?;
     let text = proposal_text(&p);
     Ok(ToolOut::text(text)
@@ -913,6 +930,12 @@ fn summary(e: &Engine, doc: &DocId, s: &mut String) -> (Json, Json) {
 }
 
 fn claims_text(e: &Engine, doc: &DocId, s: &mut String) -> Json {
+    // In a guided lesson, an unfinished exercise's check claims show by label and status
+    // only: their expressions and values are the answer.
+    let hidden = e
+        .tutor_guard(doc)
+        .map(|g| g.hidden_cells)
+        .unwrap_or_default();
     let checks = e.checks(doc);
     if !checks.is_empty() {
         s.push_str("\nClaims\n");
@@ -923,6 +946,10 @@ fn claims_text(e: &Engine, doc: &DocId, s: &mut String) -> Json {
                 CheckStatus::Error => "!",
                 CheckStatus::Stale => "~",
             };
+            if hidden.contains(&c.cell) {
+                s.push_str(&format!("  {mark} {} (an exercise check)\n", c.label));
+                continue;
+            }
             let sides = match (&c.lhs, &c.rhs) {
                 (Some(l), Some(r)) => format!(" ({l} vs {r})"),
                 _ => String::new(),
@@ -937,7 +964,14 @@ fn claims_text(e: &Engine, doc: &DocId, s: &mut String) -> Json {
             ));
         }
     }
-    json!(checks.iter().map(|c| json!({ "id": c.id, "label": c.label, "expr": c.expr, "status": c.status, "lhs": c.lhs, "rhs": c.rhs, "err": c.err, "message": c.message })).collect::<Vec<_>>())
+    json!(checks
+        .iter()
+        .map(|c| if hidden.contains(&c.cell) {
+            json!({ "id": c.id, "label": c.label, "status": c.status, "exerciseCheck": true })
+        } else {
+            json!({ "id": c.id, "label": c.label, "expr": c.expr, "status": c.status, "lhs": c.lhs, "rhs": c.rhs, "err": c.err, "message": c.message })
+        })
+        .collect::<Vec<_>>())
 }
 
 fn list_objects(e: &mut Engine, a: &Json) -> R<ToolOut> {
