@@ -147,10 +147,12 @@ const groups = [
   ["history", "Runs and history"],
   ["interop", "Working with other tools"],
   ["writing", "Writing"],
+  ["reference", "Reference"],
 ];
 // Pages in reading order where alphabetical won't do; the rest follow alphabetically.
 const pageOrder = {
   lessons: ["learning", "quizzes", "first-course", "exercise-patterns", "publishing", "authoring"],
+  reference: ["language", "functions", "imports"],
 };
 const rank = (p) => {
   const order = pageOrder[p.folder] ?? [];

@@ -11,6 +11,7 @@ import { useEffect, useRef } from "react";
 import { lessonAt, quizInfo, useLessons } from "../engine/lessons";
 import { interrupt, registerEditor, useApp, type DocId, type DocState } from "../engine/store";
 import { scanBlocks } from "./blocks";
+import { thCompletion, thHover } from "./thref";
 import { dropObjects, insertMenu, runCellAt, scratchpadKeymap, staleTracker } from "./commands";
 import { scratchpadDecorations } from "./decorations";
 import { placedField } from "./proposals";
@@ -58,7 +59,8 @@ function createState(doc: DocId, text: string): EditorState {
         (view, pos) => void runCellAt(view, pos, false),
         (view) => void interrupt(view.state.field(liveField).doc),
       ),
-      autocompletion({ override: [insertMenu], icons: false }),
+      autocompletion({ override: [insertMenu, thCompletion], icons: false }),
+      thHover,
       keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       dropObjects,
       staleTracker,

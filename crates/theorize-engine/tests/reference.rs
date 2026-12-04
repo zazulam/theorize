@@ -1,0 +1,130 @@
+//! The function reference (`theorize_native::reference`) is complete and true: every
+//! example runs in the engine with all its claims holding, every built-in name has an
+//! entry, and the generated help page and completions are up to date.
+
+use theorize_engine::Engine;
+use theorize_engine::workspace::Workspace;
+use theorize_native::reference::{self, ENTRIES};
+use theorize_schema::protocol::DocRef;
+use theorize_schema::records::CheckStatus;
+
+#[test]
+fn every_example_runs_and_its_claims_hold() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("ref")).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let mut bad = Vec::new();
+    for (n, entry) in ENTRIES.iter().enumerate() {
+        let path = format!("ex{n}.md");
+        std::fs::write(
+            tmp.path().join(&path),
+            format!("# {}\n\n```th\n{}\n```\n", entry.name, entry.example),
+        )
+        .unwrap();
+        let doc = e.open_document(&DocRef::Path { path }).unwrap();
+        e.run_document(&doc).unwrap();
+        let diags: Vec<String> = e.diagnostics(&doc).into_iter().map(|d| d.message).collect();
+        let checks = e.checks(&doc);
+        let failing: Vec<String> = checks
+            .iter()
+            .filter(|c| c.status != CheckStatus::Pass)
+            .map(|c| format!("{} is {:?}", c.label, c.status))
+            .collect();
+        if checks.is_empty() || !failing.is_empty() || !diags.is_empty() {
+            bad.push(format!("{}: {failing:?} {diags:?}", entry.name));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "examples that don't hold:\n{}",
+        bad.join("\n")
+    );
+}
+
+#[test]
+fn every_builtin_has_an_entry() {
+    use theorize_expr::builtins::*;
+    let names: Vec<&str> = reference::names().collect();
+    let missing: Vec<&&str> = CFUN
+        .iter()
+        .chain(RFUN)
+        .chain(CELL_FUNCS)
+        .chain(CONSTANTS)
+        .chain(CELL_CONSTANTS)
+        .filter(|n| !names.contains(n))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "built-ins with no reference entry: {missing:?}"
+    );
+    let mut seen = std::collections::HashSet::new();
+    for n in &names {
+        assert!(seen.insert(n), "`{n}` is documented twice");
+    }
+}
+
+#[test]
+fn generated_files_are_current() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (file, text) in [
+        ("help/reference/functions.md", reference::markdown()),
+        ("web/src/editor/reference.json", reference::json()),
+    ] {
+        let path = root.join(file);
+        if std::env::var_os("UPDATE_REFERENCE").is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &text).unwrap();
+        }
+        // (Windows checkouts may have CRLF line ends.)
+        let on_disk = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert!(
+            on_disk == text,
+            "{file} is out of date: run `UPDATE_REFERENCE=1 cargo test -p theorize-engine --test reference`"
+        );
+    }
+}
+
+#[test]
+fn the_language_page_examples_run_and_hold() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let page = std::fs::read_to_string(root.join("help/reference/language.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let blocks: Vec<&str> = page
+        .split("```th\n")
+        .skip(1)
+        .map(|b| b.split("\n```").next().unwrap())
+        .collect();
+    assert!(blocks.len() >= 6, "found {} th blocks", blocks.len());
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("lang")).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let mut bad = Vec::new();
+    for (n, b) in blocks.iter().enumerate() {
+        let path = format!("lang{n}.md");
+        std::fs::write(
+            tmp.path().join(&path),
+            format!("# example\n\n```th\n{b}\n```\n"),
+        )
+        .unwrap();
+        let doc = e.open_document(&DocRef::Path { path }).unwrap();
+        e.run_document(&doc).unwrap();
+        let diags: Vec<String> = e.diagnostics(&doc).into_iter().map(|d| d.message).collect();
+        let checks = e.checks(&doc);
+        let failing: Vec<String> = checks
+            .iter()
+            .filter(|c| c.status != CheckStatus::Pass)
+            .map(|c| format!("{} is {:?}", c.label, c.status))
+            .collect();
+        if checks.is_empty() || !failing.is_empty() || !diags.is_empty() {
+            bad.push(format!("block {n}:\n{b}\n→ {failing:?} {diags:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "language page examples that don't hold:\n{}",
+        bad.join("\n\n")
+    );
+}

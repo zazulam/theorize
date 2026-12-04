@@ -19,6 +19,9 @@ related: [ml/optimizer-lab, views/spectrum]     # other pages, by path without .
 
 - One topic per page; start from what the user wants to do, then the details.
 - Examples are runnable: copy a `th` or Python block into a scratchpad cell.
-- Folders: `start/` (first steps), `cells/` (native and Python cells), `views/` (each view
-  kind: what it shows, its tools and keys), `ml/` (models, data, spectra, optimizers), `algebra/` (character tables, representations, equivariance), `history/` (runs, figures, export), `interop/` (Jupyter), `lessons/` (learning with and writing lessons),
-  `agents/` (the agent panel and MCP), `reference/` (functions, shortcuts).
+- Folders: `reference/` (the native cell language and every built-in function), `views/` (each view
+  kind: what it shows, its tools and keys), `writing/` (handwriting), `ml/` (models, data, spectra,
+  optimizers), `algebra/` (character tables, representations, equivariance), `history/` (runs,
+  figures, export), `interop/` (Jupyter), `lessons/` (learning with and writing lessons).
+- `reference/functions.md` is generated from the engine: edit `crates/theorize-native/src/reference.rs`
+  and run `UPDATE_REFERENCE=1 cargo test -p theorize-engine --test reference`.

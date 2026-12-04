@@ -23,7 +23,6 @@ pub const CELL_FUNCS: &[&str] = &[
     // values
     "param",
     "mat",
-    "poly",
     // linear algebra
     "det",
     "tr",
