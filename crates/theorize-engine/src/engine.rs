@@ -34,6 +34,7 @@ pub mod lessons;
 mod python;
 pub mod quiz;
 pub mod sources;
+pub mod tutor;
 pub use agents::Need;
 
 /// Handles client messages the engine itself doesn't (the agent panel's `agent.*`),

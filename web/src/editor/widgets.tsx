@@ -5,7 +5,7 @@ import { Text } from "@codemirror/state";
 import { WidgetType, type EditorView } from "@codemirror/view";
 import { createRoot, type Root } from "react-dom/client";
 import type { ReactElement } from "react";
-import { canReset, lessonOriginal } from "../engine/lessons";
+import { canReset, helpWith, lessonOriginal } from "../engine/lessons";
 import { toast, useApp, type DocId } from "../engine/store";
 import { scanBlocks } from "./blocks";
 import { CheckSummary, ExerciseCard, LessonStrip, NoteCard, QuizHeader, type Badge } from "./lesson";
@@ -239,6 +239,14 @@ export class ExerciseWidget extends ReactWidget {
         quiz={this.quiz}
         onShowSource={onShowSource}
         onReset={canReset() && !this.quiz && !this.doc.startsWith("run:") ? () => void resetExercise(view, this.doc, this.name) : null}
+        onHelp={
+          !this.quiz && !this.doc.startsWith("run:")
+            ? () => {
+                const path = useApp.getState().open[this.doc]?.doc.path;
+                if (path) helpWith(path, this.name, this.number, this.title);
+              }
+            : null
+        }
       />
     );
   }

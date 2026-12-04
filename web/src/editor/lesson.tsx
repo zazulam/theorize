@@ -2,7 +2,7 @@
 // solutions folded behind a button, and hidden-code check cells shown as their claims.
 
 import { highlightCode } from "@lezer/highlight";
-import { Lock, MoreHorizontal, Sparkles } from "lucide-react";
+import { Lock, MessageCircleQuestion, MoreHorizontal, Sparkles } from "lucide-react";
 import { Fragment, memo, type ReactNode } from "react";
 import { exerciseKey, nextQuiz, noteKey, quizInfo, quizMe, reviewQuiz, setNoteOpen, STATUS_GLYPH, STATUS_TEXT, submitQuiz, useLessons } from "../engine/lessons";
 import { openDoc, toast, useApp, type DocId } from "../engine/store";
@@ -135,6 +135,8 @@ export interface ExerciseProps {
   onShowSource(): void;
   /** Put the answer cell back as the lesson had it (null when not available). */
   onReset: (() => void) | null;
+  /** Ask the agent to tutor this exercise (null in a quiz). */
+  onHelp: (() => void) | null;
 }
 
 export function ExerciseCard(p: ExerciseProps) {
@@ -147,6 +149,11 @@ export function ExerciseCard(p: ExerciseProps) {
         </span>
         {p.title && <span className="exercise-title" dangerouslySetInnerHTML={{ __html: inlineHtml(p.title) }} />}
         <span className="grow" />
+        {p.onHelp && p.status !== "done" && (
+          <button className="btn ghost exercise-help" title="Your agent guides you with questions; it won't give the answer" onClick={p.onHelp}>
+            <MessageCircleQuestion size={13} /> Help
+          </button>
+        )}
         <StatusBadge status={p.status} quiz={p.quiz} />
         <span className="embed-menu-wrap" ref={menuRef}>
           <button className="icon-btn" title="More" aria-label="Exercise menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>

@@ -142,13 +142,18 @@ impl McpServer {
                 "title": "Quiz me on a lesson",
                 "description": "An adaptive quiz on a Theorize lesson, checked by the engine, then an oral-exam style review of what you missed; each round adapts to your answers.",
                 "arguments": [{ "name": "lesson", "description": "lesson path, e.g. courses/linear-algebra/01-vectors.md", "required": false }]
+            }, {
+                "name": "tutor",
+                "title": "Help me with an exercise",
+                "description": "A tutor for a Theorize lesson's exercises: guides with questions and hints, and never gives the final answer.",
+                "arguments": [{ "name": "lesson", "description": "lesson path, e.g. courses/linear-algebra/01-vectors.md", "required": false }]
             }] })),
             "prompts/get" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let lesson = params["arguments"]["lesson"].as_str();
                 match theorize_engine::engine::quiz::skill(name, lesson) {
                     Some(text) => Ok(json!({
-                        "description": "Quiz on a lesson",
+                        "description": if name == "tutor" { "Tutor for a lesson's exercises" } else { "Quiz on a lesson" },
                         "messages": [{ "role": "user", "content": { "type": "text", "text": text } }]
                     })),
                     None => Err((-32602, format!("no prompt `{name}`"))),
@@ -297,7 +302,7 @@ impl McpServer {
             })
             .map_err(|e| (-32002, e.to_string()))?;
         let _ = engine.refresh_from_disk(&id);
-        let text = engine.document_text(&id).unwrap_or_default().to_owned();
+        let text = engine.agent_text(&id).unwrap_or_default();
         Ok(json!({ "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": text }] }))
     }
 }

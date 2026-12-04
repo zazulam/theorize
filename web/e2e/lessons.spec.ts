@@ -84,3 +84,16 @@ test("the command palette opens the Lessons panel", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator(`.lesson-row[data-lesson="${LESSON}"]`)).toBeVisible();
 });
+
+test("Help on an exercise asks the agent to tutor it, with the tutor skill", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("theorize.agent.default", "custom:Mock"));
+  await page.goto(eng.url(LESSON));
+  await expect(page.getByRole("tab", { name: /01-vectors\.md/ })).toBeVisible();
+  // (The first test solves `sum`; Help shows only on exercises not done yet.)
+  const ex = page.locator('.exercise[data-exercise="length"]');
+  await ex.getByRole("button", { name: "Help" }).click();
+  const msg = page.locator(".ag-panel .tx-user").first();
+  await expect(msg).toContainText(`Help me with exercise 2, “A length” (#length) in ${LESSON}`, { timeout: 30_000 });
+  await expect(msg).toContainText("don't give me the answer");
+  await expect(msg.locator(".skill-chip")).toHaveText("tutor skill");
+});
