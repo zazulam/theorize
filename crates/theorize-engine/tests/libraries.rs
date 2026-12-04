@@ -197,6 +197,24 @@ fn your_library_is_shared_by_every_workspace() {
     assert_eq!(run(&mut third, &d), None);
     assert_eq!(third.checks(&d)[0].status, CheckStatus::Pass);
 
+    // Edits saved to your library (from another window or editor) reach open
+    // scratchpads that import them.
+    assert!(
+        !third.poll_library_changes().unwrap(),
+        "the first look only records"
+    );
+    assert!(!third.poll_library_changes().unwrap());
+    write(
+        &personal,
+        &[("tools.md", "# Tools\n\n```th\nsq(x) = x^2 + 1\n```\n")],
+    );
+    assert!(third.poll_library_changes().unwrap());
+    assert_eq!(third.checks(&d)[0].status, CheckStatus::Fail, "re-ran");
+    // Nothing imports this one: nothing runs.
+    write(&personal, &[("notes.md", "# Notes\n")]);
+    assert!(third.poll_library_changes().unwrap());
+    assert_eq!(third.checks(&d)[0].status, CheckStatus::Fail);
+
     let missing = "```th\nfrom my/nope import x\n```\n";
     let (_d, _src4, mut fourth) = setup(&[("use.md", missing)]);
     let d = open(&mut fourth, "use.md");

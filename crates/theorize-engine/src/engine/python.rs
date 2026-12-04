@@ -115,7 +115,11 @@ impl Engine {
     }
 
     /// Start (or reuse) the document's host. Setup progress goes to `outputs`.
-    fn ensure_host(&mut self, doc: &DocId, outputs: &mut Vec<CellOutput>) -> Result<SharedHost> {
+    pub(super) fn ensure_host(
+        &mut self,
+        doc: &DocId,
+        outputs: &mut Vec<CellOutput>,
+    ) -> Result<SharedHost> {
         self.check_host(doc);
         if let Some(h) = self.hosts.get(doc) {
             return Ok(h.clone());
@@ -417,60 +421,19 @@ impl Engine {
 
     /// `param.declare` from the host: register the param, reply with its value.
     pub(super) fn declare_param(&mut self, doc: &DocId, cell: &CellId, msg: &Json) -> Json {
-        let name = msg["name"].as_str().unwrap_or("").to_owned();
-        let f = |k: &str| msg[k].as_f64().unwrap_or(f64::NAN);
-        let (v, lo, hi) = (f("value"), f("lo"), f("hi"));
         let reply = |e: String| json!({ "type": "param.declare.reply", "error": e });
-        if name.is_empty() {
-            return reply("a param needs a name".into());
-        }
-        if !(lo < hi && (lo..=hi).contains(&v)) {
-            return reply(format!(
-                "`{name}` needs lo < hi and lo ≤ value ≤ hi (got {v} in [{lo}, {hi}])"
-            ));
-        }
-        if let Some(other) = self.docs[doc].params.get(&name)
+        let decl = match param_decl(msg) {
+            Ok(d) => d,
+            Err(e) => return reply(e),
+        };
+        if let Some(other) = self.docs[doc].params.get(&decl.name)
             && &other.param.owner.cell != cell
         {
             return reply(format!(
-                "`{name}` is already a param declared in another cell"
+                "`{}` is already a param declared in another cell",
+                decl.name
             ));
         }
-        let int = msg["int"] == true;
-        let (kind, domain) = if int {
-            (
-                ParamKind::Int,
-                ParamDomain::Integers {
-                    lo: lo.ceil() as i64,
-                    hi: hi.floor() as i64,
-                },
-            )
-        } else {
-            let scale = if msg["log"] == true {
-                Scale::Log
-            } else {
-                Scale::Linear
-            };
-            if scale == Scale::Log && lo <= 0.0 {
-                return reply("a log-scale param needs lo > 0".into());
-            }
-            (
-                ParamKind::Real,
-                ParamDomain::Interval {
-                    lo,
-                    hi,
-                    scale,
-                    step: None,
-                },
-            )
-        };
-        let decl = native::ParamDecl {
-            name,
-            kind,
-            domain,
-            default: ParamValue::Number(if int { v.round() } else { v }),
-            from: None,
-        };
         let st = self.docs.get_mut(doc).expect("doc open");
         let p = upsert_param(st, &self.events, doc, cell, decl);
         json!({ "type": "param.declare.reply", "pid": p.id, "value": p.value.as_f64() })
@@ -510,148 +473,7 @@ impl Engine {
         d: &Json,
     ) -> (Value, ObjectInfo, HostBinding, String) {
         let st = &self.docs[doc];
-        let name = d["name"].as_str().unwrap_or("?").to_owned();
-        let backend = d["backend"].as_str().unwrap_or("python").to_owned();
-        let summary = d["summary"].as_str().unwrap_or("").to_owned();
-        let mut param_deps: BTreeSet<String> = strs(&d["paramReads"])
-            .into_iter()
-            .filter(|n| st.params.contains_key(n))
-            .collect();
-        let reads = Arc::new(Mutex::new(BTreeSet::new()));
-        let mut note: Option<String> = d["traceError"].as_str().map(str::to_owned);
-
-        // 1. A native shadow, checked against values the host computed.
-        if let Some(src) = d["native"]["source"].as_str() {
-            match shadow(st, src, &name, &d["native"]) {
-                Ok(o) => {
-                    let mut info = o.info;
-                    if matches!(o.value, Value::Func(_)) {
-                        info.summary = format!("{} · from Python", info.summary);
-                    }
-                    param_deps.extend(
-                        info.reads
-                            .iter()
-                            .filter(|r| st.params.contains_key(*r))
-                            .cloned(),
-                    );
-                    return (
-                        o.value,
-                        info,
-                        HostBinding {
-                            opaque: false,
-                            shadow: Some(src.to_owned()),
-                            param_deps,
-                            reads,
-                            materialize: None,
-                            matrix: Mutex::new(None),
-                            prefer_host: list(&d["prefer_host"]),
-                        },
-                        backend,
-                    );
-                }
-                Err(e) => note = Some(e),
-            }
-        }
-
-        // 2. A host function: native maths, values from Python.
-        if let Some(c) = d["callable"].as_object() {
-            let fkind = match c.get("kind").and_then(Json::as_str).unwrap_or("real") {
-                "field" => ("field", FuncKind::Field),
-                "complex" => ("complex", FuncKind::Complex),
-                "curve" => ("curve", FuncKind::Curve),
-                "map" => ("map", FuncKind::Map),
-                _ => ("real", FuncKind::Real),
-            };
-            let nvars = c.get("nvars").and_then(Json::as_u64).unwrap_or(1) as usize;
-            let vars: Vec<String> = c
-                .get("vars")
-                .and_then(Json::as_array)
-                .map(|v| {
-                    v.iter()
-                        .filter_map(|x| x.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_else(|| (1..=nvars).map(|i| format!("x{i}")).collect());
-            let dim = c
-                .get("dim")
-                .and_then(Json::as_u64)
-                .map(|d| d as usize)
-                .unwrap_or(match fkind.1 {
-                    FuncKind::Real => 1,
-                    FuncKind::Complex => 2,
-                    FuncKind::Curve => 2,
-                    _ => nvars,
-                });
-            let call = HostCall {
-                host: host.clone(),
-                name: name.clone(),
-                fkind: fkind.0,
-                nvars,
-                reads: reads.clone(),
-            };
-            let def = FuncDef::hosted(
-                &name,
-                vars,
-                fkind.1,
-                HostFn {
-                    eval: Arc::new(call),
-                    dim: if fkind.1 == FuncKind::Complex { 2 } else { dim },
-                },
-            );
-            let value = Value::Func(Arc::new(def));
-            let mut info = native::describe_value(&name, &value, BTreeSet::new());
-            info.summary = summary;
-            if let Some(n) = note {
-                info.facts.push(Fact {
-                    key: "native".into(),
-                    label: "native form".into(),
-                    value: json!(format!("none, evaluated in Python ({n})")),
-                    latex: None,
-                    confidence: theorize_schema::session::Confidence::Exact,
-                    tol: None,
-                });
-            }
-            return (
-                value,
-                info,
-                HostBinding {
-                    opaque: false,
-                    shadow: None,
-                    param_deps,
-                    reads,
-                    materialize: None,
-                    matrix: Mutex::new(None),
-                    prefer_host: list(&d["prefer_host"]),
-                },
-                backend,
-            );
-        }
-
-        // 3. Opaque: metadata here, value in Python.
-        let info = ObjectInfo {
-            ty: serde_json::from_value::<TypeRef>(d["type"].clone())
-                .unwrap_or_else(|_| TypeRef::new("PythonObject")),
-            summary: summary.clone(),
-            latex: d["latex"].as_str().map(str::to_owned),
-            facts: serde_json::from_value(d["facts"].clone()).unwrap_or_default(),
-            views: list(&d["views"]),
-            queries: list(&d["queries"]),
-            reads: BTreeSet::new(),
-        };
-        (
-            Value::Str(summary.into()),
-            info,
-            HostBinding {
-                opaque: true,
-                shadow: None,
-                param_deps,
-                reads,
-                materialize: d["materialize"].as_str().map(str::to_owned),
-                matrix: Mutex::new(None),
-                prefer_host: list(&d["prefer_host"]),
-            },
-            backend,
-        )
+        host_value_in(&DocEnvRef { st }, &|n| st.params.contains_key(n), host, d)
     }
 
     /// Re-evaluate Python objects that depend on a moved param (outside `skip` cells,
@@ -688,7 +510,7 @@ impl Engine {
                 .host
                 .as_ref()
                 .and_then(|h| h.shadow.as_deref())
-                .and_then(|src| shadow(st, src, &n, &Json::Null).ok());
+                .and_then(|src| shadow(&DocEnvRef { st }, src, &n, &Json::Null).ok());
             let st = self.docs.get_mut(doc).expect("doc open");
             let e = st.objects.get_mut(&n).expect("listed");
             if let Some(o) = fresh {
@@ -987,13 +809,210 @@ impl Engine {
 /// Evaluate a native form in the document's environment, checked against sample
 /// values from Python (`check`: `{points, values}`, and `check_name`, the object the
 /// values belong to). Returns the object called `name`.
+/// Value, info and binding for an object the host described; a native form is checked
+/// in `env`, and `is_param` says which names are sliders.
+pub(super) fn host_value_in(
+    env: &dyn Env,
+    is_param: &dyn Fn(&str) -> bool,
+    host: &SharedHost,
+    d: &Json,
+) -> (Value, ObjectInfo, HostBinding, String) {
+    let name = d["name"].as_str().unwrap_or("?").to_owned();
+    let backend = d["backend"].as_str().unwrap_or("python").to_owned();
+    let summary = d["summary"].as_str().unwrap_or("").to_owned();
+    let mut param_deps: BTreeSet<String> = strs(&d["paramReads"])
+        .into_iter()
+        .filter(|n| is_param(n))
+        .collect();
+    let reads = Arc::new(Mutex::new(BTreeSet::new()));
+    let mut note: Option<String> = d["traceError"].as_str().map(str::to_owned);
+
+    // 1. A native shadow, checked against values the host computed.
+    if let Some(src) = d["native"]["source"].as_str() {
+        match shadow(env, src, &name, &d["native"]) {
+            Ok(o) => {
+                let mut info = o.info;
+                if matches!(o.value, Value::Func(_)) {
+                    info.summary = format!("{} · from Python", info.summary);
+                }
+                param_deps.extend(info.reads.iter().filter(|r| is_param(r)).cloned());
+                return (
+                    o.value,
+                    info,
+                    HostBinding {
+                        opaque: false,
+                        shadow: Some(src.to_owned()),
+                        param_deps,
+                        reads,
+                        materialize: None,
+                        matrix: Mutex::new(None),
+                        prefer_host: list(&d["prefer_host"]),
+                    },
+                    backend,
+                );
+            }
+            Err(e) => note = Some(e),
+        }
+    }
+
+    // 2. A host function: native maths, values from Python.
+    if let Some(c) = d["callable"].as_object() {
+        let fkind = match c.get("kind").and_then(Json::as_str).unwrap_or("real") {
+            "field" => ("field", FuncKind::Field),
+            "complex" => ("complex", FuncKind::Complex),
+            "curve" => ("curve", FuncKind::Curve),
+            "map" => ("map", FuncKind::Map),
+            _ => ("real", FuncKind::Real),
+        };
+        let nvars = c.get("nvars").and_then(Json::as_u64).unwrap_or(1) as usize;
+        let vars: Vec<String> = c
+            .get("vars")
+            .and_then(Json::as_array)
+            .map(|v| {
+                v.iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_else(|| (1..=nvars).map(|i| format!("x{i}")).collect());
+        let dim = c
+            .get("dim")
+            .and_then(Json::as_u64)
+            .map(|d| d as usize)
+            .unwrap_or(match fkind.1 {
+                FuncKind::Real => 1,
+                FuncKind::Complex => 2,
+                FuncKind::Curve => 2,
+                _ => nvars,
+            });
+        let call = HostCall {
+            host: host.clone(),
+            name: d["hostName"].as_str().unwrap_or(&name).to_owned(),
+            fkind: fkind.0,
+            nvars,
+            reads: reads.clone(),
+        };
+        let def = FuncDef::hosted(
+            &name,
+            vars,
+            fkind.1,
+            HostFn {
+                eval: Arc::new(call),
+                dim: if fkind.1 == FuncKind::Complex { 2 } else { dim },
+            },
+        );
+        let value = Value::Func(Arc::new(def));
+        let mut info = native::describe_value(&name, &value, BTreeSet::new());
+        info.summary = summary;
+        if let Some(n) = note {
+            info.facts.push(Fact {
+                key: "native".into(),
+                label: "native form".into(),
+                value: json!(format!("none, evaluated in Python ({n})")),
+                latex: None,
+                confidence: theorize_schema::session::Confidence::Exact,
+                tol: None,
+            });
+        }
+        return (
+            value,
+            info,
+            HostBinding {
+                opaque: false,
+                shadow: None,
+                param_deps,
+                reads,
+                materialize: None,
+                matrix: Mutex::new(None),
+                prefer_host: list(&d["prefer_host"]),
+            },
+            backend,
+        );
+    }
+
+    // 3. Opaque: metadata here, value in Python.
+    let info = ObjectInfo {
+        ty: serde_json::from_value::<TypeRef>(d["type"].clone())
+            .unwrap_or_else(|_| TypeRef::new("PythonObject")),
+        summary: summary.clone(),
+        latex: d["latex"].as_str().map(str::to_owned),
+        facts: serde_json::from_value(d["facts"].clone()).unwrap_or_default(),
+        views: list(&d["views"]),
+        queries: list(&d["queries"]),
+        reads: BTreeSet::new(),
+    };
+    (
+        Value::Str(summary.into()),
+        info,
+        HostBinding {
+            opaque: true,
+            shadow: None,
+            param_deps,
+            reads,
+            materialize: d["materialize"].as_str().map(str::to_owned),
+            matrix: Mutex::new(None),
+            prefer_host: list(&d["prefer_host"]),
+        },
+        backend,
+    )
+}
+
+/// The slider a host's `param.declare` asks for.
+pub(super) fn param_decl(msg: &Json) -> std::result::Result<native::ParamDecl, String> {
+    let name = msg["name"].as_str().unwrap_or("").to_owned();
+    let f = |k: &str| msg[k].as_f64().unwrap_or(f64::NAN);
+    let (v, lo, hi) = (f("value"), f("lo"), f("hi"));
+    if name.is_empty() {
+        return Err("a param needs a name".into());
+    }
+    if !(lo < hi && (lo..=hi).contains(&v)) {
+        return Err(format!(
+            "`{name}` needs lo < hi and lo ≤ value ≤ hi (got {v} in [{lo}, {hi}])"
+        ));
+    }
+    let int = msg["int"] == true;
+    let (kind, domain) = if int {
+        (
+            ParamKind::Int,
+            ParamDomain::Integers {
+                lo: lo.ceil() as i64,
+                hi: hi.floor() as i64,
+            },
+        )
+    } else {
+        let scale = if msg["log"] == true {
+            Scale::Log
+        } else {
+            Scale::Linear
+        };
+        if scale == Scale::Log && lo <= 0.0 {
+            return Err("a log-scale param needs lo > 0".into());
+        }
+        (
+            ParamKind::Real,
+            ParamDomain::Interval {
+                lo,
+                hi,
+                scale,
+                step: None,
+            },
+        )
+    };
+    Ok(native::ParamDecl {
+        name,
+        kind,
+        domain,
+        default: ParamValue::Number(if int { v.round() } else { v }),
+        from: None,
+    })
+}
+
 fn shadow(
-    st: &DocState,
+    env: &dyn Env,
     src: &str,
     name: &str,
     spec: &Json,
 ) -> std::result::Result<native::NativeObject, String> {
-    let ev = native::run_cell(src, &DocEnvRef { st });
+    let ev = native::run_cell(src, env);
     if let Some(e) = ev.error {
         return Err(format!("native form rejected: {}", e.message));
     }
@@ -1081,7 +1100,7 @@ fn push_output(outputs: &mut Vec<CellOutput>, out: CellOutput) {
 }
 
 /// A native value as the host receives it.
-fn value_to_host(name: &str, v: &Value, summary: &str) -> Json {
+pub(super) fn value_to_host(name: &str, v: &Value, summary: &str) -> Json {
     match v {
         Value::Bool(b) => json!(b),
         Value::Int(i) => json!(i),
@@ -1100,7 +1119,14 @@ fn value_to_host(name: &str, v: &Value, summary: &str) -> Json {
 /// Python cells upstream of `order` that haven't run in the current host (a fresh host
 /// has an empty namespace).
 pub(super) fn unrun_python_ancestors(st: &DocState, order: &[CellId]) -> Vec<CellId> {
-    let is_py = |c: &CellId| st.cell(c).is_some_and(|b| b.lang == CellLang::Python);
+    // Python cells, and native cells holding Python objects they imported.
+    let is_py = |c: &CellId| {
+        st.cell(c).is_some_and(|b| b.lang == CellLang::Python)
+            || st
+                .objects
+                .values()
+                .any(|e| &e.record.provenance.cell == c && e.host.is_some())
+    };
     if !order.iter().any(is_py) {
         return vec![];
     }

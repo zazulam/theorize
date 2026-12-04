@@ -11,11 +11,13 @@
 //!
 //!   They are fetched (pinned to a commit, recorded in `libraries.lock`) into
 //!   `.theorize/libraries/<name>/`, outside the scratchpads, so they can't be edited by
-//!   mistake, and imported as `from dynamics/hopf import F`. Only native definitions are
-//!   ever imported, so a library never runs code on this computer.
+//!   mistake, and imported as `from dynamics/hopf import F`. Its native definitions
+//!   never run code on this computer; its Python definitions run (when imported) only
+//!   once it is allowed to (`python = true`, [`Engine::allow_library_python`]).
 //! - **Your library** is a folder of your own (`~/Theorize Library`, or
 //!   `THEORIZE_LIBRARY`) that every workspace imports from as `from my/hopf import F`.
-//!   It is an ordinary workspace: open it in the app to edit it.
+//!   It is an ordinary workspace: open it in the app to edit it. Edits saved there
+//!   re-run the scratchpads that import them ([`Engine::poll_library_changes`]).
 //!
 //! Inside a library, imports resolve against that library first, so a library's
 //! scratchpads import each other by the paths they have in it.
@@ -75,6 +77,9 @@ struct LibraryEntry {
     local: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    /// Whether its Python definitions may run here (they run when imported).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    python: bool,
 }
 
 impl LibraryEntry {
@@ -183,14 +188,20 @@ fn pads_in(dir: &Path) -> Vec<String> {
     out
 }
 
-/// The names a scratchpad's native cells define (what can be imported from it).
+/// The names a scratchpad's native and Python cells define (what can be imported
+/// from it), without private `_names`.
 pub(super) fn importable_names(rel: &str, text: &str) -> Vec<String> {
     let mut st = DocState::new(text.to_owned(), docs::index(rel, text));
     analyse(&mut st);
     let mut names: Vec<String> = st
         .definer
         .iter()
-        .filter(|(_, c)| st.cell(c).is_some_and(|c| c.lang == CellLang::Th))
+        .filter(|(n, c)| {
+            !n.starts_with('_')
+                && st
+                    .cell(c)
+                    .is_some_and(|c| matches!(c.lang, CellLang::Th | CellLang::Python))
+        })
         .map(|(n, _)| n.clone())
         .collect();
     names.sort_unstable();
@@ -271,6 +282,7 @@ impl Engine {
                 fetched: l.map(|l| l.fetched.clone()),
                 downloaded: dir.is_dir(),
                 scratchpads: describe_pads(&dir, &name),
+                python: e.python,
                 name,
             });
         }
@@ -306,6 +318,44 @@ impl Engine {
             &source,
             (name != default_name(&source)).then_some(name.as_str()),
         )?;
+        self.libraries()
+    }
+
+    /// Let the installed library `name` run its Python definitions on this computer
+    /// (they run when imported), or stop it; the scratchpads importing it re-run.
+    pub fn allow_library_python(&mut self, name: &str, allow: bool) -> Result<Libraries> {
+        let toml_path = self.workspace().root.join("theorize.toml");
+        let text = std::fs::read_to_string(&toml_path)?;
+        let mut doc: toml_edit::DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| Error::Protocol(e.to_string()))?;
+        let mut found = false;
+        if let Some(arr) = doc
+            .get_mut("libraries")
+            .and_then(|c| c.as_array_of_tables_mut())
+        {
+            for t in arr.iter_mut() {
+                let is = toml::from_str::<LibraryEntry>(&t.to_string())
+                    .ok()
+                    .and_then(|e| e.name().ok())
+                    .is_some_and(|n| n == name);
+                if is {
+                    found = true;
+                    if allow {
+                        t["python"] = toml_edit::value(true);
+                    } else {
+                        t.remove("python");
+                    }
+                }
+            }
+        }
+        if !found {
+            return Err(Error::Protocol(format!(
+                "There's no library called `{name}` here"
+            )));
+        }
+        std::fs::write(&toml_path, doc.to_string())?;
+        self.rerun_all_importers()?;
         self.libraries()
     }
 
@@ -438,6 +488,48 @@ impl Engine {
         });
         lock.library.sort_by(|a, b| a.name.cmp(&b.name));
         self.write_library_lock(&lock)
+    }
+
+    /// Whether the installed library `name` may run its Python definitions here.
+    pub(super) fn library_allows_python(&self, name: &str) -> bool {
+        self.library_entries()
+            .ok()
+            .into_iter()
+            .flatten()
+            .any(|e| e.python && e.name().ok().as_deref() == Some(name))
+    }
+
+    /// Notice edits to your library made outside this engine (in another window, or
+    /// another editor) and re-run the open scratchpads that import what changed. Cheap:
+    /// it only looks at file times and sizes. Returns whether anything changed.
+    pub fn poll_library_changes(&mut self) -> Result<bool> {
+        let dir = personal_dir();
+        let now: BTreeMap<String, (Option<std::time::SystemTime>, u64)> = pads_in(&dir)
+            .into_iter()
+            .map(|p| {
+                let m = std::fs::metadata(dir.join(format!("{p}.md"))).ok();
+                let stamp = (
+                    m.as_ref().and_then(|m| m.modified().ok()),
+                    m.map(|m| m.len()).unwrap_or(0),
+                );
+                (p, stamp)
+            })
+            .collect();
+        let Some(before) = self.personal_seen.replace(now.clone()) else {
+            return Ok(false);
+        };
+        let changed: BTreeSet<String> = now
+            .iter()
+            .filter(|(p, s)| before.get(*p) != Some(*s))
+            .map(|(p, _)| p)
+            .chain(before.keys().filter(|p| !now.contains_key(*p)))
+            .map(|p| format!("{MY}/{p}"))
+            .collect();
+        if changed.is_empty() {
+            return Ok(false);
+        }
+        self.rerun_importers_of(&changed, None)?;
+        Ok(true)
     }
 
     /// Re-run every open scratchpad's cells that import from anything.

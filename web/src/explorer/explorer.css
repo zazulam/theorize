@@ -555,6 +555,14 @@
 .library-import:hover {
   color: var(--accent);
 }
+.library-python {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--muted, inherit);
+}
+
 .courses-sheet .library-name {
   flex: 0 0 110px;
   width: 110px;
