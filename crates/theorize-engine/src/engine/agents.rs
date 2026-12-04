@@ -378,7 +378,7 @@ impl Engine {
     /// Evaluate a document's text (native cells only) without touching any state:
     /// claims, errors and objects as they would be. Params keep their current values.
     pub fn preview(&self, doc: &DocId, path: &str, text: &str) -> Preview {
-        let ix = docs::index(path, text);
+        let ix = docs::index_as(path, text, Some(doc));
         let mut out = Preview {
             diagnostics: ix.diagnostics.iter().map(|d| d.message.clone()).collect(),
             ..Default::default()
@@ -480,13 +480,13 @@ impl Engine {
             return Ok(false);
         }
         let path = st.ix.doc.path.clone();
-        let mut ix = docs::index(&path, &text);
+        let mut ix = docs::index_as(&path, &text, Some(id));
         let text = if ix.id_edits.is_empty() {
             text
         } else {
             let t = docs::apply_edits(&text, &ix.id_edits).map_err(Error::BadEdit)?;
             std::fs::write(&abs, &t)?;
-            ix = docs::index(&path, &t);
+            ix = docs::index_as(&path, &t, Some(id));
             t
         };
         let st = self.docs.get_mut(id).expect("checked");

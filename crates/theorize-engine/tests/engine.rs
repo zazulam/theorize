@@ -286,6 +286,30 @@ fn ids_are_written_on_open() {
 }
 
 #[test]
+fn typing_above_the_front_matter_keeps_the_document_id() {
+    let (tmp, mut e, doc) = setup(HOPF);
+    let hash = e.document(&doc).unwrap().hash.clone();
+    let edit = TextEdit {
+        range: theorize_schema::document::TextRange { start: 0, end: 0 },
+        text: "oops\n".into(),
+    };
+    e.edit_document(&doc, &[edit], &hash).unwrap();
+    assert_eq!(e.document(&doc).unwrap().id, doc);
+    e.save_document(&doc).unwrap();
+    drop(e);
+    // After a restart the file still opens as the same document.
+    let ws = Workspace::open(tmp.path()).unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let again = e
+        .open_document(&DocRef::Path {
+            path: "hopf.md".into(),
+        })
+        .unwrap();
+    assert_eq!(again, doc);
+    assert!(e.open_document(&DocRef::Id(doc.clone())).is_ok());
+}
+
+#[test]
 fn queries_for_the_app_views() {
     let text = "# Q\n\n```th\nA = mat(1, 2, 3; 4, 5, 6)\nh(x, y) = x^2 + y^2\nm(x) := 3.5*x*(1 - x)\nF(x, y) = (-y, x)\ng(z) = z^2\n```\n";
     let (_tmp, mut e, doc) = setup(text);
