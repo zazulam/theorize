@@ -6,7 +6,8 @@
 // scrolls the page unless "draw with finger" is on (for devices with no pen).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Code2, Eraser, Hand, PenLine, Redo2, Trash2, Undo2 } from "lucide-react";
+import { Code2, Eraser, Hand, PenLine, Redo2, ScanText, Trash2, Undo2 } from "lucide-react";
+import { recogniseInk } from "../engine/agents";
 import { engine } from "../engine/client";
 import { toast, type DocId } from "../engine/store";
 import type { Ink } from "../schema/generated/ts/Ink";
@@ -137,6 +138,17 @@ export function InkPad(p: { doc: DocId; id: string; height: number; caption: str
         .ask({ type: "ink.save", ink_id: p.id, ink: { v: 1, strokes: next } }, "ok")
         .catch((e: Error) => toast(`Couldn't save the handwriting: ${e.message}`, "error"));
     }, 250);
+  };
+  // Save now (not after the usual pause), then hand the handwriting to the agent.
+  const recognise = async () => {
+    clearTimeout(saveTimer.current);
+    try {
+      await engine().ask({ type: "ink.save", ink_id: p.id, ink: { v: 1, strokes: strokes ?? [] } }, "ok");
+    } catch (e) {
+      toast(`Couldn't save the handwriting: ${(e as Error).message}`, "error");
+      return;
+    }
+    await recogniseInk(p.doc, p.id);
   };
   const commit = (next: InkStroke[]) => {
     if (!strokes) return;
@@ -275,6 +287,14 @@ export function InkPad(p: { doc: DocId; id: string; height: number; caption: str
           onClick={() => strokes?.length && confirm("Clear this handwriting? (Undo brings it back.)") && commit([])}
         >
           <Trash2 size={14} />
+        </button>
+        <button
+          className="btn ghost ink-recognise"
+          title="Your agent transcribes it as maths, a cell or notes, for you to review"
+          disabled={!strokes?.length}
+          onClick={() => void recognise()}
+        >
+          <ScanText size={14} /> Recognise
         </button>
         <button className="icon-btn" title="Edit source" aria-label="Edit source" onClick={p.onShowSource}>
           <Code2 size={14} />

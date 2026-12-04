@@ -147,13 +147,22 @@ impl McpServer {
                 "title": "Help me with an exercise",
                 "description": "A tutor for a Theorize lesson's exercises: guides with questions and hints, and never gives the final answer.",
                 "arguments": [{ "name": "lesson", "description": "lesson path, e.g. courses/linear-algebra/01-vectors.md", "required": false }]
+            }, {
+                "name": "handwriting",
+                "title": "Transcribe my handwriting",
+                "description": "Turn handwriting in a scratchpad's ink blocks into typeset maths, a runnable cell or notes, proposed for your review.",
+                "arguments": []
             }] })),
             "prompts/get" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let lesson = params["arguments"]["lesson"].as_str();
                 match theorize_engine::engine::quiz::skill(name, lesson) {
                     Some(text) => Ok(json!({
-                        "description": if name == "tutor" { "Tutor for a lesson's exercises" } else { "Quiz on a lesson" },
+                        "description": match name {
+                            "tutor" => "Tutor for a lesson's exercises",
+                            "handwriting" => "Transcribe handwriting",
+                            _ => "Quiz on a lesson",
+                        },
                         "messages": [{ "role": "user", "content": { "type": "text", "text": text } }]
                     })),
                     None => Err((-32602, format!("no prompt `{name}`"))),

@@ -4934,6 +4934,7 @@ dependencies = [
  "theorize-render",
  "theorize-schema",
  "thiserror 2.0.21",
+ "tiny-skia",
  "tokio",
  "tokio-tungstenite",
  "toml",

@@ -123,6 +123,78 @@ fn stroke_svg(out: &mut String, s: &InkStroke) {
     }
 }
 
+/// Margin around the handwriting in a PNG, in ink units.
+const PNG_MARGIN: f32 = 24.0;
+/// Largest side of a PNG, in pixels.
+const PNG_MAX: f32 = 2000.0;
+
+/// The handwriting as a PNG, cropped to the strokes, dark ink on white paper (for
+/// agents and recognisers). `None` if there are no strokes.
+pub fn png(ink: &Ink) -> Option<Vec<u8>> {
+    use tiny_skia::{Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for s in &ink.strokes {
+        let pad = width_at(s.width, 1.0);
+        for p in &s.points {
+            x0 = x0.min(p[0] - pad);
+            y0 = y0.min(p[1] - pad);
+            x1 = x1.max(p[0] + pad);
+            y1 = y1.max(p[1] + pad);
+        }
+    }
+    if x0 > x1 {
+        return None;
+    }
+    let (x0, y0) = (x0 - PNG_MARGIN, y0 - PNG_MARGIN);
+    let (w, h) = (x1 + PNG_MARGIN - x0, y1 + PNG_MARGIN - y0);
+    // Twice the ink units, so thin strokes stay legible, but never huge.
+    let scale = (2.0f32).min(PNG_MAX / w.max(h));
+    let mut pm = Pixmap::new(
+        ((w * scale).ceil() as u32).max(1),
+        ((h * scale).ceil() as u32).max(1),
+    )?;
+    pm.fill(Color::WHITE);
+    let tf = Transform::from_translate(-x0, -y0).post_scale(scale, scale);
+    for s in &ink.strokes {
+        let mut paint = Paint::default();
+        let (r, g, b) = rgb(&s.color);
+        paint.set_color_rgba8(r, g, b, 255);
+        paint.anti_alias = true;
+        match s.points.as_slice() {
+            [] => {}
+            [p] => {
+                if let Some(c) = PathBuilder::from_circle(p[0], p[1], width_at(s.width, p[2]) / 2.0)
+                {
+                    pm.fill_path(&c, &paint, FillRule::Winding, tf, None);
+                }
+            }
+            pts => {
+                for seg in pts.windows(2) {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(seg[0][0], seg[0][1]);
+                    pb.line_to(seg[1][0], seg[1][1]);
+                    let Some(path) = pb.finish() else { continue };
+                    let stroke = Stroke {
+                        width: width_at(s.width, (seg[0][2] + seg[1][2]) / 2.0),
+                        line_cap: LineCap::Round,
+                        ..Stroke::default()
+                    };
+                    pm.stroke_path(&path, &paint, &stroke, tf, None);
+                }
+            }
+        }
+    }
+    pm.encode_png().ok()
+}
+
+fn rgb(c: &str) -> (u8, u8, u8) {
+    if !is_hex_colour(c) {
+        return (0, 0, 0);
+    }
+    let h = |i: usize| u8::from_str_radix(&c[i..i + 2], 16).unwrap_or(0);
+    (h(1), h(3), h(5))
+}
+
 /// A stroke's width at a pressure: half the base width at no pressure, 1.5× at full.
 pub fn width_at(base: f32, pressure: f32) -> f32 {
     base * (0.5 + pressure.clamp(0.0, 1.0))
@@ -153,5 +225,33 @@ mod tests {
         assert!(s.contains(r##"viewBox="0 0 1000 200""##));
         assert!(s.contains("<line") && s.contains("#112233"));
         assert!(s.contains("<circle") && s.contains("#445566"));
+    }
+
+    #[test]
+    fn png_is_cropped_to_the_strokes() {
+        assert!(
+            png(&Ink {
+                v: 1,
+                strokes: vec![]
+            })
+            .is_none()
+        );
+        let ink = Ink {
+            v: 1,
+            strokes: vec![InkStroke {
+                color: "#1a1a2e".into(),
+                width: 3.0,
+                points: vec![[100.0, 100.0, 0.5], [300.0, 150.0, 0.5]],
+            }],
+        };
+        let bytes = png(&ink).unwrap();
+        let pm = tiny_skia::Pixmap::decode_png(&bytes).unwrap();
+        // 200×50 of strokes, plus pen width and margins, at 2×.
+        assert!((480..=520).contains(&pm.width()), "{}", pm.width());
+        assert!((180..=220).contains(&pm.height()), "{}", pm.height());
+        // Paper at the corner, ink in the middle of the line.
+        let px = |x: u32, y: u32| pm.pixel(x, y).unwrap();
+        assert_eq!(px(0, 0).red(), 255);
+        assert!(px(pm.width() / 2, pm.height() / 2).red() < 128);
     }
 }

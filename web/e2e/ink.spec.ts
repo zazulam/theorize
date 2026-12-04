@@ -94,3 +94,26 @@ test("handwriting: insert, draw, saved, undo, reload", async ({ page }) => {
   }).toPass({ timeout: 15_000 });
   await expect(page.locator(".ink-block canvas")).toHaveAttribute("aria-label", "Handwriting, 1 strokes", { timeout: 15_000 });
 });
+
+test("Recognise sends the handwriting to the agent with the handwriting skill", async ({ page }) => {
+  // The mock agent (it doesn't take images, so the image stays out and it uses read_ink).
+  await page.addInitScript(() => localStorage.setItem("theorize.agent.default", "custom:Mock"));
+  const id = "ink_01JZ0000000000000000000009";
+  fs.writeFileSync(path.join(eng.dir, "scratch/hand.md"), `# Hand\n\n::: ink {#${id} height=300}\n:::\n`);
+  fs.mkdirSync(path.join(eng.dir, "ink"), { recursive: true });
+  fs.writeFileSync(
+    path.join(eng.dir, "ink", `${id}.json`),
+    JSON.stringify({ v: 1, strokes: [{ color: "#1f2937", width: 2.6, points: [[100, 100, 0.5], [300, 160, 0.5]] }] }),
+  );
+  await page.goto(eng.url("scratch/hand.md"));
+  const pad = page.locator(`.ink-block[data-ink="${id}"]`);
+  await expect(pad.locator("canvas")).toHaveAttribute("aria-label", "Handwriting, 1 strokes", { timeout: 15_000 });
+  await pad.getByRole("button", { name: /Recognise/ }).click();
+
+  const panel = page.locator(".ag-panel");
+  const msg = panel.locator(".tx-user").first();
+  await expect(msg).toContainText(`Transcribe my handwriting in ink block ${id} of scratch/hand.md`, { timeout: 30_000 });
+  await expect(msg.locator(".skill-chip")).toHaveText("handwriting skill");
+  await expect(msg).not.toContainText("Transcribe what is written");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/recognise.png` });
+});

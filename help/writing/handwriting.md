@@ -1,8 +1,8 @@
 ---
 title: Handwriting
 summary: Write by hand in a scratchpad with Apple Pencil, a stylus, a mouse or a trackpad; handwriting is saved beside the scratchpad and included in exports.
-keywords: [handwriting, ink, pencil, apple pencil, stylus, draw, sketch, ipad, notes, eraser]
-related: [history/export]
+keywords: [handwriting, ink, pencil, apple pencil, stylus, draw, sketch, ipad, notes, eraser, recognise, recognize, transcribe, ocr]
+related: [history/export, lessons/learning]
 ---
 # Handwriting
 
@@ -33,6 +33,25 @@ two `:::` lines is a caption shown under it.
 - **Undo and redo** work stroke by stroke; **clear** empties the sheet (undo brings it
   back).
 - Four ink colours, chosen to read well on the paper in light and dark themes.
+
+## Turn it into maths
+
+**Recognise** (in the sheet's toolbar) hands the handwriting to your agent, the one you
+use in the agent panel, signed in with your own account. It reads the page and proposes
+text right after the sheet:
+
+- equations and derivations as typeset maths (`$$ … $$`);
+- things you can compute, such as a function, a matrix or "det A = −2", as a `th` cell, with
+  stated results as claims, so they get checked;
+- words as notes.
+
+Nothing changes until you accept the proposal, and the handwriting stays. The agent
+writes what you wrote, not what you meant: if it spots a slip, it says so instead of fixing
+it, and it lists any symbols it wasn't sure of (1 or l, x or ×, ν or v). In a guided lesson
+it only transcribes: it won't say whether your working is right.
+
+Agents in a terminal can do the same: the `read_ink` tool shows them a sheet, and the
+`handwriting` prompt gives them these instructions.
 
 ## Where it's saved
 

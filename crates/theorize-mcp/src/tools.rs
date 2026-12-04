@@ -131,6 +131,14 @@ pub fn catalogue() -> Vec<Json> {
             true,
         ),
         tool(
+            "read_ink",
+            "Read handwriting",
+            "An ink block's handwriting (`::: ink {#ink_…}`) as an image, cropped to the strokes. To transcribe it, add the result with add_cell `after` the ink block; the handwriting stays.",
+            json!({ "doc": doc_prop(), "ink": { "type": "string", "description": "Ink block ID (ink_…)" } }),
+            &["doc", "ink"],
+            true,
+        ),
+        tool(
             "create_document",
             "New scratchpad",
             "Create a scratchpad. The file is created with its title; any body text becomes a proposal (or is applied directly if allowed).",
@@ -159,7 +167,7 @@ pub fn catalogue() -> Vec<Json> {
             "Propose a new native (```th) cell, after a given cell or at the end.",
             json!({
             "doc": doc_prop(), "source": { "type": "string", "description": "Cell source, one statement per line" },
-            "after": { "type": "string", "description": "Cell ID to insert after (default: end of document)" },
+            "after": { "type": "string", "description": "Cell ID (c_…) or ink block ID (ink_…) to insert after (default: end of document)" },
             "prose": { "type": "string", "description": "Optional Markdown to put before the cell" },
             "summary": { "type": "string" }, "rationale": { "type": "string" } }),
             &["doc", "source", "summary"],
@@ -356,7 +364,7 @@ pub fn call_with(
     run_once: bool,
 ) -> R<ToolOut> {
     let need = match name {
-        "workspace_info" | "list_documents" | "read_document" | "list_objects"
+        "workspace_info" | "list_documents" | "read_document" | "read_ink" | "list_objects"
         | "inspect_object" | "list_checks" | "list_runs" | "list_proposals" | "compare_runs"
         | "list_lessons" | "quiz_history" => Need::Read,
         "query" | "snapshot_view" | "run_document" | "run_cell" | "export_document"
@@ -378,6 +386,7 @@ pub fn call_with(
         "workspace_info" => workspace_info(e, sid),
         "list_documents" => list_documents(e),
         "read_document" => read_document(e, a),
+        "read_ink" => read_ink(e, a),
         "create_document" => create_document(e, sid, a),
         "propose_edit" => propose_edit(e, sid, a),
         "add_cell" => add_cell(e, sid, a),
@@ -557,6 +566,7 @@ fn read_document(e: &mut Engine, a: &Json) -> R<ToolOut> {
     let d = e.document(&doc).cloned().expect("open");
     let mut cells = Vec::new();
     let mut views = Vec::new();
+    let mut inks = Vec::new();
     for b in &d.blocks {
         match b {
             Block::Cell(c) => {
@@ -568,6 +578,7 @@ fn read_document(e: &mut Engine, a: &Json) -> R<ToolOut> {
                     "reads": if c.lang == CellLang::Th { json!(a.reads) } else { Json::Null },
                 }));
             }
+            Block::Ink(k) => inks.push(json!({ "id": k.id, "caption": k.caption, "line": line_of(&text, k.range.start) })),
             Block::View(v) => views.push(json!({ "id": v.id, "kind": v.view_kind, "of": v.bindings.iter().map(|b| &b.name).collect::<Vec<_>>(), "line": line_of(&text, v.range.start) })),
             _ => {}
         }
@@ -603,8 +614,44 @@ fn read_document(e: &mut Engine, a: &Json) -> R<ToolOut> {
     };
     Ok(ToolOut::text(format!("{} — {} (hash {}){}\n\n{}", d.path, d.title, &d.hash[..12], note, text)).with(json!({
         "id": d.id, "path": d.path, "title": d.title, "hash": d.hash,
-        "cells": cells, "views": views, "objects": objects, "claims": checks, "diagnostics": diags, "openProposals": open,
+        "cells": cells, "views": views, "ink": inks, "objects": objects, "claims": checks, "diagnostics": diags, "openProposals": open,
     })))
+}
+
+fn read_ink(e: &mut Engine, a: &Json) -> R<ToolOut> {
+    let doc = doc_arg(e, a)?;
+    let want = str_arg(a, "ink")?;
+    let d = e.document(&doc).expect("open");
+    let block = d
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Ink(k) if k.id.as_str() == want => Some(k.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| ToolError::Failed(format!("no ink block {want} in this scratchpad")))?;
+    let text = e.document_text(&doc).unwrap_or_default();
+    let line = line_of(text, block.range.start);
+    let ink = e.ink(&block.id)?;
+    let Some(png) = theorize_engine::engine::ink::png(&ink) else {
+        return Ok(ToolOut::text(format!(
+            "Ink block {want} (line {line}) has no handwriting yet."
+        )));
+    };
+    let caption = if block.caption.is_empty() {
+        String::new()
+    } else {
+        format!(", captioned \"{}\"", block.caption)
+    };
+    let block_text = text[block.range.start..block.range.end].trim_end();
+    let mut out = ToolOut::text(format!(
+        "Handwriting in {} at line {line}{caption}: {} strokes, shown cropped to the writing. The block's text, to anchor an edit after it (`insert_after`):\n{block_text}",
+        d.path,
+        ink.strokes.len()
+    ))
+    .with(json!({ "ink": block.id, "line": line, "strokes": ink.strokes.len(), "block": block_text }));
+    out.images.push((png, "image/png"));
+    Ok(out)
 }
 
 fn proposal_text(p: &theorize_schema::agents::Proposal) -> String {
@@ -751,9 +798,12 @@ fn cell_end(e: &Engine, doc: &DocId, after: Option<&str>) -> R<usize> {
                 .iter()
                 .find_map(|b| match b {
                     Block::Cell(c) if c.id.as_str() == id => Some(c.range.end),
+                    Block::Ink(k) if k.id.as_str() == id => Some(k.range.end),
                     _ => None,
                 })
-                .ok_or_else(|| ToolError::Failed(format!("no cell {id} in this scratchpad")))
+                .ok_or_else(|| {
+                    ToolError::Failed(format!("no cell or ink block {id} in this scratchpad"))
+                })
         }
     }
 }

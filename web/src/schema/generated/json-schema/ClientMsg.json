@@ -435,6 +435,23 @@
       ]
     },
     {
+      "description": "An ink block's handwriting as a PNG cropped to the strokes (`ink.image`).",
+      "type": "object",
+      "properties": {
+        "ink_id": {
+          "$ref": "#/$defs/InkId"
+        },
+        "type": {
+          "type": "string",
+          "const": "ink.image"
+        }
+      },
+      "required": [
+        "type",
+        "ink_id"
+      ]
+    },
+    {
       "description": "Replace an ink block's strokes, saved to `ink/<id>.json` (`ok`).",
       "type": "object",
       "properties": {

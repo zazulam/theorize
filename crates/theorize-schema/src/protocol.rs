@@ -137,6 +137,9 @@ pub enum ClientMsg {
     /// An ink block's strokes (`ink`).
     #[serde(rename = "ink.get")]
     InkGet { ink_id: crate::InkId },
+    /// An ink block's handwriting as a PNG cropped to the strokes (`ink.image`).
+    #[serde(rename = "ink.image")]
+    InkImage { ink_id: crate::InkId },
     /// Replace an ink block's strokes, saved to `ink/<id>.json` (`ok`).
     #[serde(rename = "ink.save")]
     InkSave {
@@ -426,6 +429,12 @@ pub enum EngineMsg {
     Ink {
         ink_id: crate::InkId,
         ink: crate::document::Ink,
+    },
+    /// `png`: base64, or `None` if the block has no strokes.
+    #[serde(rename = "ink.image")]
+    InkPng {
+        ink_id: crate::InkId,
+        png: Option<String>,
     },
     #[serde(rename = "quiz.result")]
     QuizResult { attempt: QuizAttempt },

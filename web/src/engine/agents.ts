@@ -148,6 +148,13 @@ export function acceptsEmbedded(sid: string): boolean {
   return caps?.embeddedContext === true;
 }
 
+/** Whether the agent of a session takes images in prompts (ACP `promptCapabilities.image`). */
+export function acceptsImages(sid: string): boolean {
+  const e = get().sessions[sid]?.entries.find((x) => x.sessionUpdate === "session_started");
+  const caps = (e?.promptCapabilities ?? (e?.agentCapabilities as { promptCapabilities?: unknown } | undefined)?.promptCapabilities) as { image?: boolean } | undefined;
+  return caps?.image === true;
+}
+
 /** A text block carrying a skill's instructions starts like this (the transcript shows a chip). */
 export const SKILL_RE = /^<skill name="([\w-]+)">/;
 export const SKILL_URI = "theorize://skill/";
@@ -172,7 +179,8 @@ function hadSkill(sid: string, name: string): boolean {
 
 /** Send an `Outgoing` on a session (`fresh`: the session has just started). */
 export async function deliver(sid: string, o: Outgoing, fresh: boolean) {
-  const context = [...(o.context ?? [])];
+  // Images only go to agents that take them (ACP); the text says how to get them otherwise.
+  const context = (o.context ?? []).filter((b) => b.type !== "image" || acceptsImages(sid));
   if (o.skill && (fresh || !o.skill.once || !hadSkill(sid, o.skill.name))) {
     try {
       context.push(await skillBlock(sid, o.skill.name, o.skill.lesson));
@@ -181,6 +189,28 @@ export async function deliver(sid: string, o: Outgoing, fresh: boolean) {
     }
   }
   await promptAgent(sid, o.text, context);
+}
+
+/** Recognise: ask the agent to transcribe an ink block, with the handwriting as an image
+ *  (agents that don't take images read it with the `read_ink` tool). */
+export async function recogniseInk(doc: string, inkId: string) {
+  const path = useApp.getState().docs.find((d) => d.id === doc)?.path ?? doc;
+  let png: string | null = null;
+  try {
+    png = (await engine().ask({ type: "ink.image", ink_id: inkId as never }, "ink.image")).png ?? null;
+  } catch (e) {
+    toast(`Couldn't render the handwriting: ${(e as Error).message}`, "error");
+    return;
+  }
+  if (!png) {
+    toast("There's no handwriting to recognise yet.");
+    return;
+  }
+  sendToAgent({
+    text: `Transcribe my handwriting in ink block ${inkId} of ${path} and propose it right after the block (if no image of it is attached, read it with read_ink).`,
+    context: [{ type: "image", mimeType: "image/png", data: png }],
+    skill: { name: "handwriting", lesson: null, once: true },
+  });
 }
 
 export async function cancelAgent(sid: string) {
