@@ -41,6 +41,14 @@ formulas**: the engine analyses them exactly, and moving `mu` re-evaluates `F` w
 re-running its cell. Other functions (`math.*`, branches, neural networks) are evaluated
 in Python, in batches. Tensors, models, SymPy and Sage values become objects too.
 
+## Complex functions
+
+A complex function gets a domain-colouring view: the hue is the argument and the brightness
+the modulus, with its zeros and poles marked. Here `c` moves the two poles of
+$f(z) = (z^3 - 1)/(z^2 - c)$ past the cube roots of unity.
+
+![Domain colouring of (z^3 - 1)/(z^2 - c): dragging c moves two poles past the cube roots of unity](/readme/complex-poles.gif)
+
 ## Algebra
 
 Groups, subgroups, quotients, rings and character tables, native and exact. Cayley graphs,

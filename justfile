@@ -67,3 +67,8 @@ site:
 # Build the website into website/.vitepress/dist, as GitHub Pages does.
 site-build:
     cd website && npm ci && npm run build
+
+# Re-record the GIFs in assets/readme from examples/showcase (needs gifski and Google Chrome).
+media:
+    cargo build -p theorize-cli
+    cd web && npx playwright test -c playwright.media.config.ts
