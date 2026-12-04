@@ -18,6 +18,7 @@ similar = "2"
 base64 = "0.22"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 theorize-render = { path = "../theorize-render" }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 theorize-expr.workspace = true
 theorize-math.workspace = true
 theorize-native = { version = "0.1.0", path = "../theorize-native" }

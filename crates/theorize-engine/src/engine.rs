@@ -333,6 +333,12 @@ impl Engine {
                 ink_id,
             }
             .into(),
+            ClientMsg::InkImage { ink_id } => {
+                use base64::Engine as _;
+                let png = ink::png(&self.ink(&ink_id)?)
+                    .map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+                EngineMsg::InkPng { ink_id, png }.into()
+            }
             ClientMsg::InkSave { ink_id, ink } => {
                 self.save_ink(&ink_id, &ink)?;
                 EngineMsg::Ok {}.into()

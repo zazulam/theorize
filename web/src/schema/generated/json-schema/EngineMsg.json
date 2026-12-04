@@ -821,6 +821,29 @@
       ]
     },
     {
+      "description": "`png`: base64, or `None` if the block has no strokes.",
+      "type": "object",
+      "properties": {
+        "ink_id": {
+          "$ref": "#/$defs/InkId"
+        },
+        "png": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "ink.image"
+        }
+      },
+      "required": [
+        "type",
+        "ink_id"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "attempt": {

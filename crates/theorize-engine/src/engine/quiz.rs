@@ -15,6 +15,7 @@ pub fn skill(name: &str, lesson: Option<&str>) -> Option<String> {
     let text = match name {
         "quiz" => include_str!("../skills/quiz.md"),
         "tutor" => include_str!("../skills/tutor.md"),
+        "handwriting" => include_str!("../skills/handwriting.md"),
         _ => return None,
     };
     Some(text.replace("{{lesson}}", lesson.unwrap_or("")))
