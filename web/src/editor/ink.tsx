@@ -131,24 +131,41 @@ export function InkPad(p: { doc: DocId; id: string; height: number; caption: str
   }, [strokes, width, scale, p.height]);
   useEffect(redraw, [redraw]);
 
+  // Saves wait for a pause in the writing; one still waiting goes out at once when the
+  // sheet closes or the page is hidden (a reload, a closed tab), so no stroke is lost.
+  const unsaved = useRef<InkStroke[] | null>(null);
+  const flush = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    const next = unsaved.current;
+    if (!next) return;
+    unsaved.current = null;
+    engine()
+      .ask({ type: "ink.save", ink_id: p.id, ink: { v: 1, strokes: next } }, "ok")
+      .catch((e: Error) => toast(`Couldn't save the handwriting: ${e.message}`, "error"));
+  }, [p.id]);
+  useEffect(() => {
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [flush]);
   const save = (next: InkStroke[]) => {
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      engine()
-        .ask({ type: "ink.save", ink_id: p.id, ink: { v: 1, strokes: next } }, "ok")
-        .catch((e: Error) => toast(`Couldn't save the handwriting: ${e.message}`, "error"));
-    }, 250);
+    unsaved.current = next;
+    saveTimer.current = setTimeout(flush, 250);
   };
   // Save now (not after the usual pause), then hand the handwriting to the agent.
   const recognise = async () => {
     clearTimeout(saveTimer.current);
+    unsaved.current = null;
     try {
       await engine().ask({ type: "ink.save", ink_id: p.id, ink: { v: 1, strokes: strokes ?? [] } }, "ok");
     } catch (e) {
       toast(`Couldn't save the handwriting: ${(e as Error).message}`, "error");
       return;
     }
-    await recogniseInk(p.doc, p.id);
+    await recogniseInk(p.doc, [p.id]);
   };
   const commit = (next: InkStroke[]) => {
     if (!strokes) return;

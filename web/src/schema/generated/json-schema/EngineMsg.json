@@ -821,6 +821,29 @@
       ]
     },
     {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PendingInk"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "ink.pending"
+        }
+      },
+      "required": [
+        "type",
+        "doc",
+        "pending"
+      ]
+    },
+    {
       "description": "`png`: base64, or `None` if the block has no strokes.",
       "type": "object",
       "properties": {
@@ -2434,6 +2457,13 @@
       "description": "The strokes of an ink block (`ink/<id>.json`). Coordinates are in ink units: the\ndrawing area is 1000 wide and `height` (from the block) tall, whatever its size on\nscreen.",
       "type": "object",
       "properties": {
+        "reviewed": {
+          "description": "A fingerprint of the strokes when the user last accepted a transcription of them\n(or said none was needed). Different from the strokes' own: not reviewed since.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "strokes": {
           "type": "array",
           "items": {
@@ -2994,6 +3024,29 @@
         {
           "type": "string"
         }
+      ]
+    },
+    "PendingInk": {
+      "description": "Handwriting not yet reviewed as text.",
+      "type": "object",
+      "properties": {
+        "changed": {
+          "description": "It was reviewed before and has changed since.",
+          "type": "boolean"
+        },
+        "ink_id": {
+          "$ref": "#/$defs/InkId"
+        },
+        "strokes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "ink_id",
+        "strokes",
+        "changed"
       ]
     },
     "PermissionAsk": {

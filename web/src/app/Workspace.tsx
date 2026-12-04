@@ -1,6 +1,7 @@
 // A workspace window (product design §5.1): title bar; explorer | editor | views
 // (+ params + inspector); bottom panel; status bar.
 
+import { InkReview } from "../editor/InkReview";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Editor } from "../editor/Editor";
 import { AgentPanel } from "../agents/AgentPanel";
@@ -125,6 +126,7 @@ function Shell() {
         <Splitter axis="x" onDrag={(dx) => setExplorerW((w) => Math.max(180, Math.min(420, w + dx)))} />
         <section className="editor-col" aria-label="Editor">
           <EditorTabs />
+          <InkReview />
           <Editor />
           <RunViewer />
         </section>

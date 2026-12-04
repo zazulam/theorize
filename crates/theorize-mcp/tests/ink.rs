@@ -69,6 +69,7 @@ fn agents_read_handwriting_and_transcribe_after_it() {
                     width: 2.6,
                     points: vec![[100.0, 100.0, 0.5], [200.0, 140.0, 0.6]],
                 }],
+                reviewed: None,
             },
         )
         .unwrap();
@@ -139,4 +140,88 @@ fn the_handwriting_prompt_is_offered() {
         .as_str()
         .unwrap();
     assert!(t.contains("Transcribe what is written"), "{t}");
+}
+
+#[test]
+fn handwriting_stays_pending_until_a_transcription_is_accepted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("ink")).unwrap();
+    // Written elsewhere (an iPad, synced): the block and its strokes, never reviewed.
+    std::fs::write(
+        tmp.path().join("notes.md"),
+        format!("# Notes\n\n::: ink {{#{INK} height=300}}\n:::\n\nAfter.\n"),
+    )
+    .unwrap();
+    let engine = Arc::new(Mutex::new(Engine::open(ws).unwrap()));
+    let id = InkId::parse(INK).unwrap();
+    let stroke = |x: f32| InkStroke {
+        color: "#1f2937".into(),
+        width: 2.6,
+        points: vec![[x, 100.0, 0.5], [x + 50.0, 140.0, 0.5]],
+    };
+    let strokes = vec![stroke(100.0)];
+    let save = |e: &Engine, strokes: Vec<InkStroke>| {
+        e.save_ink(
+            &id,
+            &Ink {
+                v: 1,
+                strokes,
+                reviewed: None,
+            },
+        )
+        .unwrap()
+    };
+    let doc = {
+        let mut e = engine.lock().unwrap();
+        save(&e, strokes.clone());
+        e.list_documents().unwrap()[0].id.clone()
+    };
+    let pending = |e: &mut Engine| e.pending_ink(&doc).unwrap();
+    {
+        let mut e = engine.lock().unwrap();
+        let p = pending(&mut e);
+        assert_eq!(p.len(), 1);
+        assert!(!p[0].changed);
+    }
+
+    let mut s = McpServer::new(engine.clone(), None);
+    s.handle(json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } }));
+    let propose = |s: &mut McpServer, n: u64| {
+        let r = call(
+            s,
+            n,
+            "add_cell",
+            json!({ "doc": "notes.md", "after": INK, "source": format!("a{n} = 1"), "summary": "transcription" }),
+        );
+        assert_eq!(r["isError"], false, "{r}");
+    };
+
+    // A rejected transcription leaves it pending.
+    propose(&mut s, 1);
+    {
+        let mut e = engine.lock().unwrap();
+        let p = e.records().proposals(Some(&doc), false).unwrap().remove(0);
+        e.decide_proposal(&p.id, Decision::Reject, None, Actor::User)
+            .unwrap();
+        assert_eq!(pending(&mut e).len(), 1, "rejected: still pending");
+    }
+    // An accepted one marks it reviewed, and saving the same strokes keeps the mark.
+    propose(&mut s, 2);
+    {
+        let mut e = engine.lock().unwrap();
+        let p = e.records().proposals(Some(&doc), false).unwrap().remove(0);
+        e.decide_proposal(&p.id, Decision::Accept, None, Actor::User)
+            .unwrap();
+        assert!(pending(&mut e).is_empty(), "accepted: reviewed");
+        save(&e, strokes.clone());
+        assert!(pending(&mut e).is_empty(), "the mark survives a save");
+        // More writing: pending again, as changed.
+        save(&e, vec![stroke(100.0), stroke(300.0)]);
+        let p = pending(&mut e);
+        assert_eq!(p.len(), 1);
+        assert!(p[0].changed);
+        // "Not needed" (a sketch) clears it too.
+        e.mark_ink_reviewed(&id).unwrap();
+        assert!(pending(&mut e).is_empty());
+    }
 }

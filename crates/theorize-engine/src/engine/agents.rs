@@ -327,6 +327,29 @@ impl Engine {
                     }
                 }
             }
+            // Handwriting this transcribes: text inserted right after an ink block. Once
+            // the user accepts it, that handwriting counts as reviewed.
+            let transcribed: Vec<theorize_schema::InkId> = if by == Actor::User {
+                st.ix
+                    .doc
+                    .blocks
+                    .iter()
+                    .filter_map(|b| match b {
+                        theorize_schema::document::Block::Ink(k)
+                            if edits.iter().any(|e| {
+                                e.range.start == e.range.end
+                                    && e.range.start + 1 >= k.range.end
+                                    && e.range.start <= k.range.end + 1
+                            }) =>
+                        {
+                            Some(k.id.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                vec![]
+            };
             let hash = st.ix.doc.hash.clone();
             let (prev_actor, prev_via) = (self.actor.clone(), self.via);
             self.actor = by.clone();
@@ -336,6 +359,9 @@ impl Engine {
             self.actor = prev_actor;
             self.via = prev_via;
             applied?;
+            for k in &transcribed {
+                self.mark_ink_reviewed(k)?;
+            }
         }
         for &i in &chosen {
             p.hunks[i].decided = Some(decision == Decision::Accept);

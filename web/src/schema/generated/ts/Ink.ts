@@ -10,4 +10,9 @@ export type Ink = {
 /**
  * Format version (1).
  */
-v: number, strokes: Array<InkStroke>, };
+v: number, strokes: Array<InkStroke>, 
+/**
+ * A fingerprint of the strokes when the user last accepted a transcription of them
+ * (or said none was needed). Different from the strokes' own: not reviewed since.
+ */
+reviewed?: string, };

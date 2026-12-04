@@ -333,6 +333,15 @@ impl Engine {
                 ink_id,
             }
             .into(),
+            ClientMsg::InkPending { doc } => EngineMsg::InkPendingList {
+                pending: self.pending_ink(&doc)?,
+                doc,
+            }
+            .into(),
+            ClientMsg::InkReviewed { ink_id } => {
+                self.mark_ink_reviewed(&ink_id)?;
+                EngineMsg::Ok {}.into()
+            }
             ClientMsg::InkImage { ink_id } => {
                 use base64::Engine as _;
                 let png = ink::png(&self.ink(&ink_id)?)
@@ -345,6 +354,9 @@ impl Engine {
             }
             ClientMsg::DocOpen { doc } => {
                 let id = self.open_document(&doc)?;
+                // Pick up changes made elsewhere (a synced folder, another app) if this
+                // session has no unsaved edits to the document.
+                self.refresh_from_disk(&id)?;
                 let st = &self.docs[&id];
                 EngineMsg::DocOpened {
                     doc: st.ix.doc.clone(),
