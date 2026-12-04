@@ -313,6 +313,111 @@
       ]
     },
     {
+      "description": "The workspace's course sources (`course_sources`).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "course_sources.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Fetch a course source (`github:owner/repo[/dir][@ref]`, a github.com URL, or a\nfolder) and say what it holds, installing nothing (`course_sources.preview`).",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "course_sources.preview"
+        }
+      },
+      "required": [
+        "type",
+        "source"
+      ]
+    },
+    {
+      "description": "Add a course source and install its courses (`course_sources.installed`).",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "course_sources.add"
+        }
+      },
+      "required": [
+        "type",
+        "source"
+      ]
+    },
+    {
+      "description": "Fetch course sources again (all, or one by key) and install new lessons.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "course_sources.update"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Stop using a course source; its courses stay unless `delete_courses`.",
+      "type": "object",
+      "properties": {
+        "delete_courses": {
+          "type": "boolean",
+          "default": false
+        },
+        "key": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "course_sources.remove"
+        }
+      },
+      "required": [
+        "type",
+        "key"
+      ]
+    },
+    {
+      "description": "The original text of a lesson from a course source (`lesson.original`).",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lesson.original"
+        }
+      },
+      "required": [
+        "type",
+        "path"
+      ]
+    },
+    {
       "description": "Run a quiz and record the attempt (`quiz.result`).",
       "type": "object",
       "properties": {

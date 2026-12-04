@@ -10,3 +10,4 @@ lessons = [
   "06-xgboost-lightgbm.md",
   "07-reading-a-model.md",
 ]
+packs = ["boost"]

@@ -13,6 +13,7 @@ import { Explore, scratchpadFor } from "../explore/Explore";
 import { connect } from "./connect";
 import { BottomPanel } from "./BottomPanel";
 import { ExportSheet } from "./ExportSheet";
+import { CoursesSheet } from "./CoursesSheet";
 import { Palette, usePalette } from "./Palette";
 import { PythonSetup } from "./PythonSetup";
 import { StatusBar } from "./StatusBar";
@@ -146,6 +147,7 @@ function Shell() {
       <StatusBar />
       <Palette {...palette} />
       <ExportSheet />
+      <CoursesSheet />
       <PythonSetup />
       <Toasts />
     </div>

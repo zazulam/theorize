@@ -122,14 +122,21 @@ export function checkedExercise(doc: DocId, cell: string): string | null {
   return null;
 }
 
-/** The original text of a bundled lesson, to reset an exercise (desktop app only). */
+/** The original text of a lesson, to reset an exercise: from its course source's pristine
+ *  copy (the engine), else from the courses bundled with the desktop app. */
 export async function lessonOriginal(path: string): Promise<string | null> {
+  try {
+    const r = await engine().ask({ type: "lesson.original", path }, "lesson.original");
+    if (r.text !== null) return r.text;
+  } catch {
+    /* an engine without course sources */
+  }
   if (!inTauri()) return null;
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string | null>("lesson_original", { path });
 }
 
-export const canReset = () => inTauri();
+export const canReset = () => true;
 
 export const STATUS_GLYPH: Record<ExerciseStatus, string> = { done: "✓", wrong: "✗", todo: "·" };
 export const STATUS_TEXT: Record<ExerciseStatus, string> = { done: "done", wrong: "not yet", todo: "to do" };

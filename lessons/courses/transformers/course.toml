@@ -12,3 +12,4 @@ lessons = [
   "08-the-transformer-block.md",
   "09-a-tiny-transformer.md",
 ]
+packs = ["torch"]

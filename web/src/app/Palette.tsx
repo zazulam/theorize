@@ -1,5 +1,6 @@
 // Command palette (⌘K) and go-to-file (⌘P).
 
+import { openCourses } from "./CoursesSheet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openExport } from "./ExportSheet";
 import { closeDoc, createDoc, openDoc, restartHost, runDoc, toast, useApp } from "../engine/store";
@@ -32,6 +33,7 @@ export function commands(): Command[] {
     );
   }
   if (useLessons.getState().courses.length) list.push({ title: "Open Lessons panel", run: () => focusLessonsPanel() });
+  list.push({ title: "Add courses from GitHub or a folder…", run: () => openCourses() });
   list.push({ title: "Explore (no code)", run: () => useApp.setState({ exploring: true }) });
   return list;
 }

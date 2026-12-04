@@ -174,6 +174,27 @@ fn quiz_command(ws: Workspace, action: QuizAction) -> Result<ExitCode> {
 
 #[derive(clap::Subcommand)]
 enum LessonsAction {
+    /// Add courses from GitHub (`github:owner/repo[/folder][@ref]` or a github.com URL)
+    /// or from a local folder. Shows what the source holds and asks before installing.
+    Add {
+        source: String,
+        /// Install without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// The course sources of this workspace and what was installed from each.
+    Sources,
+    /// Fetch course sources again and install new lessons (your answers are kept).
+    Update {
+        /// Only this source (its key, from `lessons sources`).
+        key: Option<String>,
+    },
+    /// Stop using a course source. Its courses stay in courses/ unless --delete-courses.
+    Remove {
+        key: String,
+        #[arg(long)]
+        delete_courses: bool,
+    },
     /// For lesson authors: remove engine IDs from course files (opening a course in the
     /// app writes them; the bundled courses are kept without).
     Clean,
@@ -193,6 +214,119 @@ enum LessonsAction {
 fn lessons_command(ws: Workspace, action: Option<LessonsAction>) -> Result<ExitCode> {
     use theorize_schema::protocol::ExerciseStatus;
     match action.unwrap_or(LessonsAction::List) {
+        LessonsAction::Add { source, yes } => {
+            let mut engine = Engine::open(ws)?;
+            println!("Fetching {source}…");
+            let p = engine.preview_course_source(&source)?;
+            if let Some(c) = &p.commit {
+                println!("{} at {}", p.source, &c[..12]);
+            }
+            for c in &p.courses {
+                println!(
+                    "  {} ({} lessons{}) → courses/{}",
+                    c.title,
+                    c.lessons,
+                    if c.python { ", with Python cells" } else { "" },
+                    c.name
+                );
+            }
+            let packs: Vec<&str> = p
+                .courses
+                .iter()
+                .flat_map(|c| c.packs.iter().map(String::as_str))
+                .collect();
+            if !packs.is_empty() {
+                println!(
+                    "  needs Python packs: {} (added to this workspace)",
+                    packs.join(", ")
+                );
+            }
+            if !p.skipped.is_empty() {
+                println!("  left out (not course files): {}", p.skipped.join(", "));
+            }
+            if p.courses.iter().any(|c| c.python) {
+                println!(
+                    "Python cells in these lessons run on this computer when you run them. Only add courses from people you trust."
+                );
+            }
+            if !yes {
+                use std::io::Write;
+                print!("Install? [y/N] ");
+                std::io::stdout().flush()?;
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    println!("Nothing installed.");
+                    return Ok(ExitCode::SUCCESS);
+                }
+            }
+            let r = engine.add_course_source(&source)?;
+            println!(
+                "Installed {} ({} lessons). `theorize lessons update` fetches new versions.",
+                r.courses.join(", "),
+                r.added.len()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        LessonsAction::Sources => {
+            let engine = Engine::open(ws)?;
+            let all = engine.course_source_info()?;
+            if all.is_empty() {
+                println!(
+                    "No course sources. Add one with `theorize lessons add github:owner/repo` or a folder."
+                );
+            }
+            for s in all {
+                let at = s
+                    .commit
+                    .as_deref()
+                    .map(|c| format!(" at {}", &c[..12]))
+                    .unwrap_or_default();
+                println!("{}  {}{at}", s.key, s.source);
+                if s.courses.is_empty() {
+                    println!("  not installed yet: run `theorize lessons update`");
+                } else {
+                    println!("  courses: {}", s.courses.join(", "));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        LessonsAction::Update { key } => {
+            let mut engine = Engine::open(ws)?;
+            for r in engine.update_course_sources(key.as_deref())? {
+                let at = r
+                    .commit
+                    .as_deref()
+                    .map(|c| format!(" at {}", &c[..12]))
+                    .unwrap_or_default();
+                println!(
+                    "{}{at}: {} new lessons, {} kept as you left them",
+                    r.source,
+                    r.added.len(),
+                    r.kept
+                );
+                for a in &r.added {
+                    println!("  + {a}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        LessonsAction::Remove {
+            key,
+            delete_courses,
+        } => {
+            let mut engine = Engine::open(ws)?;
+            let courses = engine.remove_course_source(&key, delete_courses)?;
+            if delete_courses {
+                println!("Removed {key} and its courses: {}", courses.join(", "));
+            } else {
+                println!(
+                    "Removed {key}. Its courses stay in courses/ ({}).",
+                    courses.join(", ")
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         LessonsAction::List => {
             let mut engine = Engine::open(ws)?;
             let courses = engine.lessons()?;

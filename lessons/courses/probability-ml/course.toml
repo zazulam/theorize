@@ -2,3 +2,4 @@ title = "Probability and the maths of machine learning"
 summary = "Chance from scratch (counting, random variables, the normal, the law of large numbers, Bayes), then the maths that trains models: gradients, least squares, logistic regression and a small neural network."
 order = 4
 lessons = ["01-counting.md", "02-expectation.md", "03-distributions.md", "04-lln-clt.md", "05-bayes.md", "06-gradient-descent.md", "07-linear-regression.md", "08-logistic-regression.md", "09-neural-network.md"]
+packs = ["torch"]
