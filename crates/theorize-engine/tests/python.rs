@@ -1043,3 +1043,57 @@ fn a_jupyter_kernel_acts_as_a_host() {
     drop(stdin);
     let _ = child.wait();
 }
+
+/// Stopping a running cell: a KeyboardInterrupt in that cell (SIGINT on Unix, the named
+/// event on Windows), and the host lives on for the next run.
+#[test]
+fn interrupt_stops_a_running_cell_and_the_host_survives() {
+    let py = need_python!();
+    let (tmp, mut e, doc) = setup(
+        &py,
+        "# Stop\n\n```python\nimport time, pathlib\npathlib.Path('started').write_text('1')\nfor _ in range(600):\n    time.sleep(0.1)\nslow = 1\n```\n\n```python\nquick = 2\n```\n",
+    );
+    let cells = cell_ids(&e, &doc);
+    let started = tmp.path().join("started");
+    let interrupter = e.interrupter();
+    let d = doc.clone();
+    // Interrupt once the cell says it is running (not while the host is still starting).
+    let stopper = std::thread::spawn(move || {
+        for _ in 0..1200 {
+            if started.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                return interrupter.interrupt(&d);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        false
+    });
+    let t0 = std::time::Instant::now();
+    e.run_cells(&doc, &[cells[0].clone()], false).unwrap();
+    let elapsed = t0.elapsed();
+    assert!(stopper.join().unwrap(), "the interrupt was not delivered");
+    assert!(
+        elapsed < std::time::Duration::from_secs(40),
+        "the cell ran to the end ({elapsed:?}): the interrupt did nothing"
+    );
+    let outs = outputs_of(&e, &doc, &cells[0]);
+    assert!(
+        outs.iter()
+            .any(|o| matches!(o, CellOutput::Error { error } if error.name == "KeyboardInterrupt")),
+        "expected a KeyboardInterrupt, got {outs:?}"
+    );
+
+    // The same host runs the next cell.
+    let pid = e.host_info(&doc).map(|h| h.pid);
+    e.run_cells(&doc, &[cells[1].clone()], false).unwrap();
+    let outs = outputs_of(&e, &doc, &cells[1]);
+    assert!(
+        !outs.iter().any(|o| matches!(o, CellOutput::Error { .. })),
+        "the host did not survive the interrupt: {outs:?}"
+    );
+    assert_eq!(
+        e.host_info(&doc).map(|h| h.pid),
+        pid,
+        "the host was restarted"
+    );
+}
