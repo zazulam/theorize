@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/phase-plane.gif" width="880" alt="Dragging a parameter through a Hopf bifurcation: the phase plane and the claims update live">
+  <img src="assets/readme/van-der-pol.gif" width="880" alt="The Van der Pol oscillator: dragging mu stretches its limit cycle from a circle into a relaxation oscillation, with trajectories winding onto it">
 </p>
 
 Theorize is a desktop app (macOS, Linux and Windows) for doing mathematics the way you'd do it on paper,
@@ -103,6 +103,10 @@ you missed like an oral exam, and the next quiz leans into it.
 </p>
 
 ## A tour
+
+<p align="center">
+  <img src="assets/readme/complex-poles.gif" width="880" alt="Domain colouring of (z^3 - 1)/(z^2 - c): dragging c moves two poles past the cube roots of unity">
+</p>
 
 <table>
 <tr>

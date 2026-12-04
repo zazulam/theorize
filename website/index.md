@@ -36,7 +36,7 @@ features:
 
 <div class="home-media">
 
-![Dragging a parameter through a Hopf bifurcation: the phase plane and the claims update live](/readme/phase-plane.gif)
+![The Van der Pol oscillator: dragging mu stretches its limit cycle from a circle into a relaxation oscillation, with trajectories winding onto it](/readme/van-der-pol.gif)
 
 </div>
 
