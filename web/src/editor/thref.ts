@@ -59,6 +59,11 @@ export function thCompletion(ctx: CompletionContext): CompletionResult | null {
         seen.add(n);
         mine.push({ label: n, detail: o.type.name, info: o.summary || undefined, type: "variable", boost: 5 });
       }
+  for (const p of Object.values(useApp.getState().open[doc]?.params ?? {}))
+    if (!seen.has(p.name)) {
+      seen.add(p.name);
+      mine.push({ label: p.name, detail: p.from ? `slider from ${p.from}` : "slider", type: "variable", boost: 5 });
+    }
   return { from: word.from, options: [...mine, ...builtinOptions.filter((b) => !seen.has(b.label))], validFor: /^\w*$/ };
 }
 

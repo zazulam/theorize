@@ -358,6 +358,25 @@ fn num(z: C) -> Value {
 pub trait Env {
     fn param(&self, name: &str) -> Option<ParamValue>;
     fn object(&self, name: &str) -> Option<Value>;
+    /// The values of `names` from the scratchpad at `path` (`from path import …`),
+    /// with the sliders they depend on. Environments without a workspace refuse.
+    fn import(&self, path: &str, names: &[String]) -> Result<Imported, String> {
+        let _ = names;
+        Err(format!(
+            "`from {path} import …` needs a workspace: imports aren't available here"
+        ))
+    }
+}
+
+/// What `from path import …` brings in: the named values, and the sliders they
+/// depend on, which become this scratchpad's own copies (same name and range,
+/// starting at the library's value).
+#[derive(Debug, Clone, Default)]
+pub struct Imported {
+    pub values: BTreeMap<String, Value>,
+    pub params: Vec<ParamDecl>,
+    /// The value each slider had when the library was evaluated.
+    pub param_values: BTreeMap<String, ParamValue>,
 }
 
 // ── static analysis ──────────────────────────────────────────────────────────
@@ -380,7 +399,7 @@ pub fn analyse_cell(src: &str) -> CellStatic {
                 out.reads.insert(n);
             }
         }
-        if let Some(n) = theorize_expr::defined_name(s) {
+        for n in theorize_expr::defined_names(s) {
             if local.contains(n) {
                 out.diagnostics.push((
                     format!("`{n}` is defined twice in this cell"),
@@ -417,11 +436,14 @@ pub struct NativeObject {
     pub info: ObjectInfo,
 }
 
+#[derive(Debug, Clone)]
 pub struct ParamDecl {
     pub name: String,
     pub kind: ParamKind,
     pub domain: ParamDomain,
     pub default: ParamValue,
+    /// The scratchpad an imported slider comes from (`from lib/x import …`).
+    pub from: Option<String>,
 }
 
 pub struct CheckEval {
@@ -665,6 +687,74 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
             });
             Ok(())
         }
+        Stmt::Import { path, names, span } => {
+            let wanted: Vec<String> = names.iter().map(|(n, _)| n.clone()).collect();
+            let imp = cx.env.import(path, &wanted).map_err(|message| EvalError {
+                message,
+                span: span.clone(),
+                hint: None,
+            })?;
+            let clash =
+                |cx: &Cx<'_>, n: &str| cx.locals.contains_key(n) || cx.local_params.contains_key(n);
+            for mut decl in imp.params {
+                // The same slider through two imports (say, two libraries built on a
+                // third) is one slider here.
+                if out
+                    .params
+                    .iter()
+                    .any(|p| p.name == decl.name && p.from.is_some())
+                {
+                    continue;
+                }
+                if clash(cx, &decl.name) {
+                    return err(
+                        span,
+                        format!(
+                            "`{path}` brings the slider `{}`, which this cell already defines",
+                            decl.name
+                        ),
+                    );
+                }
+                let current = imp
+                    .param_values
+                    .get(&decl.name)
+                    .cloned()
+                    .unwrap_or_else(|| decl.default.clone());
+                cx.local_params.insert(decl.name.clone(), current);
+                decl.from = Some(path.clone());
+                out.params.push(decl);
+            }
+            for (name, local) in names {
+                if cx.local_params.contains_key(name) && !imp.values.contains_key(name) {
+                    // A slider: it came along above, under its own name.
+                    if name != local {
+                        return err(
+                            span,
+                            format!(
+                                "`{name}` is a slider; sliders keep their name, so import it without `as`"
+                            ),
+                        );
+                    }
+                    continue;
+                }
+                let Some(v) = imp.values.get(name).cloned() else {
+                    return err(span, format!("`{path}` didn't provide `{name}`"));
+                };
+                if clash(cx, local) {
+                    return err(span, format!("`{local}` is already defined in this cell"));
+                }
+                let mut info = describe(local, &v, BTreeSet::new());
+                info.summary = format!("{} (from {path})", info.summary);
+                cx.locals.insert(local.clone(), v.clone());
+                out.objects.push(NativeObject {
+                    name: local.clone(),
+                    line,
+                    value: v,
+                    info,
+                });
+            }
+            Ok(())
+        }
         Stmt::Check {
             expr,
             label,
@@ -759,6 +849,7 @@ fn param_decl(cx: &mut Cx<'_>, name: &str, args: &[Node], span: &Range<usize>) -
         kind,
         domain,
         default: ParamValue::Number(if int { v.round() } else { v }),
+        from: None,
     })
 }
 

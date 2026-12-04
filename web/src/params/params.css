@@ -134,3 +134,8 @@
 .sweep-line .cell.error {
   background: var(--warn);
 }
+.param-from {
+  grid-column: 2 / -1;
+  margin-top: -8px;
+  font-size: 11px;
+}

@@ -9,6 +9,7 @@
 //! f(x, y) = expr      f(z: CC) = expr  Func (discrete: false)
 //! f(n) := expr                         Func (discrete: true)
 //! check expr [, key=value]* ["label"]  Check, e.g. `check a ~= b, tol=1e-6 "close"`
+//! from lib/dynamics import F, hopf as H Import (path from the workspace root, no `.md`)
 //! ```
 //!
 //! Inside cells identifiers are never split (`mu` is one name), any name may
@@ -75,22 +76,39 @@ pub enum Stmt {
         kwargs: Vec<(String, Node)>,
         span: Range<usize>,
     },
+    /// `from lib/dynamics import F, hopf as H`: definitions from another
+    /// scratchpad. `path` is from the workspace root, without `.md`; `names`
+    /// pairs each imported name with the name it gets here.
+    Import {
+        path: String,
+        names: Vec<(String, String)>,
+        span: Range<usize>,
+    },
 }
 
 impl Stmt {
     /// Byte range of the statement's line.
     pub fn span(&self) -> &Range<usize> {
         match self {
-            Stmt::Bind { span, .. } | Stmt::Func { span, .. } | Stmt::Check { span, .. } => span,
+            Stmt::Bind { span, .. }
+            | Stmt::Func { span, .. }
+            | Stmt::Check { span, .. }
+            | Stmt::Import { span, .. } => span,
         }
     }
 }
 
-/// The name a statement defines (`None` for checks).
+/// The name a statement defines (`None` for checks; the first name for imports).
 pub fn defined_name(stmt: &Stmt) -> Option<&str> {
+    defined_names(stmt).into_iter().next()
+}
+
+/// Every name a statement defines: one for a definition, each local name of an import.
+pub fn defined_names(stmt: &Stmt) -> Vec<&str> {
     match stmt {
-        Stmt::Bind { name, .. } | Stmt::Func { name, .. } => Some(name),
-        Stmt::Check { .. } => None,
+        Stmt::Bind { name, .. } | Stmt::Func { name, .. } => vec![name],
+        Stmt::Check { .. } => vec![],
+        Stmt::Import { names, .. } => names.iter().map(|(_, local)| local.as_str()).collect(),
     }
 }
 
@@ -116,6 +134,7 @@ pub fn free_names(stmt: &Stmt) -> BTreeSet<String> {
                 collect(v, &BTreeSet::new(), &mut out);
             }
         }
+        Stmt::Import { .. } => {}
     }
     out
 }
@@ -204,6 +223,24 @@ pub fn parse_cell(src: &str) -> (Vec<Stmt>, Vec<Diagnostic>) {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for line in logical_lines(src) {
         let text = &src[line.clone()];
+        if let Some(res) = parse_import(text, line.start) {
+            match res {
+                Ok(stmt) => {
+                    for name in defined_names(&stmt) {
+                        if !seen.insert(name.to_string()) {
+                            diags.push(Diagnostic {
+                                severity: Severity::Error,
+                                message: format!("“{name}” is already defined in this cell"),
+                                span: stmt.span().clone(),
+                            });
+                        }
+                    }
+                    stmts.push(stmt);
+                }
+                Err(e) => diags.push(e.into()),
+            }
+            continue;
+        }
         let toks = match tokenize(text, &TokenizeOptions::default()) {
             Ok(t) => shift(t, line.start),
             Err(e) => {
@@ -233,6 +270,101 @@ pub fn parse_cell(src: &str) -> (Vec<Stmt>, Vec<Diagnostic>) {
         }
     }
     (stmts, diags)
+}
+
+/// `from <path> import <name> [as <local>], …` (optionally in brackets), or
+/// `None` if the line isn't an import. `at` is the line's offset in the cell.
+fn parse_import(text: &str, at: usize) -> Option<Result<Stmt, ParseError>> {
+    // Drop a trailing comment and line continuations.
+    let code = match text.find('#') {
+        Some(k) => &text[..k],
+        None => text,
+    };
+    let code = code.replace("\\\r\n", " ").replace("\\\n", " ");
+    let lead = code.len() - code.trim_start().len();
+    let body = code.trim();
+    let rest = body.strip_prefix("from")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let start = at + lead;
+    let span = start..start + body.len();
+    let fail = |m: &str| Some(Err(ParseError::new(m, span.clone())));
+    let Some((path, names)) = split_import(rest) else {
+        if rest.contains('=') {
+            return None; // `from = …` defines a name called `from`
+        }
+        return fail("Write an import as: from lib/dynamics import F, G");
+    };
+    let path = path.trim().trim_end_matches(".md").trim_end_matches('/');
+    let path_ok = !path.is_empty()
+        && !path.starts_with('/')
+        && path
+            .split('/')
+            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+        && path
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'));
+    if !path_ok {
+        return fail(
+            "Name the scratchpad by its path from the workspace root, without .md: from lib/dynamics import F",
+        );
+    }
+    let names = names.trim();
+    let names = names
+        .strip_prefix('(')
+        .and_then(|n| n.strip_suffix(')'))
+        .unwrap_or(names);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for item in names.split(',') {
+        let words: Vec<&str> = item.split_whitespace().collect();
+        let (name, local) = match words.as_slice() {
+            [n] => (*n, *n),
+            [n, "as", l] => (*n, *l),
+            [] if !out.is_empty() => continue, // a trailing comma
+            _ => return fail("List the names to import: from lib/dynamics import F, G as H"),
+        };
+        if *name == *"*" {
+            return fail(
+                "Name what you import (from lib/dynamics import F, G), so it's clear where each name comes from",
+            );
+        }
+        for n in [name, local] {
+            if !is_ident(n) {
+                return fail(&format!("“{n}” isn't a name"));
+            }
+        }
+        out.push((name.into(), local.into()));
+    }
+    if out.is_empty() {
+        return fail("List the names to import: from lib/dynamics import F, G");
+    }
+    Some(Ok(Stmt::Import {
+        path: path.into(),
+        names: out,
+        span,
+    }))
+}
+
+/// `" lib/x import a, b"` → (`"lib/x"`, `"a, b"`).
+fn split_import(rest: &str) -> Option<(&str, &str)> {
+    let mut from = 0;
+    while let Some(k) = rest[from..].find("import") {
+        let k = from + k;
+        let before = rest[..k].chars().next_back();
+        let after = rest[k + 6..].chars().next();
+        if before.is_some_and(char::is_whitespace) && after.is_some_and(char::is_whitespace) {
+            return Some((&rest[..k], &rest[k + 6..]));
+        }
+        from = k + 6;
+    }
+    None
+}
+
+fn is_ident(s: &str) -> bool {
+    let mut cs = s.chars();
+    cs.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && cs.all(|c| c.is_alphanumeric() || c == '_')
 }
 
 fn shift(mut toks: Vec<Token>, by: usize) -> Vec<Token> {

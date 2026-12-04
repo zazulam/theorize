@@ -5,4 +5,9 @@ import type { ParamKind } from "./ParamKind";
 import type { ParamOwner } from "./ParamOwner";
 import type { ParamValue } from "./ParamValue";
 
-export type Param = { id: ParamId, name: string, kind: ParamKind, domain: ParamDomain, value: ParamValue, default: ParamValue, owner: ParamOwner, };
+export type Param = { id: ParamId, name: string, kind: ParamKind, domain: ParamDomain, value: ParamValue, default: ParamValue, owner: ParamOwner, 
+/**
+ * For a slider that came with `from lib/x import …`: the scratchpad it comes
+ * from. It is this scratchpad's own copy; its default is the library's value.
+ */
+from?: string, };

@@ -42,7 +42,7 @@ export const mathSyntax: MarkdownConfig = {
   ],
 };
 
-const TH_KEYWORDS = new Set(["check", "forall", "exists", "in", "and", "or", "not", "if", "else", "then", "let", "over", "where", "true", "false"]);
+const TH_KEYWORDS = new Set(["check", "forall", "exists", "in", "and", "or", "not", "if", "else", "then", "let", "over", "where", "true", "false", "from", "import", "as"]);
 
 /** Native cells: a small tokenizer for highlighting (the grammar lives in the engine). */
 export const thLanguage = StreamLanguage.define<{ _: null }>({

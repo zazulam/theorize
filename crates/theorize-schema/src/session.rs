@@ -171,6 +171,11 @@ pub struct Param {
     pub value: ParamValue,
     pub default: ParamValue,
     pub owner: ParamOwner,
+    /// For a slider that came with `from lib/x import …`: the scratchpad it comes
+    /// from. It is this scratchpad's own copy; its default is the library's value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, TS)]

@@ -2,7 +2,7 @@
 title: The language of native cells
 summary: How to write a native (th) cell: names, sliders, functions, vector fields, maps, claims and operators, with examples you can run.
 keywords: [th, syntax, language, native, cell, define, function, claim, check, operator, slider, param, map, vector field]
-related: [reference/functions]
+related: [reference/functions, reference/imports]
 ---
 # The language of native cells
 
@@ -116,6 +116,9 @@ check order(elem(G, r*s)) == 2
   cells, in any order: Theorize works out which depends on which and runs them in that
   order.
 - **Changing a cell re-runs the cells that use it**, so everything downstream stays current.
+- **Definitions from another scratchpad** come in with `from lib/dynamics import F, G`
+  (see [Using definitions from another scratchpad](reference/imports)); the sliders they
+  use come along as your own copies.
 - **Built-in names** (see [Functions](reference/functions)) stay available: a call like
   `det(A)` is always the built-in, even if you also name a value `det`. Clearer to pick
   another name, though.
