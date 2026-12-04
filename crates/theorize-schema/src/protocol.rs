@@ -134,6 +134,36 @@ pub enum ClientMsg {
     /// The original text of a lesson from a course source (`lesson.original`).
     #[serde(rename = "lesson.original")]
     LessonOriginal { path: String },
+    /// Installed libraries and your own (`libraries`).
+    #[serde(rename = "libraries.list")]
+    LibrariesList {},
+    /// Add a library (`github:owner/repo[/dir][@ref]`, a github.com URL, or a folder),
+    /// imported as `name/…` (default: the repository's or folder's name) (`libraries`).
+    #[serde(rename = "libraries.add")]
+    LibraryAdd {
+        source: String,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Fetch libraries again (all, or one by name) (`libraries`). `locked`: download the
+    /// commits `libraries.lock` records, only for libraries missing on this computer.
+    #[serde(rename = "libraries.update")]
+    LibrariesUpdate {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        locked: bool,
+    },
+    /// Stop using a library (`libraries`).
+    #[serde(rename = "libraries.remove")]
+    LibraryRemove { name: String },
+    /// Copy a scratchpad into your library, as `my/<file name>` (`libraries`).
+    #[serde(rename = "libraries.add_personal")]
+    LibraryAddPersonal {
+        doc: DocId,
+        #[serde(default)]
+        overwrite: bool,
+    },
     /// An ink block's strokes (`ink`).
     #[serde(rename = "ink.get")]
     InkGet { ink_id: crate::InkId },
@@ -432,6 +462,8 @@ pub enum EngineMsg {
     CourseSourcesInstalled { reports: Vec<InstallReport> },
     #[serde(rename = "lesson.original")]
     LessonOriginalText { text: Option<String> },
+    #[serde(rename = "libraries")]
+    Libraries { libraries: Libraries },
     #[serde(rename = "ink")]
     Ink {
         ink_id: crate::InkId,
@@ -590,6 +622,36 @@ pub struct SourceInfo {
     pub commit: Option<String>,
     pub fetched: Option<String>,
     pub courses: Vec<String>,
+}
+
+/// Scratchpads to import from beyond the workspace's own: installed libraries and yours.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Libraries {
+    pub installed: Vec<LibraryInfo>,
+    /// Your library's folder, imported from as `my/…`.
+    pub personal_path: String,
+    pub personal: Vec<LibraryPad>,
+}
+
+/// A library listed in `theorize.toml`, with what `libraries.lock` recorded for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct LibraryInfo {
+    /// How imports name it: `from <name>/hopf import F`.
+    pub name: String,
+    pub source: String,
+    pub commit: Option<String>,
+    pub fetched: Option<String>,
+    /// False after a clone, until it is downloaded.
+    pub downloaded: bool,
+    pub scratchpads: Vec<LibraryPad>,
+}
+
+/// A scratchpad of a library: its import path and the names it defines.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct LibraryPad {
+    /// As written after `from`: `dynamics/hopf`, `my/tools`.
+    pub path: String,
+    pub names: Vec<String>,
 }
 
 /// A course: a folder of lessons with a `course.toml` (lessons).

@@ -527,3 +527,35 @@
 .courses-sheet .warn {
   color: var(--warn);
 }
+
+/* Libraries (app/LibrariesSheet.tsx) */
+.library {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.library-pads {
+  margin: 0;
+  padding-left: 4px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.library-import {
+  all: unset;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.library-import:hover {
+  color: var(--accent);
+}
+.courses-sheet .library-name {
+  flex: 0 0 110px;
+  width: 110px;
+}

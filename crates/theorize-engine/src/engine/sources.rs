@@ -167,7 +167,7 @@ impl CourseSource {
     }
 }
 
-fn expand_home(s: &str) -> PathBuf {
+pub(super) fn expand_home(s: &str) -> PathBuf {
     match s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")) {
         Some(rest) => crate::pyenv::home_dir()
             .map(|h| h.join(rest))
@@ -176,7 +176,7 @@ fn expand_home(s: &str) -> PathBuf {
     }
 }
 
-fn slug(s: &str) -> String {
+pub(super) fn slug(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         if c.is_ascii_alphanumeric() {
@@ -605,7 +605,7 @@ fn allowed(rel: &Path) -> bool {
 }
 
 /// Copy a local source's course files into `to`.
-fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>) -> Result<()> {
+pub(super) fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>) -> Result<()> {
     let mut total = 0u64;
     let mut files = 0usize;
     let mut stack = vec![from.to_path_buf()];
@@ -656,7 +656,7 @@ fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>) -> Result<()> {
 }
 
 /// Unpack a GitHub tarball's course files under `dir` (inside the repository) into `to`.
-fn extract_tarball(
+pub(super) fn extract_tarball(
     gz: &[u8],
     dir: Option<&str>,
     to: &Path,
@@ -754,7 +754,7 @@ fn github_token() -> Option<String> {
 }
 
 /// The commit a branch, tag or commit (or the default branch) points at.
-fn resolve_commit(repo: &str, git_ref: Option<&str>) -> Result<String> {
+pub(super) fn resolve_commit(repo: &str, git_ref: Option<&str>) -> Result<String> {
     let r = git_ref.unwrap_or("HEAD");
     let url = format!("https://api.github.com/repos/{repo}/commits/{r}");
     let mut req = agent()
@@ -786,7 +786,7 @@ fn resolve_commit(repo: &str, git_ref: Option<&str>) -> Result<String> {
     Ok(sha)
 }
 
-fn download(url: &str) -> Result<Vec<u8>> {
+pub(super) fn download(url: &str) -> Result<Vec<u8>> {
     let mut req = agent().get(url);
     if let Some(t) = github_token() {
         req = req.header("Authorization", &format!("Bearer {t}"));

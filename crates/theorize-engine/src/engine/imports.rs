@@ -7,6 +7,7 @@
 //! they start at the library's value, follow the library's default until moved, and
 //! moving one changes nothing outside the importing scratchpad.
 
+use super::libraries::Root;
 use super::*;
 use theorize_native::Imported;
 
@@ -74,6 +75,7 @@ impl Engine {
     /// every scratchpad the cell ends up depending on.
     pub(super) fn resolve_imports(
         &self,
+        root: &Root,
         src: &str,
         moved: &BTreeMap<String, ParamValue>,
         stack: &mut Vec<String>,
@@ -81,50 +83,60 @@ impl Engine {
     ) -> ImportMap {
         let mut out = ImportMap::new();
         for (path, names) in imports_in(src) {
-            let r = self.eval_library(&path, &names, moved, stack, deps);
+            let r = self.eval_library(root, &path, &names, moved, stack, deps);
             out.insert((path, names), r);
         }
         out
     }
 
-    /// The text of the scratchpad `path` names (without `.md`): the open session's,
-    /// which may have unsaved edits, or else the file's.
-    fn library_text(&self, path: &str) -> std::result::Result<(String, String), String> {
-        let rel = format!("{path}.md");
+    /// The scratchpad `path` names (without `.md`) and its text: for one of the
+    /// workspace's, the open session's text (which may have unsaved edits) or the file's.
+    fn library_text(
+        &self,
+        root: &Root,
+        path: &str,
+    ) -> std::result::Result<(super::libraries::Located, String), String> {
+        let loc = self.locate(root, path)?;
+        if let Some(f) = &loc.file {
+            let text = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
+            return Ok((loc, text));
+        }
+        let rel = loc.rel.clone();
         if let Some(st) = self.docs.values().find(|st| st.ix.doc.path == rel) {
-            return Ok((rel, st.text.clone()));
+            return Ok((loc, st.text.clone()));
         }
         let missing = || {
             format!(
-                "There's no scratchpad `{rel}` in this workspace (paths start at the workspace folder)"
+                "There's no scratchpad `{rel}` in this workspace (paths start at the workspace folder; `my/…` is your library)"
             )
         };
         let abs = self.ws.resolve(&rel).map_err(|_| missing())?;
         std::fs::read_to_string(abs)
-            .map(|t| (rel.clone(), t))
+            .map(|t| (loc, t))
             .map_err(|_| missing())
     }
 
     /// Evaluate what `from path import names` needs from the library.
     fn eval_library(
         &self,
+        root: &Root,
         path: &str,
         wanted: &[String],
         moved: &BTreeMap<String, ParamValue>,
         stack: &mut Vec<String>,
         deps: &mut BTreeSet<String>,
     ) -> std::result::Result<Imported, String> {
-        if stack.iter().any(|p| p == path) {
+        let (loc, text) = self.library_text(root, path)?;
+        if stack.contains(&loc.key) {
             let mut chain: Vec<&str> = stack.iter().map(String::as_str).collect();
-            chain.push(path);
+            chain.push(&loc.key);
             return Err(format!(
                 "These scratchpads import each other in a circle: {}",
                 chain.join(" → ")
             ));
         }
-        deps.insert(path.to_owned());
-        let (rel, text) = self.library_text(path)?;
-        let mut lib = DocState::new(text.clone(), docs::index(&rel, &text));
+        deps.insert(loc.key.clone());
+        let mut lib = DocState::new(text.clone(), docs::index(&loc.rel, &text));
         analyse(&mut lib);
 
         // The cells the wanted names need, following what they read.
@@ -179,7 +191,7 @@ impl Engine {
             ));
         }
 
-        stack.push(path.to_owned());
+        stack.push(loc.key.clone());
         let mut env = LibEnv {
             moved,
             params: BTreeMap::new(),
@@ -193,7 +205,7 @@ impl Engine {
                 .expect("planned cells exist")
                 .source
                 .clone();
-            env.imports = self.resolve_imports(&src, moved, stack, deps);
+            env.imports = self.resolve_imports(&loc.root, &src, moved, stack, deps);
             let eval = native::run_cell(&src, &env);
             if let Some(e) = eval.error {
                 stack.pop();

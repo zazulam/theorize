@@ -99,11 +99,105 @@ enum Command {
         #[command(subcommand)]
         action: Option<LessonsAction>,
     },
+    /// Libraries to import from: installed ones (`from <name>/… import F`) and your own
+    /// (`from my/… import F`) (`list` by default).
+    Library {
+        #[command(subcommand)]
+        action: Option<LibraryAction>,
+    },
     /// The Python environment that runs Python cells (`status` by default).
     Env {
         #[command(subcommand)]
         action: Option<EnvAction>,
     },
+}
+
+#[derive(clap::Subcommand)]
+enum LibraryAction {
+    /// Libraries and the scratchpads each holds, with what they define.
+    List,
+    /// Add a library: `github:owner/repo[/dir][@ref]`, a github.com URL, or a folder.
+    Add {
+        source: String,
+        /// How imports name it (default: the repository's or folder's name).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Fetch libraries again (all, or one) at the newest commit of their ref.
+    Update {
+        name: Option<String>,
+        /// Instead, download the commits in libraries.lock for libraries missing on
+        /// this computer (after cloning a workspace).
+        #[arg(long)]
+        locked: bool,
+    },
+    /// Stop using a library.
+    Remove { name: String },
+    /// Copy a scratchpad into your library, so any workspace can import it as `my/…`.
+    Mine {
+        doc: PathBuf,
+        /// Replace a scratchpad of the same name already there.
+        #[arg(long)]
+        overwrite: bool,
+    },
+}
+
+fn library_command(w: Option<&Path>, action: Option<LibraryAction>) -> Result<ExitCode> {
+    let ws = workspace_for(w)?;
+    let mut engine = Engine::open(ws)?;
+    let libs = match action.unwrap_or(LibraryAction::List) {
+        LibraryAction::List => engine.libraries()?,
+        LibraryAction::Add { source, name } => {
+            println!("Fetching {source}…");
+            engine.add_library(&source, name.as_deref())?
+        }
+        LibraryAction::Update { name, locked } => {
+            engine.update_libraries(name.as_deref(), locked)?
+        }
+        LibraryAction::Remove { name } => {
+            let l = engine.remove_library(&name)?;
+            println!("Removed {name}.");
+            l
+        }
+        LibraryAction::Mine { doc, overwrite } => {
+            let (_, rel) = locate(w, &doc)?;
+            let id = engine.open_document(&DocRef::Path { path: rel })?;
+            engine.add_to_personal_library(&id, overwrite)?
+        }
+    };
+    let pads = |ps: &[theorize_schema::protocol::LibraryPad]| {
+        for p in ps {
+            let names = if p.names.is_empty() {
+                "(no native definitions)".to_owned()
+            } else {
+                p.names.join(", ")
+            };
+            println!("    {}: {names}", p.path);
+        }
+    };
+    if libs.installed.is_empty() {
+        println!("No installed libraries (add one with `theorize library add github:owner/repo`).");
+    }
+    for l in &libs.installed {
+        let at = l
+            .commit
+            .as_deref()
+            .map(|c| format!(" at {}", &c[..12.min(c.len())]))
+            .unwrap_or_default();
+        let missing = if l.downloaded {
+            ""
+        } else {
+            " (not downloaded: theorize library update --locked)"
+        };
+        println!("{}  {}{at}{missing}", l.name, l.source);
+        pads(&l.scratchpads);
+    }
+    println!("my  {}", libs.personal_path);
+    if libs.personal.is_empty() {
+        println!("    (empty: `theorize library mine <scratchpad>` copies one in)");
+    }
+    pads(&libs.personal);
+    Ok(ExitCode::SUCCESS)
 }
 
 #[derive(clap::Subcommand)]
@@ -577,6 +671,7 @@ fn real_main() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         Command::Env { action } => env_command(workspace_for(cli.workspace.as_deref())?, action),
+        Command::Library { action } => library_command(cli.workspace.as_deref(), action),
         Command::Quiz { action } => quiz_command(workspace_for(cli.workspace.as_deref())?, action),
         Command::Lessons { action } => {
             lessons_command(workspace_for(cli.workspace.as_deref())?, action)

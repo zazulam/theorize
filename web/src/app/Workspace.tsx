@@ -15,6 +15,7 @@ import { connect } from "./connect";
 import { BottomPanel } from "./BottomPanel";
 import { ExportSheet } from "./ExportSheet";
 import { CoursesSheet } from "./CoursesSheet";
+import { LibrariesSheet } from "./LibrariesSheet";
 import { Palette, usePalette } from "./Palette";
 import { PythonSetup } from "./PythonSetup";
 import { StatusBar } from "./StatusBar";
@@ -150,6 +151,7 @@ function Shell() {
       <Palette {...palette} />
       <ExportSheet />
       <CoursesSheet />
+      <LibrariesSheet />
       <PythonSetup />
       <Toasts />
     </div>

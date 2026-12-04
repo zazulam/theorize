@@ -1,6 +1,7 @@
 // Command palette (⌘K) and go-to-file (⌘P).
 
 import { openCourses } from "./CoursesSheet";
+import { addToMyLibrary, openLibraries } from "./LibrariesSheet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openExport } from "./ExportSheet";
 import { closeDoc, createDoc, openDoc, restartHost, runDoc, toast, useApp } from "../engine/store";
@@ -29,11 +30,13 @@ export function commands(): Command[] {
       { title: "Restart Python", run: () => restartHost(active) },
       { title: "Restart Python and run all", run: async () => { await restartHost(active); await runDoc(active); } },
       { title: "Export as HTML…", hint: "⌘⇧E", run: () => openExport() },
+      { title: "Add this scratchpad to your library", run: () => addToMyLibrary() },
       { title: "Close scratchpad", hint: "⌘W", run: () => closeDoc(active) },
     );
   }
   if (useLessons.getState().courses.length) list.push({ title: "Open Lessons panel", run: () => focusLessonsPanel() });
   list.push({ title: "Add courses from GitHub or a folder…", run: () => openCourses() });
+  list.push({ title: "Libraries: import from GitHub, a folder or your own…", run: () => openLibraries() });
   list.push({ title: "Explore (no code)", run: () => useApp.setState({ exploring: true }) });
   return list;
 }
