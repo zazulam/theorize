@@ -155,6 +155,7 @@ pub async fn serve_all(
         &crate::local::describe(&host_sock),
     )?;
     tracing::info!(socket = %sock.display(), "engine listening");
+    watch_personal_library(engine.clone());
     if let Some(addr) = http {
         let tcp = tokio::net::TcpListener::bind(addr).await?;
         tracing::info!(%addr, "engine listening (WebSocket over TCP)");
@@ -185,6 +186,31 @@ pub async fn serve_all(
             }
         });
     }
+}
+
+/// Look at your library about once a second, so edits saved there (in another window
+/// or editor) re-run the open scratchpads that import them. Skips a beat while the
+/// engine is busy.
+fn watch_personal_library(engine: Arc<Mutex<Engine>>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(1200));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let engine = engine.clone();
+            let polled = tokio::task::spawn_blocking(move || {
+                if let Ok(mut e) = engine.try_lock()
+                    && let Err(err) = e.poll_library_changes()
+                {
+                    tracing::debug!("library poll: {err}");
+                }
+            })
+            .await;
+            if polled.is_err() {
+                return;
+            }
+        }
+    });
 }
 
 async fn connection<S>(

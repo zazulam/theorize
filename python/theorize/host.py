@@ -5,9 +5,13 @@ stdout (see ``_wire``). Inside, user output goes to captured streams; anything w
 straight to file descriptor 1 by C code lands on stderr, so it can't corrupt the channel.
 
 Messages (engine → host): ``init``, ``param.values``, ``exec``, ``eval``, ``bind``,
-``drop``, ``shutdown``. Replies and requests (host → engine): ``hello``, ``exec.output``,
-``exec.done``, ``eval.result``, and, while a cell runs, ``param.declare`` and ``query``
-(the engine answers each before the cell continues; it may call back with ``eval``).
+``drop``, ``lib.exec``, ``lib.export``, ``shutdown``. Replies and requests (host → engine):
+``hello``, ``exec.output``, ``exec.done``, ``lib.exec.done``, ``eval.result``, and, while a
+cell runs, ``param.declare`` and ``query`` (the engine answers each before the cell
+continues; it may call back with ``eval``).
+
+``lib.exec`` runs a library's Python cell for ``from lib/x import f`` in a namespace of
+that library's own; ``lib.export`` then puts what was imported where the importer sees it.
 """
 
 from __future__ import annotations
@@ -64,6 +68,12 @@ class Host:
         self._temp_ids = itertools.count(1)
         self.doc = None
         self.out_buffer = []
+        # Libraries' Python cells, run for `from lib/x import f`: one namespace per
+        # library, and what each cell reported last (reused while nothing it used changed).
+        self.libs = {}
+        self.lib_done = {}
+        self._lib_ids = itertools.count(1)
+        self.declared = None  # while a library cell runs: the sliders it declares
 
     # ── sending ──────────────────────────────────────────────────────────────
 
@@ -79,6 +89,8 @@ class Host:
 
     def request_with_frames(self, header):
         """Send a request and wait for its reply, serving engine callbacks meanwhile."""
+        if header.get("type") == "param.declare" and self.declared is not None:
+            self.declared.append(header)
         self.send(header)
         want = header["type"] + ".reply"
         while True:
@@ -152,6 +164,14 @@ class Host:
             self.eval(msg, frames)
         elif t == "bind":
             self.bind(msg.get("values") or {}, frames)
+        elif t == "lib.exec":
+            self.lib_exec(msg)
+        elif t == "lib.export":
+            src = self.lib_ns(msg["key"])
+            dst = self.ns if msg.get("into") is None else self.lib_ns(msg["into"])
+            for name, local in msg.get("names") or []:
+                if name in src:
+                    dst[local] = src[name]
         elif t == "drop":
             for n in msg.get("names") or []:
                 self.ns.pop(n, None)
@@ -161,17 +181,20 @@ class Host:
     # ── exec ─────────────────────────────────────────────────────────────────
 
     def exec_cell(self, msg):
+        done = self.run_source(msg["cell"], msg["source"], self.ns, msg.get("defines"))
+        self.send({"type": "exec.done", **done})
+
+    def run_source(self, cell, src, ns, defines):
+        """Run a cell's source in ``ns``; what it defined, claimed and read."""
         from .objects import describe
 
-        cell = msg["cell"]
-        src = msg["source"]
         filename = f"<cell {cell}>"
         linecache.cache[filename] = (len(src), None, src.splitlines(True), filename)
         self.cell = cell
         self.checks = []
         self.temps = {}
         _host_api.conn = self
-        before = dict(self.ns)
+        before = dict(ns)
         status, error, value = "ok", None, None
         old = sys.stdout, sys.stderr
         sys.stdout, sys.stderr = _Stream(self, "stdout"), _Stream(self, "stderr")
@@ -182,9 +205,9 @@ class Host:
                 last = None
                 if tree.body and isinstance(tree.body[-1], ast.Expr):
                     last = ast.Expression(tree.body.pop().value)
-                exec(compile(tree, filename, "exec"), self.ns)
+                exec(compile(tree, filename, "exec"), ns)
                 if last is not None:
-                    v = eval(compile(last, filename, "eval"), self.ns)
+                    v = eval(compile(last, filename, "eval"), ns)
                     if v is not None and not isinstance(v, _host_api.ClaimResult):
                         value = self.show(v)
         except BaseException as e:  # noqa: BLE001 — user code may raise anything, incl. KeyboardInterrupt
@@ -195,39 +218,88 @@ class Host:
             sys.stdout, sys.stderr = old
 
         # Objects: the names the cell defines (static analysis), plus anything it rebound.
-        names = list(msg.get("defines") or [])
-        for k, v in self.ns.items():
+        names = list(defines or [])
+        for k, v in ns.items():
             if k not in before or before[k] is not v:
                 if k not in names and not isinstance(v, types.ModuleType):
                     names.append(k)
         objects = []
         for n in names:
-            if n not in self.ns or n in ("th", "__builtins__", "__name__"):
+            if n not in ns or n in ("th", "__builtins__", "__name__"):
                 continue
             try:
                 with _params.scope() as sc:
-                    d = describe(n, self.ns[n])
+                    d = describe(n, ns[n])
             except Exception as e:  # describing must never fail the cell
                 d = {"name": n, "type": {"name": "PythonObject", "params": {}}, "summary": f"(describe failed: {e})", "facts": [], "backend": "python"}
                 sc = _params.scope()
             if d is not None:
                 d["paramReads"] = sorted(sc.reads)
                 objects.append(d)
-        params = sorted(k for k, v in self.ns.items() if isinstance(v, _params.Param) and (k not in before or before[k] is not v))
-        self.send(
-            {
-                "type": "exec.done",
-                "cell": cell,
-                "status": status,
-                "error": error,
-                "value": value,
-                "objects": objects,
-                "checks": self.checks,
-                "paramReads": sorted(top.reads),
-                "params": params,
-            }
-        )
+        params = sorted(k for k, v in ns.items() if isinstance(v, _params.Param) and (k not in before or before[k] is not v))
         self.cell = None
+        return {
+            "cell": cell,
+            "status": status,
+            "error": error,
+            "value": value,
+            "objects": objects,
+            "checks": self.checks,
+            "paramReads": sorted(top.reads),
+            "params": params,
+        }
+
+    # ── libraries ────────────────────────────────────────────────────────────
+
+    def lib_ns(self, key):
+        ns = self.libs.get(key)
+        if ns is None:
+            import theorize
+
+            ns = {"__name__": f"__theorize_lib__{key}", "__builtins__": builtins, "th": theorize}
+            self.libs[key] = ns
+        return ns
+
+    def lib_exec(self, msg):
+        """Run one of a library's Python cells for an import, in the library's namespace.
+
+        Reuses the last result while the source, the values bound into it and the params
+        its top-level code read are unchanged (``force`` says an earlier cell re-ran).
+        Each object is also kept in the main namespace under a private name, so the
+        engine can call it like any host function.
+        """
+        key, cell = msg["key"], msg["cell"]
+        memo = self.lib_done.get((key, cell))
+        if (
+            memo is not None
+            and not msg.get("force")
+            and memo["fp"] == msg.get("fp")
+            and all(_params._values.get(n) == v for n, v in memo["reads"].items())
+        ):
+            self.send({**memo["reply"], "cached": True})
+            return
+        import numpy as np
+
+        ns = self.lib_ns(key)
+        for name, v in (msg.get("bind") or {}).items():
+            ns[name] = from_native(v, [], np)
+        self.declared = []
+        try:
+            done = self.run_source(cell, msg["source"], ns, msg.get("defines"))
+        finally:
+            declared, self.declared = self.declared, None
+        tag = next(self._lib_ids)
+        for d in done["objects"]:
+            private = f"__th_lib{tag}_{d['name']}"
+            self.ns[private] = ns[d["name"]]
+            d["hostName"] = private
+        reply = {"type": "lib.exec.done", **done, "declared": declared, "cached": False}
+        if done["status"] == "ok":
+            reads = {n: _params._values.get(n) for n in done["paramReads"]}
+            self.lib_done[(key, cell)] = {"fp": msg.get("fp"), "reads": reads, "reply": reply}
+        else:
+            self.lib_done.pop((key, cell), None)
+        self.send(reply)
 
     def show(self, v):
         r = repr(v)

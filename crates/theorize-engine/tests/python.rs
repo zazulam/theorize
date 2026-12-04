@@ -1097,3 +1097,145 @@ fn interrupt_stops_a_running_cell_and_the_host_survives() {
         "the host was restarted"
     );
 }
+
+// ── importing Python definitions from another scratchpad ─────────────────────
+
+const PY_LIB: &str = r#"# Fit
+
+```th
+k = param(2, 0, 5)
+```
+
+```python
+import numpy as np
+a = th.param("a", 0.5, 0, 1)
+runs = globals().get("runs", 0) + 1
+scale = 3.0
+def g(x):
+    return k * x + a
+h = th.Function(lambda x: float(np.floor(x)) + float(a))
+```
+
+```python
+def broken():
+    return 1 / 0
+oops = broken()
+```
+"#;
+
+const PY_USER: &str = r#"# Use
+
+```th
+from lib/fit import g, h, scale, runs
+check g(1) ~= 2.5 "g"
+check h(1.5) ~= 1.5 "h, evaluated in Python"
+check scale == 3 "scale"
+check runs == 1 "ran once"
+```
+
+```python
+y = g(2.0) + scale
+```
+
+```th
+check y ~= 7.5 "python sees g"
+```
+"#;
+
+fn status_of(e: &Engine, doc: &DocId, label: &str) -> CheckStatus {
+    claim(e, doc, label).status
+}
+
+#[test]
+fn python_definitions_import_into_native_and_python_cells() {
+    let py = need_python!();
+    let (tmp, mut e, doc) = setup(&py, PY_USER);
+    std::fs::create_dir_all(tmp.path().join("lib")).unwrap();
+    std::fs::write(tmp.path().join("lib/fit.md"), PY_LIB).unwrap();
+    e.run_document(&doc).unwrap();
+    for label in [
+        "g",
+        "h, evaluated in Python",
+        "scale",
+        "ran once",
+        "python sees g",
+    ] {
+        assert_eq!(status_of(&e, &doc, label), CheckStatus::Pass, "{label}");
+    }
+    // `g` is this scratchpad's Python object now.
+    let g = e.object_by_name(&doc, "g").unwrap();
+    assert!(matches!(g.home, ObjectHome::Host(_)), "{:?}", g.home);
+
+    // The slider the library's Python declared came along.
+    let a = e.param_by_name(&doc, "a").unwrap();
+    assert_eq!(a.from.as_deref(), Some("lib/fit"));
+    // Moving it changes g without running the library's Python again.
+    e.set_param(&a.id, ParamValue::Number(1.0)).unwrap();
+    assert_eq!(status_of(&e, &doc, "g"), CheckStatus::Fail);
+    assert_eq!(
+        status_of(&e, &doc, "h, evaluated in Python"),
+        CheckStatus::Fail
+    );
+    assert_eq!(status_of(&e, &doc, "ran once"), CheckStatus::Pass);
+    assert_eq!(status_of(&e, &doc, "python sees g"), CheckStatus::Fail);
+    // A native value the Python cell uses changed: it runs again.
+    let k = e.param_by_name(&doc, "k").unwrap();
+    e.set_param(&k.id, ParamValue::Number(3.0)).unwrap();
+    assert_eq!(status_of(&e, &doc, "ran once"), CheckStatus::Fail);
+
+    // A fresh host runs the import again.
+    e.stop_host(&doc);
+    e.run_document(&doc).unwrap();
+    assert_eq!(status_of(&e, &doc, "scale"), CheckStatus::Pass);
+    assert_eq!(status_of(&e, &doc, "python sees g"), CheckStatus::Fail);
+
+    // A failing Python cell says where.
+    let text = PY_USER.replace("import g, h, scale, runs", "import oops");
+    std::fs::write(tmp.path().join("bad.md"), text).unwrap();
+    let bad = e
+        .open_document(&DocRef::Path {
+            path: "bad.md".into(),
+        })
+        .unwrap();
+    e.run_document(&bad).unwrap();
+    let cells = cell_ids(&e, &bad);
+    let msg = outputs_of(&e, &bad, &cells[0])
+        .into_iter()
+        .find_map(|o| match o {
+            CellOutput::Error { error } => Some(error.message),
+            _ => None,
+        })
+        .expect("an import error");
+    assert!(
+        msg.contains("In `lib/fit` (Python, line 2") && msg.contains("ZeroDivisionError"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn an_installed_librarys_python_runs_only_once_allowed() {
+    let py = need_python!();
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("fit.md"), PY_LIB).unwrap();
+    let user = "# Use\n\n```th\nfrom fitlib/fit import scale\ncheck scale == 3 \"scale\"\n```\n";
+    let (_tmp, mut e, doc) = setup(&py, user);
+    let libs = e
+        .add_library(&src.path().display().to_string(), Some("fitlib"))
+        .unwrap();
+    let names = &libs.installed[0].scratchpads[0].names;
+    for n in ["a", "g", "k", "runs", "scale"] {
+        assert!(names.iter().any(|x| x == n), "{n} in {names:?}");
+    }
+    assert!(!names.iter().any(|x| x == "np"), "{names:?}");
+    assert!(!libs.installed[0].python);
+
+    e.run_document(&doc).unwrap();
+    let cells = cell_ids(&e, &doc);
+    let msg = format!("{:?}", outputs_of(&e, &doc, &cells[0]));
+    assert!(msg.contains("isn't allowed to run Python"), "{msg}");
+    assert!(e.host_info(&doc).is_none(), "no Python started");
+
+    let libs = e.allow_library_python("fitlib", true).unwrap();
+    assert!(libs.installed[0].python);
+    assert_eq!(status_of(&e, &doc, "scale"), CheckStatus::Pass);
+}

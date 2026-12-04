@@ -185,6 +185,9 @@ pub struct Engine {
     /// Whether Python code that hasn't run yet may run (agents without `run` permission:
     /// only re-runs of code that already ran, unchanged).
     python_new_code: bool,
+    /// Your library's scratchpads as last seen (modified time, size), to notice edits
+    /// made outside this engine; `None` until the first look.
+    personal_seen: Option<BTreeMap<String, (Option<std::time::SystemTime>, u64)>>,
 }
 
 const CACHE_ENTRIES: usize = 256;
@@ -223,6 +226,7 @@ impl Engine {
             hosts: HashMap::new(),
             interrupter: Default::default(),
             python_new_code: true,
+            personal_seen: None,
         }
     }
 
@@ -317,6 +321,10 @@ impl Engine {
             .into(),
             ClientMsg::LibraryRemove { name } => EngineMsg::Libraries {
                 libraries: self.remove_library(&name)?,
+            }
+            .into(),
+            ClientMsg::LibraryAllowPython { name, allow } => EngineMsg::Libraries {
+                libraries: self.allow_library_python(&name, allow)?,
             }
             .into(),
             ClientMsg::LibraryAddPersonal { doc, overwrite } => EngineMsg::Libraries {
@@ -1102,24 +1110,47 @@ impl Engine {
         run: &RunId,
     ) -> Result<(ExecStatus, Vec<CellOutput>, Vec<ObjectId>)> {
         let prov = self.provenance();
-        let (imports, deps) = {
+        let mut setup = Vec::new();
+        let (imports, deps, mut bound) = {
+            self.check_host(doc);
+            let resolve = |me: &Self| {
+                let st = &me.docs[doc];
+                // This cell's sliders that were moved: they override the library's values.
+                let moved: BTreeMap<String, ParamValue> = st
+                    .params
+                    .iter()
+                    .filter(|(_, p)| {
+                        p.param.owner.cell == cell.id && p.param.value != p.param.default
+                    })
+                    .map(|(n, p)| (n.clone(), p.param.value.clone()))
+                    .collect();
+                let mut cx = imports::ImportCtx::new(
+                    imports::import_path(&st.ix.doc.path),
+                    &moved,
+                    me.hosts.get(doc).cloned(),
+                );
+                let m =
+                    me.resolve_imports(&libraries::Root::Workspace, &cell.source, None, &mut cx);
+                (m, cx.deps, cx.bound)
+            };
+            let mut r = resolve(self);
+            // Importing Python definitions: start this scratchpad's Python and resolve again.
+            if imports::needs_python(&r.0) {
+                match self.ensure_host(doc, &mut setup) {
+                    Ok(_) => r = resolve(self),
+                    Err(e) => {
+                        for v in r.0.values_mut() {
+                            if v.as_ref().is_err_and(|e| e.contains(imports::NEEDS_PYTHON)) {
+                                *v = Err(format!(
+                                    "This import needs Python, which couldn't start: {e}"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            let (mut m, deps, bound) = r;
             let st = &self.docs[doc];
-            // This cell's sliders that were moved: they override the library's values.
-            let moved: BTreeMap<String, ParamValue> = st
-                .params
-                .iter()
-                .filter(|(_, p)| p.param.owner.cell == cell.id && p.param.value != p.param.default)
-                .map(|(n, p)| (n.clone(), p.param.value.clone()))
-                .collect();
-            let mut stack = vec![imports::import_path(&st.ix.doc.path).to_owned()];
-            let mut deps = BTreeSet::new();
-            let mut m = self.resolve_imports(
-                &libraries::Root::Workspace,
-                &cell.source,
-                &moved,
-                &mut stack,
-                &mut deps,
-            );
             // An imported slider can't take a name another cell already defines.
             for ((path, _), r) in m.iter_mut() {
                 let Ok(imp) = r else { continue };
@@ -1136,13 +1167,23 @@ impl Engine {
                     ));
                 }
             }
-            (m, deps)
+            (m, deps, bound)
         };
+        let host_id = self
+            .hosts
+            .get(doc)
+            .map(|h| crate::hosts::lock(h).info.id.clone());
         let st = self.docs.get_mut(doc).expect("doc open");
         if deps.is_empty() {
             st.import_deps.remove(&cell.id);
         } else {
             st.import_deps.insert(cell.id.clone(), deps);
+        }
+        if bound.is_empty() {
+            st.host_ran.remove(&cell.id);
+        } else {
+            // Its Python objects live in this host: a new host runs the cell again.
+            st.host_ran.insert(cell.id.clone());
         }
         let eval = native::run_cell(
             &cell.source,
@@ -1151,7 +1192,8 @@ impl Engine {
                 imports: &imports,
             },
         );
-        let mut outputs = eval.outputs;
+        let mut outputs = setup;
+        outputs.extend(eval.outputs);
         let mut defined = Vec::new();
 
         // Params first: objects may depend on them.
@@ -1161,6 +1203,23 @@ impl Engine {
         let names: BTreeSet<&str> = eval.objects.iter().map(|o| o.name.as_str()).collect();
         remove_stale(st, &self.events, &cell.id, &names);
         for obj in eval.objects {
+            // Imported from Python: the importer's own host object.
+            let py = bound.remove(&obj.name).zip(host_id.clone());
+            let (info, home, backend, host) = match py {
+                Some((b, hid)) => {
+                    let mut info = b.info;
+                    if let Some(i) = obj.info.summary.rfind(" (from ") {
+                        info.summary = format!("{}{}", info.summary, &obj.info.summary[i..]);
+                    }
+                    (info, ObjectHome::Host(hid), b.backend, Some(b.binding))
+                }
+                None => (
+                    obj.info,
+                    ObjectHome::Engine(EngineHome::Engine),
+                    "native".to_owned(),
+                    None,
+                ),
+            };
             defined.push(upsert_object(
                 st,
                 &self.events,
@@ -1171,10 +1230,10 @@ impl Engine {
                     name: obj.name,
                     line: obj.line,
                     value: obj.value,
-                    info: obj.info,
-                    home: ObjectHome::Engine(EngineHome::Engine),
-                    backend: "native",
-                    host: None,
+                    info,
+                    home,
+                    backend: &backend,
+                    host,
                 },
             ));
         }

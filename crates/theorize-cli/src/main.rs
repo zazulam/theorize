@@ -122,6 +122,17 @@ enum LibraryAction {
         /// How imports name it (default: the repository's or folder's name).
         #[arg(long)]
         name: Option<String>,
+        /// Let its Python definitions run on this computer when imported (only for
+        /// code you trust).
+        #[arg(long)]
+        allow_python: bool,
+    },
+    /// Let a library's Python definitions run on this computer when imported (only for
+    /// code you trust), or with --off stop them.
+    AllowPython {
+        name: String,
+        #[arg(long)]
+        off: bool,
     },
     /// Fetch libraries again (all, or one) at the newest commit of their ref.
     Update {
@@ -147,9 +158,37 @@ fn library_command(w: Option<&Path>, action: Option<LibraryAction>) -> Result<Ex
     let mut engine = Engine::open(ws)?;
     let libs = match action.unwrap_or(LibraryAction::List) {
         LibraryAction::List => engine.libraries()?,
-        LibraryAction::Add { source, name } => {
+        LibraryAction::Add {
+            source,
+            name,
+            allow_python,
+        } => {
             println!("Fetching {source}…");
-            engine.add_library(&source, name.as_deref())?
+            let before: Vec<String> = engine
+                .libraries()?
+                .installed
+                .into_iter()
+                .map(|l| l.name)
+                .collect();
+            let libs = engine.add_library(&source, name.as_deref())?;
+            let added = libs
+                .installed
+                .iter()
+                .find(|l| !before.contains(&l.name))
+                .map(|l| l.name.clone());
+            match added.filter(|_| allow_python) {
+                Some(n) => engine.allow_library_python(&n, true)?,
+                None => libs,
+            }
+        }
+        LibraryAction::AllowPython { name, off } => {
+            let l = engine.allow_library_python(&name, !off)?;
+            if off {
+                println!("{name}'s Python definitions won't run here.");
+            } else {
+                println!("{name}'s Python definitions run here when imported.");
+            }
+            l
         }
         LibraryAction::Update { name, locked } => {
             engine.update_libraries(name.as_deref(), locked)?
@@ -168,7 +207,7 @@ fn library_command(w: Option<&Path>, action: Option<LibraryAction>) -> Result<Ex
     let pads = |ps: &[theorize_schema::protocol::LibraryPad]| {
         for p in ps {
             let names = if p.names.is_empty() {
-                "(no native definitions)".to_owned()
+                "(no definitions)".to_owned()
             } else {
                 p.names.join(", ")
             };
@@ -189,7 +228,8 @@ fn library_command(w: Option<&Path>, action: Option<LibraryAction>) -> Result<Ex
         } else {
             " (not downloaded: theorize library update --locked)"
         };
-        println!("{}  {}{at}{missing}", l.name, l.source);
+        let python = if l.python { " (runs Python)" } else { "" };
+        println!("{}  {}{at}{python}{missing}", l.name, l.source);
         pads(&l.scratchpads);
     }
     println!("my  {}", libs.personal_path);
