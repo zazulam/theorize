@@ -11,6 +11,12 @@
 </p>
 
 <p align="center">
+  <a href="https://zazulam.github.io/theorize/"><b>Website and docs</b></a> ·
+  <a href="https://github.com/zazulam/theorize/releases/latest"><b>Download</b></a> ·
+  <a href="https://zazulam.github.io/theorize/courses"><b>Courses</b></a>
+</p>
+
+<p align="center">
   <img src="assets/readme/phase-plane.gif" width="880" alt="Dragging a parameter through a Hopf bifurcation: the phase plane and the claims update live">
 </p>
 
@@ -262,6 +268,12 @@ For the web UI in a browser (with `theorize` installed as above): `theorize serv
 | `web/` | the app's UI (React 19, TypeScript, CodeMirror 6, KaTeX; Canvas2D/WebGL views), generated types in `web/src/schema/generated` |
 
 `just test`, `just check` and `just example` run the usual tasks; `just e2e` runs the app's core flows in Chrome against a real engine. The Python tests make `target/test-python` with uv the first time; `just test-torch` adds torch to it.
+
+## Documentation
+
+The [website](https://zazulam.github.io/theorize/) has the guide, the course list and every
+help page. It is built from `website/`, with the help pages and courses generated from
+`help/` and `lessons/courses/`: `just site` runs it locally.
 
 ## License
 

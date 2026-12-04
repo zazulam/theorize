@@ -59,3 +59,11 @@ e2e:
 # Regenerate the UI's TypeScript types from the schema crate.
 types:
     cd web && npm run codegen
+
+# The website (website/) with live reload: http://localhost:5173/theorize/ (needs `just wasm` once).
+site:
+    cd website && npm install && npm run dev
+
+# Build the website into website/.vitepress/dist, as GitHub Pages does.
+site-build:
+    cd website && npm ci && npm run build
