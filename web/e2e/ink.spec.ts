@@ -1,0 +1,96 @@
+// Ink blocks: insert one from the `/` menu, draw, the strokes are saved beside the
+// document, undo works, and the handwriting is there again after a reload.
+import { test, expect, type Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { startEngine, type DevEngine } from "./engine";
+
+let eng: DevEngine;
+test.beforeAll(async ({}, info) => {
+  eng = await startEngine(7460 + info.workerIndex);
+});
+test.afterAll(() => eng?.stop());
+
+async function stroke(page: Page, box: { x: number; y: number; width: number; height: number }, from: [number, number], to: [number, number]) {
+  await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 10;
+    await page.mouse.move(box.x + box.width * (from[0] + (to[0] - from[0]) * t), box.y + box.height * (from[1] + (to[1] - from[1]) * t));
+  }
+  await page.mouse.up();
+}
+
+const inkFiles = () => {
+  const dir = path.join(eng.dir, "ink");
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
+};
+
+test("handwriting: insert, draw, saved, undo, reload", async ({ page }) => {
+  await page.goto(eng.url("scratch/first.md"));
+  await expect(page.getByRole("tab", { name: /first\.md/ })).toBeVisible();
+  // Put the cursor at the end of the last line (keyboard shortcuts for "end of document"
+  // vary by platform), then insert a handwriting block from the / menu.
+  const scroller = page.locator(".cm-scroller");
+  await scroller.evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await page.locator(".cm-line").last().click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/Handwr");
+  await page.getByRole("option", { name: /Handwriting/ }).click();
+
+  const pad = page.locator(".ink-block");
+  await expect(pad).toBeVisible({ timeout: 10_000 });
+  const canvas = pad.locator("canvas");
+  // Wait for the scratchpad's outputs to arrive (it runs on opening) and the page to stop
+  // growing, so the sheet doesn't move under the pointer mid-stroke.
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const h = await page.locator(".cm-scroller").evaluate((e) => e.scrollHeight);
+        const same = h === last;
+        last = h;
+        return same;
+      },
+      { intervals: [500], timeout: 20_000 },
+    )
+    .toBe(true);
+  await canvas.scrollIntoViewIfNeeded();
+  let box = (await canvas.boundingBox())!;
+  await stroke(page, box, [0.1, 0.3], [0.4, 0.5]);
+  box = (await canvas.boundingBox())!;
+  await stroke(page, box, [0.5, 0.3], [0.8, 0.6]);
+  await expect(canvas).toHaveAttribute("aria-label", "Handwriting, 2 strokes");
+  if (process.env.SHOTS) await pad.screenshot({ path: `${process.env.SHOTS}/ink.png` });
+
+  // Saved to ink/<id>.json, and the document holds only the block.
+  await expect.poll(() => inkFiles().length, { timeout: 10_000 }).toBe(1);
+  const file = path.join(eng.dir, "ink", inkFiles()[0]);
+  await expect.poll(() => JSON.parse(fs.readFileSync(file, "utf8")).strokes.length, { timeout: 10_000 }).toBe(2);
+  const id = inkFiles()[0].replace(/\.json$/, "");
+  await expect.poll(() => fs.readFileSync(path.join(eng.dir, "scratch/first.md"), "utf8"), { timeout: 10_000 }).toContain(`::: ink {#${id} height=360}`);
+
+  // Undo takes the last stroke away, and that's saved too.
+  await pad.getByRole("button", { name: "Undo stroke" }).click();
+  await expect(canvas).toHaveAttribute("aria-label", "Handwriting, 1 strokes");
+  await expect.poll(() => JSON.parse(fs.readFileSync(file, "utf8")).strokes.length, { timeout: 10_000 }).toBe(1);
+
+  // The eraser removes a stroke it touches.
+  await pad.getByRole("button", { name: "Eraser" }).click();
+  box = (await canvas.boundingBox())!;
+  await stroke(page, box, [0.25, 0.2], [0.25, 0.6]);
+  await expect(canvas).toHaveAttribute("aria-label", "Handwriting, 0 strokes");
+  await pad.getByRole("button", { name: "Undo stroke" }).click();
+
+  // After a reload the handwriting is back.
+  await page.reload();
+  await expect(page.getByRole("tab", { name: /first\.md/ })).toBeVisible();
+  // The editor only draws lines near the viewport: scroll to the end, where the block is.
+  await expect(async () => {
+    await page.locator(".cm-scroller").evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await expect(page.locator(".ink-block canvas")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(page.locator(".ink-block canvas")).toHaveAttribute("aria-label", "Handwriting, 1 strokes", { timeout: 15_000 });
+});

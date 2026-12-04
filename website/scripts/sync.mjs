@@ -146,6 +146,7 @@ const groups = [
   ["ml", "Machine learning"],
   ["history", "Runs and history"],
   ["interop", "Working with other tools"],
+  ["writing", "Writing"],
 ];
 // Pages in reading order where alphabetical won't do; the rest follow alphabetically.
 const pageOrder = {

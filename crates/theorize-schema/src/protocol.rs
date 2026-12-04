@@ -134,6 +134,15 @@ pub enum ClientMsg {
     /// The original text of a lesson from a course source (`lesson.original`).
     #[serde(rename = "lesson.original")]
     LessonOriginal { path: String },
+    /// An ink block's strokes (`ink`).
+    #[serde(rename = "ink.get")]
+    InkGet { ink_id: crate::InkId },
+    /// Replace an ink block's strokes, saved to `ink/<id>.json` (`ok`).
+    #[serde(rename = "ink.save")]
+    InkSave {
+        ink_id: crate::InkId,
+        ink: crate::document::Ink,
+    },
     /// Run a quiz and record the attempt (`quiz.result`).
     #[serde(rename = "quiz.submit")]
     QuizSubmit { doc: DocId },
@@ -413,6 +422,11 @@ pub enum EngineMsg {
     CourseSourcesInstalled { reports: Vec<InstallReport> },
     #[serde(rename = "lesson.original")]
     LessonOriginalText { text: Option<String> },
+    #[serde(rename = "ink")]
+    Ink {
+        ink_id: crate::InkId,
+        ink: crate::document::Ink,
+    },
     #[serde(rename = "quiz.result")]
     QuizResult { attempt: QuizAttempt },
     #[serde(rename = "quiz.attempts")]

@@ -10,22 +10,7 @@ import { exerciseStatus } from "../engine/lessons";
 import type { Badge } from "./lesson";
 import { mathLatex } from "./math";
 import { blocksField, liveField, setLive } from "./state";
-import {
-  BulletWidget,
-  CheckWidget,
-  EmptyBlockWidget,
-  ExerciseWidget,
-  FigureWidget,
-  HeaderWidget,
-  LabelWidget,
-  MathPreviewWidget,
-  MathWidget,
-  NoteWidget,
-  OutputsWidget,
-  RuleWidget,
-  TableWidget,
-  ViewWidget,
-} from "./widgets";
+import { BulletWidget, CheckWidget, EmptyBlockWidget, ExerciseWidget, FigureWidget, HeaderWidget, InkWidget, LabelWidget, MathPreviewWidget, MathWidget, NoteWidget, OutputsWidget, RuleWidget, TableWidget, ViewWidget } from "./widgets";
 
 const hidden = Decoration.replace({});
 const softBreak = new LabelWidget(" ", "md-softbreak");
@@ -199,6 +184,10 @@ function build(state: EditorState): DecorationSet {
         const overlay = /^overlay:\s*(.*)$/m.exec(d.body);
         if (overlay) state = { ...state, overlay: parseList(overlay[1]) };
         out.push(Decoration.replace({ widget: new ViewWidget(live.doc, d.id, `${name}|${kind}`, name, kind, height, state), block: true }).range(d.from, d.to));
+      } else if (d.kind === "ink") {
+        const height = Math.min(4000, Math.max(60, Number.parseInt(d.attrs.height ?? "", 10) || 360));
+        if (d.id?.startsWith("ink_")) out.push(Decoration.replace({ widget: new InkWidget(live.doc, d.id, height, d.body.trim()), block: true }).range(d.from, d.to));
+        else lines(d.from, d.to, "cm-dir-src");
       } else {
         out.push(Decoration.replace({ widget: new FigureWidget(live.doc, d.attrs.snap ?? null, d.body.trim(), d.attrs.from ?? null), block: true }).range(d.from, d.to));
       }

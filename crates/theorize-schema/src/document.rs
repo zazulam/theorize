@@ -3,7 +3,7 @@
 //! The engine never re-serialises a document: blocks are an index over the text,
 //! with byte ranges, and edits are text patches.
 
-use crate::{CellId, DocId, FigureId, ObjectId, SnapshotId, ViewId};
+use crate::{CellId, DocId, FigureId, InkId, ObjectId, SnapshotId, ViewId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -50,6 +50,9 @@ pub enum Block {
     /// `::: solution`: a worked solution, shown on request. Its first code fence is the
     /// answer cell's source when lessons are checked (`theorize lessons check`).
     Solution(ExerciseNote),
+    /// `::: ink {#ink_… height=360}`: handwriting (Apple Pencil, a stylus, a mouse),
+    /// stored as strokes in `ink/<id>.json`; the body is an optional caption.
+    Ink(InkBlock),
 }
 
 /// A lesson exercise (lessons; data model §3.6). The learner fills in the cell marked
@@ -188,6 +191,36 @@ pub struct FigureBlock {
     pub snapshot: Option<SnapshotId>,
     pub caption: String,
     pub range: TextRange,
+}
+
+/// Handwriting in a document (`::: ink {#ink_… height=360}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct InkBlock {
+    pub id: InkId,
+    /// Height of the drawing area in ink units (the width is always 1000).
+    pub height: u32,
+    pub caption: String,
+    pub range: TextRange,
+}
+
+/// The strokes of an ink block (`ink/<id>.json`). Coordinates are in ink units: the
+/// drawing area is 1000 wide and `height` (from the block) tall, whatever its size on
+/// screen.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Ink {
+    /// Format version (1).
+    pub v: u32,
+    pub strokes: Vec<InkStroke>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct InkStroke {
+    /// Colour, `#rrggbb`.
+    pub color: String,
+    /// Base width in ink units; pressure scales it.
+    pub width: f32,
+    /// Points `[x, y, pressure]`, pressure in 0..1 (0.5 when the device has none).
+    pub points: Vec<[f32; 3]>,
 }
 
 /// A text patch against a document version (`baseHash`).

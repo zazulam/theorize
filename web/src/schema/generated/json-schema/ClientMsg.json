@@ -418,6 +418,44 @@
       ]
     },
     {
+      "description": "An ink block's strokes (`ink`).",
+      "type": "object",
+      "properties": {
+        "ink_id": {
+          "$ref": "#/$defs/InkId"
+        },
+        "type": {
+          "type": "string",
+          "const": "ink.get"
+        }
+      },
+      "required": [
+        "type",
+        "ink_id"
+      ]
+    },
+    {
+      "description": "Replace an ink block's strokes, saved to `ink/<id>.json` (`ok`).",
+      "type": "object",
+      "properties": {
+        "ink": {
+          "$ref": "#/$defs/Ink"
+        },
+        "ink_id": {
+          "$ref": "#/$defs/InkId"
+        },
+        "type": {
+          "type": "string",
+          "const": "ink.save"
+        }
+      },
+      "required": [
+        "type",
+        "ink_id",
+        "ink"
+      ]
+    },
+    {
       "description": "Run a quiz and record the attempt (`quiz.result`).",
       "type": "object",
       "properties": {
@@ -996,6 +1034,64 @@
             "path"
           ]
         }
+      ]
+    },
+    "Ink": {
+      "description": "The strokes of an ink block (`ink/<id>.json`). Coordinates are in ink units: the\ndrawing area is 1000 wide and `height` (from the block) tall, whatever its size on\nscreen.",
+      "type": "object",
+      "properties": {
+        "strokes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InkStroke"
+          }
+        },
+        "v": {
+          "description": "Format version (1).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "v",
+        "strokes"
+      ]
+    },
+    "InkId": {
+      "description": "Ink block (`ink_`): handwriting, stored as strokes in `ink/<id>.json`.",
+      "type": "string"
+    },
+    "InkStroke": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "Colour, `#rrggbb`.",
+          "type": "string"
+        },
+        "points": {
+          "description": "Points `[x, y, pressure]`, pressure in 0..1 (0.5 when the device has none).",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "maxItems": 3,
+            "minItems": 3
+          }
+        },
+        "width": {
+          "description": "Base width in ink units; pressure scales it.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "color",
+        "width",
+        "points"
       ]
     },
     "ObjectId": {

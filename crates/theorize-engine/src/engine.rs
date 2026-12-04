@@ -29,6 +29,7 @@ use theorize_schema::{CellId, CheckId, DocId, ObjectId, PROTOCOL_VERSION, ParamI
 use tokio::sync::broadcast;
 
 mod agents;
+pub mod ink;
 pub mod jupyter;
 pub mod lessons;
 mod python;
@@ -327,6 +328,15 @@ impl Engine {
                 text: self.lesson_original(&path),
             }
             .into(),
+            ClientMsg::InkGet { ink_id } => EngineMsg::Ink {
+                ink: self.ink(&ink_id)?,
+                ink_id,
+            }
+            .into(),
+            ClientMsg::InkSave { ink_id, ink } => {
+                self.save_ink(&ink_id, &ink)?;
+                EngineMsg::Ok {}.into()
+            }
             ClientMsg::DocOpen { doc } => {
                 let id = self.open_document(&doc)?;
                 let st = &self.docs[&id];

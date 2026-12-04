@@ -180,6 +180,20 @@
           "required": [
             "kind"
           ]
+        },
+        {
+          "description": "`::: ink {#ink_… height=360}`: handwriting (Apple Pencil, a stylus, a mouse),\nstored as strokes in `ink/<id>.json`; the body is an optional caption.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ink"
+            }
+          },
+          "$ref": "#/$defs/InkBlock",
+          "required": [
+            "kind"
+          ]
         }
       ]
     },
@@ -406,6 +420,37 @@
         "code",
         "output"
       ]
+    },
+    "InkBlock": {
+      "description": "Handwriting in a document (`::: ink {#ink_… height=360}`).",
+      "type": "object",
+      "properties": {
+        "caption": {
+          "type": "string"
+        },
+        "height": {
+          "description": "Height of the drawing area in ink units (the width is always 1000).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/InkId"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange"
+        }
+      },
+      "required": [
+        "id",
+        "height",
+        "caption",
+        "range"
+      ]
+    },
+    "InkId": {
+      "description": "Ink block (`ink_`): handwriting, stored as strokes in `ink/<id>.json`.",
+      "type": "string"
     },
     "MathSpan": {
       "type": "object",

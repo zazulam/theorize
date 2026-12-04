@@ -9,6 +9,7 @@ import { canReset, helpWith, lessonOriginal } from "../engine/lessons";
 import { toast, useApp, type DocId } from "../engine/store";
 import { scanBlocks } from "./blocks";
 import { CheckSummary, ExerciseCard, LessonStrip, NoteCard, QuizHeader, type Badge } from "./lesson";
+import { InkPad } from "./ink";
 import { inlineHtml, katexHtml } from "./math";
 import { CellOutputs, EmbeddedView, FigureFrame } from "./outputs";
 import { blocksField, type DocHeader } from "./state";
@@ -185,6 +186,28 @@ export class FigureWidget extends ReactWidget {
   }
   get estimatedHeight() {
     return 360;
+  }
+}
+
+export class InkWidget extends ReactWidget {
+  readonly cls = "cm-embed cm-ink";
+  constructor(
+    readonly doc: DocId,
+    readonly id: string,
+    readonly height: number,
+    readonly caption: string,
+  ) {
+    super();
+  }
+  eq(o: InkWidget) {
+    return o.doc === this.doc && o.id === this.id && o.height === this.height && o.caption === this.caption;
+  }
+  render(view: EditorView, dom: HTMLElement) {
+    const { onShowSource } = blockActions(view, dom);
+    return <InkPad doc={this.doc} id={this.id} height={this.height} caption={this.caption} onShowSource={onShowSource} />;
+  }
+  get estimatedHeight() {
+    return this.height * 0.7 + 48;
   }
 }
 

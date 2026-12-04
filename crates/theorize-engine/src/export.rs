@@ -455,6 +455,23 @@ impl Engine {
                     )
                     .ok();
                 }
+                Block::Ink(k) => {
+                    let ink = self.ink(&k.id).unwrap_or_default();
+                    let caption = if k.caption.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "<figcaption>{}</figcaption>",
+                            prose_html(&k.caption, &dollar_spans(&k.caption))
+                        )
+                    };
+                    writeln!(
+                        body,
+                        r#"<figure class="ink">{}{caption}</figure>"#,
+                        crate::engine::ink::svg(&ink, k.height, None)
+                    )
+                    .ok();
+                }
                 Block::Figure(f) => {
                     let snap = f
                         .snapshot
@@ -582,6 +599,7 @@ pre.error { margin: 6px 0 0; padding: 6px 14px; color: var(--coral); border-left
 .claim.pass b { color: var(--green); } .claim.fail b { color: var(--coral); } .claim.stale { color: var(--muted); }
 .claim .detail { color: var(--muted); font-size: 14px; font-family: "SF Mono", Menlo, monospace; }
 figure { margin: 1.6em 0; text-align: center; }
+figure.ink svg { width: 100%; height: auto; background: #fbfaf6; border: 1px solid #ddd8cc; border-radius: 8px; }
 figure img { max-width: 100%; border-radius: 6px; border: 1px solid var(--rule); background: #15171b; }
 figcaption { color: var(--muted); font-size: 15px; margin-top: 6px; }
 .exercise { margin: 22px 0 8px; padding: 10px 16px; border: 1px solid var(--rule); border-left: 3px solid var(--accent, #7aa2d4); border-radius: 6px; }

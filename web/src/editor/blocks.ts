@@ -34,7 +34,7 @@ export interface CellInfo {
   fence: { from: number; to: number };
 }
 
-export type DirectiveKind = "view" | "figure" | "exercise" | "hint" | "solution";
+export type DirectiveKind = "view" | "figure" | "exercise" | "hint" | "solution" | "ink";
 
 export interface DirectiveInfo {
   kind: DirectiveKind;
@@ -106,7 +106,7 @@ function isFenceClose(line: string, ch: string, len: number): boolean {
   return n >= len && t.slice(n).trim() === "";
 }
 
-const DIRECTIVES: readonly string[] = ["view", "figure", "exercise", "hint", "solution"];
+const DIRECTIVES: readonly string[] = ["view", "figure", "exercise", "hint", "solution", "ink"];
 
 function parseDirectiveOpen(line: string): { kind: DirectiveKind; attrs: string } | null {
   if (!line.startsWith(":::")) return null;
