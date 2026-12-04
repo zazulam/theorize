@@ -6,6 +6,7 @@
 //! expression and are compiled with the current param values when evaluated, so a
 //! moved param needs no re-parse.
 
+pub mod reference;
 use num_complex::Complex64 as C;
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -2254,10 +2255,17 @@ fn scalar_call(func: &str, vals: &[Value], sp: &Range<usize>) -> R<Value> {
             ),
         );
     }
+    let hint = match reference::closest(func) {
+        Some(e) => format!(
+            "did you mean `{}`? ({}: {}) Or define your own first, e.g. `{func}(x) = …`",
+            e.name, e.signature, e.summary
+        ),
+        None => format!("define it first, e.g. `{func}(x) = …`"),
+    };
     Err(EvalError {
         message: format!("`{func}` is not a known function"),
         span: sp.clone(),
-        hint: Some(format!("define it first, e.g. `{func}(x) = …`")),
+        hint: Some(hint),
     })
 }
 

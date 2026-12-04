@@ -1,0 +1,761 @@
+{
+  "categories": [
+    "Values and sliders",
+    "Calculus",
+    "Linear algebra",
+    "Random matrices and data",
+    "Groups",
+    "Rings and number theory",
+    "Scalar functions",
+    "Constants"
+  ],
+  "entries": [
+    {
+      "aliases": [],
+      "category": "Values and sliders",
+      "example": "mu = param(0.3, -1, 1)\nn = param(3, 1, 10, int)\ncheck mu == 0.3\ncheck n == 3",
+      "name": "param",
+      "signature": "param(value, lo, hi)",
+      "summary": "A slider: its value now, and the range it moves in. Add `log` for a logarithmic slider or `int` for whole numbers."
+    },
+    {
+      "aliases": [],
+      "category": "Values and sliders",
+      "example": "A = mat(1, 2; 3, 4)\ncheck det(A) == -2",
+      "name": "mat",
+      "signature": "mat(a, b; c, d)",
+      "summary": "A matrix, written row by row: commas between entries, semicolons between rows."
+    },
+    {
+      "aliases": [
+        "eye"
+      ],
+      "category": "Values and sliders",
+      "example": "check tr(I(3)) == 3",
+      "name": "I",
+      "signature": "I(n)",
+      "summary": "The n × n identity matrix."
+    },
+    {
+      "aliases": [],
+      "category": "Values and sliders",
+      "example": "check lower(\" Abelian \") == \"abelian\"",
+      "name": "lower",
+      "signature": "lower(text)",
+      "summary": "Text in lower case, trimmed (for comparing answers)."
+    },
+    {
+      "aliases": [],
+      "category": "Calculus",
+      "example": "f(x) = x^3\ng = d(f, x)\ncheck g(2) == 12",
+      "name": "d",
+      "signature": "d(f, x)",
+      "summary": "The derivative of a function in one of its variables, as a new function (exact, symbolic)."
+    },
+    {
+      "aliases": [],
+      "category": "Calculus",
+      "example": "f(x, y) = x^2 * y\ncheck grad(f, (1, 2)) == (4, 1)",
+      "name": "grad",
+      "signature": "grad(f) or grad(f, p)",
+      "summary": "The gradient of a real function: a vector field, or its value at the point p."
+    },
+    {
+      "aliases": [],
+      "category": "Calculus",
+      "example": "F(x, y) = (x*y, x + y)\nJ = jacobian(F, (1, 2))\ncheck det(J) == 1",
+      "name": "jacobian",
+      "signature": "jacobian(F, p)",
+      "summary": "The Jacobian matrix of a vector field at the point p."
+    },
+    {
+      "aliases": [],
+      "category": "Calculus",
+      "example": "f(x, y) = x^2 + 3*x*y\ncheck det(hessian(f, (0, 0))) == -9",
+      "name": "hessian",
+      "signature": "hessian(f, p)",
+      "summary": "The Hessian matrix of second derivatives of a real function at the point p."
+    },
+    {
+      "aliases": [],
+      "category": "Linear algebra",
+      "example": "check det(mat(1, 2; 3, 4)) == -2",
+      "name": "det",
+      "signature": "det(A)",
+      "summary": "The determinant of a square matrix."
+    },
+    {
+      "aliases": [
+        "trace"
+      ],
+      "category": "Linear algebra",
+      "example": "check tr(mat(1, 2; 3, 4)) == 5",
+      "name": "tr",
+      "signature": "tr(A)",
+      "summary": "The trace: the sum of the diagonal."
+    },
+    {
+      "aliases": [],
+      "category": "Linear algebra",
+      "example": "check rank(mat(1, 2; 2, 4)) == 1",
+      "name": "rank",
+      "signature": "rank(A)",
+      "summary": "The rank: how many independent rows (or columns)."
+    },
+    {
+      "aliases": [],
+      "category": "Linear algebra",
+      "example": "check det(inv(mat(2, 0; 0, 4))) ~= 0.125",
+      "name": "inv",
+      "signature": "inv(A)",
+      "summary": "The inverse of a square matrix (or of a group element: inv(x))."
+    },
+    {
+      "aliases": [
+        "T"
+      ],
+      "category": "Linear algebra",
+      "example": "A = mat(1, 2; 3, 4)\ncheck tr(transpose(A) * A) == 30",
+      "name": "transpose",
+      "signature": "transpose(A)",
+      "summary": "The transpose: rows become columns."
+    },
+    {
+      "aliases": [
+        "eigenvalues"
+      ],
+      "category": "Linear algebra",
+      "example": "check eig(mat(2, 0; 0, 3)) == (3, 2)",
+      "name": "eig",
+      "signature": "eig(A)",
+      "summary": "The eigenvalues, largest real part first (complex ones as a + bi)."
+    },
+    {
+      "aliases": [
+        "singular_values"
+      ],
+      "category": "Linear algebra",
+      "example": "check svd(mat(3, 0; 0, -4)) == (4, 3)",
+      "name": "svd",
+      "signature": "svd(A)",
+      "summary": "The singular values, largest first."
+    },
+    {
+      "aliases": [],
+      "category": "Linear algebra",
+      "example": "check norm((3, 4)) == 5",
+      "name": "norm",
+      "signature": "norm(x)",
+      "summary": "Length of a vector, the spectral norm of a matrix, or the modulus of a number."
+    },
+    {
+      "aliases": [],
+      "category": "Linear algebra",
+      "example": "check dot((1, 2), (3, 4)) == 11",
+      "name": "dot",
+      "signature": "dot(v, w)",
+      "summary": "The dot product of two vectors of the same length."
+    },
+    {
+      "aliases": [],
+      "category": "Linear algebra",
+      "example": "check cross((1, 0, 0), (0, 1, 0)) == (0, 0, 1)",
+      "name": "cross",
+      "signature": "cross(v, w)",
+      "summary": "The cross product of two vectors in 3-D."
+    },
+    {
+      "aliases": [],
+      "category": "Random matrices and data",
+      "example": "X = randn(200, 3, 7)\ncheck rank(X) == 3",
+      "name": "randn",
+      "signature": "randn(n, m) or randn(n, m, seed)",
+      "summary": "An n × m matrix of standard normal samples (the same for the same seed)."
+    },
+    {
+      "aliases": [],
+      "category": "Random matrices and data",
+      "example": "H = goe(50, 1)\ncheck rank(H - transpose(H)) == 0",
+      "name": "goe",
+      "signature": "goe(n) or goe(n, seed)",
+      "summary": "A random symmetric matrix from the Gaussian orthogonal ensemble (n ≤ 2000)."
+    },
+    {
+      "aliases": [],
+      "category": "Random matrices and data",
+      "example": "check cov(mat(1, 0; -1, 0)) == mat(1, 0; 0, 0)",
+      "name": "cov",
+      "signature": "cov(X)",
+      "summary": "The sample covariance XᵀX / n of a data matrix with one row per sample."
+    },
+    {
+      "aliases": [
+        "C"
+      ],
+      "category": "Groups",
+      "example": "check order(Z(6)) == 6\ncheck cyclic(Z(6))",
+      "name": "Z",
+      "signature": "Z(n)",
+      "summary": "The cyclic group of order n."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check order(D(4)) == 8",
+      "name": "D",
+      "signature": "D(n)",
+      "summary": "The dihedral group of order 2n (symmetries of an n-gon), generated by r and s."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check order(S(4)) == 24",
+      "name": "S",
+      "signature": "S(n)",
+      "summary": "The symmetric group on n points (n ≤ 6)."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check order(A(5)) == 60\ncheck solvable(A(5)) == false",
+      "name": "A",
+      "signature": "A(n)",
+      "summary": "The alternating group: even permutations of n points (n ≤ 6)."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check order(Dic(3)) == 12",
+      "name": "Dic",
+      "signature": "Dic(n)",
+      "summary": "The dicyclic group of order 4n."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "G = group((1 2 3), (1 2))\ncheck G == S(3)",
+      "name": "group",
+      "signature": "group(p, q, …)",
+      "summary": "The permutation group generated by permutations in cycle notation."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "G = D(4)\nH = subgroup(G, r^2)\ncheck order(H) == 2",
+      "name": "subgroup",
+      "signature": "subgroup(G, x, …)",
+      "summary": "The subgroup of G generated by the given elements."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "G = D(4)\nx = elem(G, r*s)\ncheck order(x) == 2",
+      "name": "elem",
+      "signature": "elem(G, x)",
+      "summary": "An element of G as a value, to name and compare."
+    },
+    {
+      "aliases": [
+        "centre"
+      ],
+      "category": "Groups",
+      "example": "check order(center(D(4))) == 2",
+      "name": "center",
+      "signature": "center(G)",
+      "summary": "The centre: elements that commute with everything."
+    },
+    {
+      "aliases": [
+        "commutator"
+      ],
+      "category": "Groups",
+      "example": "check order(derived(S(4))) == 12",
+      "name": "derived",
+      "signature": "derived(G)",
+      "summary": "The derived (commutator) subgroup."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check order(S(3)) == 6",
+      "name": "order",
+      "signature": "order(x)",
+      "summary": "The order of a group, subgroup, element or finite ring."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "G = S(3)\ncheck index(G, subgroup(G, (1 2 3))) == 2",
+      "name": "index",
+      "signature": "index(G, H)",
+      "summary": "How many cosets of H in G."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check abelian(Z(4) × Z(2))",
+      "name": "abelian",
+      "signature": "abelian(G)",
+      "summary": "Whether everything commutes."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check cyclic(V4) == false",
+      "name": "cyclic",
+      "signature": "cyclic(G)",
+      "summary": "Whether one element generates the group."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check solvable(S(4))",
+      "name": "solvable",
+      "signature": "solvable(G)",
+      "summary": "Whether the group is solvable."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check nilpotent(Q8)",
+      "name": "nilpotent",
+      "signature": "nilpotent(G)",
+      "summary": "Whether the group is nilpotent."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "G = D(4)\ncheck normal(subgroup(G, r))",
+      "name": "normal",
+      "signature": "normal(H)",
+      "summary": "Whether a subgroup is normal in its group."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check classes(S(4)) == 5",
+      "name": "classes",
+      "signature": "classes(G)",
+      "summary": "How many conjugacy classes."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check subgroups(S(3)) == 6",
+      "name": "subgroups",
+      "signature": "subgroups(G)",
+      "summary": "How many subgroups."
+    },
+    {
+      "aliases": [
+        "normal_subgroups"
+      ],
+      "category": "Groups",
+      "example": "check normals(S(3)) == 3",
+      "name": "normals",
+      "signature": "normals(G)",
+      "summary": "How many normal subgroups."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check exponent(S(3)) == 6",
+      "name": "exponent",
+      "signature": "exponent(G)",
+      "summary": "The smallest n with xⁿ = 1 for every element."
+    },
+    {
+      "aliases": [
+        "iso"
+      ],
+      "category": "Groups",
+      "example": "check identify(group((1 2 3 4), (1 3))) == \"D₄\"",
+      "name": "identify",
+      "signature": "identify(G)",
+      "summary": "The group's name up to isomorphism, e.g. \"D₄\"."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check order(Q8) == 8",
+      "name": "Q8",
+      "signature": "Q8",
+      "summary": "The quaternion group (elements ±1, ±i, ±j, ±k)."
+    },
+    {
+      "aliases": [],
+      "category": "Groups",
+      "example": "check V4 == Z(2) × Z(2)",
+      "name": "V4",
+      "signature": "V4",
+      "summary": "The Klein four-group."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check units(Zmod(12)) == 4",
+      "name": "Zmod",
+      "signature": "Zmod(n)",
+      "summary": "The integers mod n."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check order(GF(9)) == 9",
+      "name": "GF",
+      "signature": "GF(q)",
+      "summary": "The finite field with q elements (q a prime power)."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check units(GF(8)) == 7",
+      "name": "units",
+      "signature": "units(R)",
+      "summary": "How many invertible elements a ring has."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check unitgroup(Zmod(8)) == \"Z₂ × Z₂\"",
+      "name": "unitgroup",
+      "signature": "unitgroup(Zmod(n))",
+      "summary": "The structure of the group of units, as text."
+    },
+    {
+      "aliases": [
+        "totient"
+      ],
+      "category": "Rings and number theory",
+      "example": "check phi(12) == 4",
+      "name": "phi",
+      "signature": "phi(n)",
+      "summary": "Euler's totient: how many k ≤ n are coprime to n."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check gcd(12, 18) == 6",
+      "name": "gcd",
+      "signature": "gcd(a, b)",
+      "summary": "The greatest common divisor."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check lcm(4, 6) == 12",
+      "name": "lcm",
+      "signature": "lcm(a, b)",
+      "summary": "The least common multiple."
+    },
+    {
+      "aliases": [
+        "prime"
+      ],
+      "category": "Rings and number theory",
+      "example": "check isprime(97)",
+      "name": "isprime",
+      "signature": "isprime(n)",
+      "summary": "Whether n is prime."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check factor(360) == \"2^3 · 3^2 · 5\"",
+      "name": "factor",
+      "signature": "factor(n)",
+      "summary": "The prime factorisation of n ≥ 2, as text."
+    },
+    {
+      "aliases": [
+        "jacobi"
+      ],
+      "category": "Rings and number theory",
+      "example": "check legendre(2, 7) == 1",
+      "name": "legendre",
+      "signature": "legendre(a, p)",
+      "summary": "The Legendre (Jacobi) symbol: 1 if a is a square mod p, -1 if not, 0 if p divides a."
+    },
+    {
+      "aliases": [],
+      "category": "Rings and number theory",
+      "example": "check mod(-1, 5) == 4",
+      "name": "mod",
+      "signature": "mod(a, n)",
+      "summary": "The remainder of a divided by n (never negative)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check sqrt(16) == 4",
+      "name": "sqrt",
+      "signature": "sqrt(x)",
+      "summary": "The square root (complex for negative x)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check exp(0) == 1",
+      "name": "exp",
+      "signature": "exp(x)",
+      "summary": "eˣ."
+    },
+    {
+      "aliases": [
+        "ln"
+      ],
+      "category": "Scalar functions",
+      "example": "check log(e) ~= 1",
+      "name": "log",
+      "signature": "log(x)",
+      "summary": "The natural logarithm."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check sin(pi/2) ~= 1",
+      "name": "sin",
+      "signature": "sin(x)",
+      "summary": "Sine (radians)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check cos(0) == 1",
+      "name": "cos",
+      "signature": "cos(x)",
+      "summary": "Cosine (radians)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check tan(pi/4) ~= 1",
+      "name": "tan",
+      "signature": "tan(x)",
+      "summary": "Tangent (radians)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check sec(0) == 1",
+      "name": "sec",
+      "signature": "sec(x)",
+      "summary": "Secant: 1 / cos(x)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check csc(pi/2) ~= 1",
+      "name": "csc",
+      "signature": "csc(x)",
+      "summary": "Cosecant: 1 / sin(x)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check cot(pi/4) ~= 1",
+      "name": "cot",
+      "signature": "cot(x)",
+      "summary": "Cotangent: cos(x) / sin(x)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check asin(1) ~= pi/2",
+      "name": "asin",
+      "signature": "asin(x)",
+      "summary": "Inverse sine."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check acos(1) == 0",
+      "name": "acos",
+      "signature": "acos(x)",
+      "summary": "Inverse cosine."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check atan(1) ~= pi/4",
+      "name": "atan",
+      "signature": "atan(x)",
+      "summary": "Inverse tangent."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check atan2(1, -1) ~= 3*pi/4",
+      "name": "atan2",
+      "signature": "atan2(y, x)",
+      "summary": "The angle of the point (x, y), from -π to π."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check sinh(0) == 0",
+      "name": "sinh",
+      "signature": "sinh(x)",
+      "summary": "Hyperbolic sine."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check cosh(0) == 1",
+      "name": "cosh",
+      "signature": "cosh(x)",
+      "summary": "Hyperbolic cosine."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check tanh(0) == 0",
+      "name": "tanh",
+      "signature": "tanh(x)",
+      "summary": "Hyperbolic tangent."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check abs(-3) == 3\ncheck abs(3 + 4i) == 5",
+      "name": "abs",
+      "signature": "abs(x)",
+      "summary": "Absolute value (the modulus, for complex numbers)."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check sign(-2.5) == -1",
+      "name": "sign",
+      "signature": "sign(x)",
+      "summary": "-1, 0 or 1."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check floor(2.7) == 2",
+      "name": "floor",
+      "signature": "floor(x)",
+      "summary": "Round down."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check ceil(2.1) == 3",
+      "name": "ceil",
+      "signature": "ceil(x)",
+      "summary": "Round up."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check min(3, 5) == 3",
+      "name": "min",
+      "signature": "min(a, b)",
+      "summary": "The smaller of two numbers."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check max(3, 5) == 5",
+      "name": "max",
+      "signature": "max(a, b)",
+      "summary": "The larger of two numbers."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check gamma(5) ~= 24",
+      "name": "gamma",
+      "signature": "gamma(x)",
+      "summary": "The gamma function: gamma(n) = (n - 1)!."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check re(3 + 4i) == 3",
+      "name": "re",
+      "signature": "re(z)",
+      "summary": "The real part of a complex number."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check im(3 + 4i) == 4",
+      "name": "im",
+      "signature": "im(z)",
+      "summary": "The imaginary part."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check conj(3 + 4i) == 3 - 4i",
+      "name": "conj",
+      "signature": "conj(z)",
+      "summary": "The complex conjugate."
+    },
+    {
+      "aliases": [],
+      "category": "Scalar functions",
+      "example": "check arg(i) ~= pi/2",
+      "name": "arg",
+      "signature": "arg(z)",
+      "summary": "The angle of z, from -π to π."
+    },
+    {
+      "aliases": [],
+      "category": "Constants",
+      "example": "check pi ~= 3.14159, tol=1e-5",
+      "name": "pi",
+      "signature": "pi",
+      "summary": "π (also written π)."
+    },
+    {
+      "aliases": [],
+      "category": "Constants",
+      "example": "check e ~= 2.71828, tol=1e-5",
+      "name": "e",
+      "signature": "e",
+      "summary": "Euler's number, 2.718…"
+    },
+    {
+      "aliases": [],
+      "category": "Constants",
+      "example": "check i^2 == -1",
+      "name": "i",
+      "signature": "i",
+      "summary": "The imaginary unit (also as a suffix: 3 + 4i)."
+    },
+    {
+      "aliases": [],
+      "category": "Constants",
+      "example": "check oo > 10^100",
+      "name": "oo",
+      "signature": "oo",
+      "summary": "Infinity."
+    },
+    {
+      "aliases": [
+        "false"
+      ],
+      "category": "Constants",
+      "example": "check true",
+      "name": "true",
+      "signature": "true, false",
+      "summary": "The two truth values."
+    },
+    {
+      "aliases": [
+        "RR",
+        "ZZ",
+        "QQ",
+        "NN"
+      ],
+      "category": "Constants",
+      "example": "h(z: CC) = z^2\ncheck h(i) == -1",
+      "name": "CC",
+      "signature": "CC",
+      "summary": "Number sets, for a function's domain: h(z: CC) is a complex function."
+    }
+  ]
+}

@@ -1378,3 +1378,17 @@
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* Built-in help on hover (th cells). */
+.th-hover {
+  max-width: 360px;
+  padding: 6px 10px;
+  font: 13px/1.45 var(--font-ui);
+  color: var(--ink-2);
+}
+.th-hover code {
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
