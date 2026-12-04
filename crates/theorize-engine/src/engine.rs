@@ -33,6 +33,7 @@ mod imports;
 pub mod ink;
 pub mod jupyter;
 pub mod lessons;
+pub mod libraries;
 mod python;
 pub mod quiz;
 pub mod sources;
@@ -300,6 +301,26 @@ impl Engine {
             .into(),
             ClientMsg::LessonsList {} => EngineMsg::Lessons {
                 courses: self.lessons()?,
+            }
+            .into(),
+            ClientMsg::LibrariesList {} => EngineMsg::Libraries {
+                libraries: self.libraries()?,
+            }
+            .into(),
+            ClientMsg::LibraryAdd { source, name } => EngineMsg::Libraries {
+                libraries: self.add_library(&source, name.as_deref())?,
+            }
+            .into(),
+            ClientMsg::LibrariesUpdate { name, locked } => EngineMsg::Libraries {
+                libraries: self.update_libraries(name.as_deref(), locked)?,
+            }
+            .into(),
+            ClientMsg::LibraryRemove { name } => EngineMsg::Libraries {
+                libraries: self.remove_library(&name)?,
+            }
+            .into(),
+            ClientMsg::LibraryAddPersonal { doc, overwrite } => EngineMsg::Libraries {
+                libraries: self.add_to_personal_library(&doc, overwrite)?,
             }
             .into(),
             ClientMsg::CourseSourcesList {} => EngineMsg::CourseSources {
@@ -1092,7 +1113,13 @@ impl Engine {
                 .collect();
             let mut stack = vec![imports::import_path(&st.ix.doc.path).to_owned()];
             let mut deps = BTreeSet::new();
-            let mut m = self.resolve_imports(&cell.source, &moved, &mut stack, &mut deps);
+            let mut m = self.resolve_imports(
+                &libraries::Root::Workspace,
+                &cell.source,
+                &moved,
+                &mut stack,
+                &mut deps,
+            );
             // An imported slider can't take a name another cell already defines.
             for ((path, _), r) in m.iter_mut() {
                 let Ok(imp) = r else { continue };

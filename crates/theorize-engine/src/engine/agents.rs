@@ -469,6 +469,7 @@ impl Engine {
             }
             let mut stack = vec![super::imports::import_path(path).to_owned()];
             env.imports = self.resolve_imports(
+                &super::libraries::Root::Workspace,
                 &cell.source,
                 &moved,
                 &mut stack,

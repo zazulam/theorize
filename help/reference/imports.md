@@ -1,7 +1,7 @@
 ---
 title: Using definitions from another scratchpad
-summary: Import functions, fields, groups and sliders from another scratchpad with `from lib/dynamics import F`, and your own Python modules from the workspace.
-keywords: [import, from, library, reuse, module, share, definitions, scratchpad, python import, slider copy]
+summary: Import functions, fields, groups and sliders from another scratchpad with `from lib/dynamics import F`, from libraries on GitHub, from your own library shared by all your workspaces, and your own Python modules.
+keywords: [import, from, library, libraries, reuse, module, share, definitions, scratchpad, python import, slider copy, github, my library]
 related: [reference/language, reference/functions]
 ---
 # Using definitions from another scratchpad
@@ -60,6 +60,51 @@ It is your scratchpad's own copy:
 A slider keeps its name, so it can't be renamed with `as`, and a name your scratchpad
 already defines can't be taken by an imported slider: rename one of them.
 
+## Libraries from GitHub or a folder
+
+Someone's collection of scratchpads (a GitHub repository, or a folder) can be added to a
+workspace as a library. Open **Libraries…** from the command bar (⌘K), give the source
+(`github:someone/dynamics-lib`, a github.com link, or a folder) and, if you like, the name
+to import it by; then:
+
+```text
+from dynamics/hopf import F
+```
+
+imports `F` from the library's `hopf.md`. The Libraries dialog lists each library's
+scratchpads with what they define; click one to copy its import line.
+
+- A library is pinned to the commit it was fetched at (recorded in `libraries.lock`) and
+  kept in `.theorize/libraries/`, apart from your scratchpads, so it can't be changed by
+  mistake. **Update** fetches the newest version, and the scratchpads that import from it
+  re-run.
+- Only native definitions are imported, so adding a library never runs its code on your
+  computer.
+- `theorize.toml` and `libraries.lock` say which libraries the workspace uses. Someone who
+  clones the workspace gets them with **Download missing** (or
+  `theorize library update --locked`), at the same commits.
+- Inside a library, scratchpads import each other by their paths in it.
+- From the terminal: `theorize library add github:someone/dynamics-lib --name dynamics`,
+  `theorize library update`, `theorize library remove dynamics`, `theorize library`.
+
+## Your library
+
+Your library is a folder of your own scratchpads that every workspace can import from,
+as `my/…`:
+
+```text
+from my/hopf import F
+```
+
+It lives in `~/Theorize Library` (set `THEORIZE_LIBRARY` to put it elsewhere). To add a
+scratchpad, run **Add this scratchpad to your library** from the command bar (or
+`theorize library mine hopf.md`): it is copied there, and `from my/hopf import …` works
+in any workspace. The folder is an ordinary workspace: open it in Theorize to edit what's
+in it. Scratchpads that import from it pick up changes the next time they run.
+
+A scratchpad that imports from `my/…` only works where that library is: to share it
+with someone, share the library too (as a GitHub repository they add as a library).
+
 ## Your own Python modules
 
 Python cells run with the workspace folder as their working directory, so Python files
@@ -70,5 +115,5 @@ import mytools                 # mytools.py at the top of the workspace
 from lib.fitting import fit    # lib/fitting.py
 ```
 
-Python keeps a module once it is imported: after editing `mytools.py`, run
-`importlib.reload(mytools)` (with `import importlib`) to pick up the change.
+Python keeps a module once it is imported: after editing `mytools.py`, run **Restart
+Python** from the command bar (or `importlib.reload(mytools)`) to pick up the change.

@@ -803,6 +803,22 @@
     {
       "type": "object",
       "properties": {
+        "libraries": {
+          "$ref": "#/$defs/Libraries"
+        },
+        "type": {
+          "type": "string",
+          "const": "libraries"
+        }
+      },
+      "required": [
+        "type",
+        "libraries"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "ink": {
           "$ref": "#/$defs/Ink"
         },
@@ -2636,6 +2652,94 @@
         "path",
         "title",
         "exercises"
+      ]
+    },
+    "Libraries": {
+      "description": "Scratchpads to import from beyond the workspace's own: installed libraries and yours.",
+      "type": "object",
+      "properties": {
+        "installed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryInfo"
+          }
+        },
+        "personal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryPad"
+          }
+        },
+        "personal_path": {
+          "description": "Your library's folder, imported from as `my/…`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "installed",
+        "personal_path",
+        "personal"
+      ]
+    },
+    "LibraryInfo": {
+      "description": "A library listed in `theorize.toml`, with what `libraries.lock` recorded for it.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "downloaded": {
+          "description": "False after a clone, until it is downloaded.",
+          "type": "boolean"
+        },
+        "fetched": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "How imports name it: `from <name>/hopf import F`.",
+          "type": "string"
+        },
+        "scratchpads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryPad"
+          }
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "downloaded",
+        "scratchpads"
+      ]
+    },
+    "LibraryPad": {
+      "description": "A scratchpad of a library: its import path and the names it defines.",
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "description": "As written after `from`: `dynamics/hopf`, `my/tools`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "names"
       ]
     },
     "MathSpan": {

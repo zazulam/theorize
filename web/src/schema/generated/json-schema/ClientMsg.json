@@ -418,6 +418,105 @@
       ]
     },
     {
+      "description": "Installed libraries and your own (`libraries`).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "libraries.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Add a library (`github:owner/repo[/dir][@ref]`, a github.com URL, or a folder),\nimported as `name/…` (default: the repository's or folder's name) (`libraries`).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "libraries.add"
+        }
+      },
+      "required": [
+        "type",
+        "source"
+      ]
+    },
+    {
+      "description": "Fetch libraries again (all, or one by name) (`libraries`). `locked`: download the\ncommits `libraries.lock` records, only for libraries missing on this computer.",
+      "type": "object",
+      "properties": {
+        "locked": {
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "libraries.update"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Stop using a library (`libraries`).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "libraries.remove"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ]
+    },
+    {
+      "description": "Copy a scratchpad into your library, as `my/<file name>` (`libraries`).",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "overwrite": {
+          "type": "boolean",
+          "default": false
+        },
+        "type": {
+          "type": "string",
+          "const": "libraries.add_personal"
+        }
+      },
+      "required": [
+        "type",
+        "doc"
+      ]
+    },
+    {
       "description": "An ink block's strokes (`ink`).",
       "type": "object",
       "properties": {
