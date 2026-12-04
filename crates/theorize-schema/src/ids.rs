@@ -118,6 +118,11 @@ id_type!(
     "f_"
 );
 id_type!(
+    /// Ink block (`ink_`): handwriting, stored as strokes in `ink/<id>.json`.
+    InkId,
+    "ink_"
+);
+id_type!(
     /// Host process (`h_`), new per process.
     HostId,
     "h_"

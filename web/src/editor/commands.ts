@@ -117,7 +117,25 @@ function block(text: string, cursorAt: string): Completion["apply"] {
   };
 }
 
-/** `/` on an empty line: Cell, View of…, Maths block, Figure, Claim, Heading, templates. */
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/** A new ULID-style id with a prefix (time, then randomness, in Crockford base 32). */
+export function newId(prefix: string): string {
+  let t = Date.now();
+  let time = "";
+  for (let i = 0; i < 10; i++) {
+    time = CROCKFORD[t % 32] + time;
+    t = Math.floor(t / 32);
+  }
+  const rand = crypto.getRandomValues(new Uint8Array(16));
+  return prefix + time + Array.from(rand, (b) => CROCKFORD[b % 32]).join("");
+}
+
+/** A new ink block, with its own id (made when chosen, not when the menu opens). */
+function inkBlock() {
+  return block(`::: ink {#${newId("ink_")} height=360}\n:::\n§`, "§") as (view: EditorView, c: Completion, from: number, to: number) => void;
+}
+
+/** `/` on an empty line: Cell, View of…, Maths block, Handwriting, Figure, Claim, Heading, templates. */
 export function insertMenu(ctx: CompletionContext): CompletionResult | null {
   const line = ctx.state.doc.lineAt(ctx.pos);
   const before = line.text.slice(0, ctx.pos - line.from);
@@ -133,6 +151,7 @@ export function insertMenu(ctx: CompletionContext): CompletionResult | null {
     { label: "Maths block", detail: "$$ … $$", type: "keyword", boost: 8, apply: block("$$\n§\n$$\n", "§") },
     { label: "Claim", detail: "th.check", type: "keyword", boost: 7, apply: block('```python\nth.check(§, label="")\n```\n', "§") },
     { label: "Heading", detail: "##", type: "keyword", boost: 6, apply: block("## §", "§") },
+    { label: "Handwriting", detail: "Apple Pencil, stylus or mouse", type: "keyword", boost: 5, apply: (view, c, from, to) => inkBlock()(view, c, from, to) },
     { label: "Figure", detail: "frozen view", type: "keyword", boost: 1, apply: block('::: figure {from=""}\n§\n:::\n', "§") },
   ];
   for (const o of objects) {

@@ -1283,3 +1283,62 @@
   font-size: 12px;
   gap: 4px;
 }
+
+/* Ink blocks (editor/ink.tsx): a sheet of paper in both themes, so ink reads the same
+   everywhere (and in exports and recognition). */
+.ink-block {
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ink-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ink-tools .grow {
+  flex: 1;
+}
+.ink-tools .icon-btn.on {
+  background: var(--rule);
+  color: var(--ink);
+}
+.ink-colours {
+  display: flex;
+  gap: 4px;
+  margin-left: 6px;
+}
+.ink-colour {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.ink-colour.on {
+  border-color: var(--ink);
+}
+.ink-paper {
+  position: relative;
+  background: #fbfaf6;
+  border: 1px solid #ddd8cc;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ink-paper.pen {
+  cursor: crosshair;
+}
+.ink-paper.eraser {
+  cursor: cell;
+}
+.ink-canvas {
+  display: block;
+  touch-action: none;
+}
+.ink-caption {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}

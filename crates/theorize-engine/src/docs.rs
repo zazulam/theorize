@@ -333,6 +333,30 @@ pub fn index(path: &str, text: &str) -> Indexed {
                         Block::Solution(note)
                     });
                 }
+                "ink" => {
+                    let id = match attrs.id.as_deref().map(theorize_schema::InkId::parse) {
+                        Some(Ok(id)) => id,
+                        _ => {
+                            diags.push(diag(
+                                Severity::Warning,
+                                "an ink block needs an id: `::: ink {#ink_…}`".into(),
+                                Some(range),
+                            ));
+                            theorize_schema::InkId::new()
+                        }
+                    };
+                    let height = attrs
+                        .get("height")
+                        .and_then(|h| h.parse::<u32>().ok())
+                        .unwrap_or(360)
+                        .clamp(60, 4000);
+                    blocks.push(Block::Ink(theorize_schema::document::InkBlock {
+                        id,
+                        height,
+                        caption: body.trim().to_owned(),
+                        range,
+                    }));
+                }
                 _ => {
                     let id = attrs
                         .id
@@ -525,7 +549,10 @@ fn parse_directive_open(line: &str) -> Option<(&str, &str)> {
         .split_once(|c: char| c.is_whitespace() || c == '{')
         .map(|(k, _)| (k, &rest[k.len()..]))
         .unwrap_or((rest, ""));
-    if !matches!(kind, "view" | "figure" | "exercise" | "hint" | "solution") {
+    if !matches!(
+        kind,
+        "view" | "figure" | "exercise" | "hint" | "solution" | "ink"
+    ) {
         return None;
     }
     let after = after.trim();
@@ -762,6 +789,7 @@ mod tests {
                 Block::Exercise(_) => "exercise",
                 Block::Hint(_) => "hint",
                 Block::Solution(_) => "solution",
+                Block::Ink(_) => "ink",
             })
             .collect();
         assert_eq!(

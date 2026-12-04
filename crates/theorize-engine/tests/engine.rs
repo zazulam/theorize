@@ -834,3 +834,68 @@ fn new_documents_get_one_front_matter() {
         "{after}"
     );
 }
+
+/// Ink blocks: parsed from the document, strokes saved beside it, drawn in exports.
+#[test]
+fn ink_blocks_save_and_export() {
+    use theorize_schema::document::{Block, Ink, InkStroke};
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = Workspace::init(tmp.path(), Some("ink")).unwrap();
+    std::fs::write(
+        tmp.path().join("notes.md"),
+        "# Notes\n\n::: ink {#ink_01JINKTEST000000000000000 height=240}\nThe chain rule\n:::\n",
+    )
+    .unwrap();
+    let mut e = Engine::open(ws).unwrap();
+    let doc = e
+        .open_document(&DocRef::Path {
+            path: "notes.md".into(),
+        })
+        .unwrap();
+    let block = e
+        .document(&doc)
+        .unwrap()
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Ink(k) => Some(k.clone()),
+            _ => None,
+        })
+        .expect("an ink block");
+    assert_eq!(block.height, 240);
+    assert_eq!(block.caption, "The chain rule");
+    assert!(e.ink(&block.id).unwrap().strokes.is_empty());
+
+    let ink = Ink {
+        v: 1,
+        strokes: vec![InkStroke {
+            color: "#1f2937".into(),
+            width: 3.0,
+            points: vec![[100.0, 100.0, 0.4], [180.0, 120.0, 0.8]],
+        }],
+    };
+    e.save_ink(&block.id, &ink).unwrap();
+    assert!(
+        tmp.path()
+            .join("ink/ink_01JINKTEST000000000000000.json")
+            .exists()
+    );
+    assert_eq!(e.ink(&block.id).unwrap(), ink);
+
+    let bad = Ink {
+        v: 1,
+        strokes: vec![InkStroke {
+            color: "red".into(),
+            width: 1.0,
+            points: vec![],
+        }],
+    };
+    assert!(e.save_ink(&block.id, &bad).is_err());
+
+    let out = e.export_html(&doc, &Default::default()).unwrap();
+    assert!(
+        out.contains(r#"<figure class="ink"><svg"#) && out.contains("#1f2937"),
+        "{out}"
+    );
+    assert!(out.contains("The chain rule"));
+}

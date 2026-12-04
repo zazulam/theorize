@@ -3,7 +3,8 @@ import type { CellBlock } from "./CellBlock";
 import type { ExerciseBlock } from "./ExerciseBlock";
 import type { ExerciseNote } from "./ExerciseNote";
 import type { FigureBlock } from "./FigureBlock";
+import type { InkBlock } from "./InkBlock";
 import type { ProseBlock } from "./ProseBlock";
 import type { ViewBlock } from "./ViewBlock";
 
-export type Block = { "kind": "prose" } & ProseBlock | { "kind": "cell" } & CellBlock | { "kind": "view" } & ViewBlock | { "kind": "figure" } & FigureBlock | { "kind": "exercise" } & ExerciseBlock | { "kind": "hint" } & ExerciseNote | { "kind": "solution" } & ExerciseNote;
+export type Block = { "kind": "prose" } & ProseBlock | { "kind": "cell" } & CellBlock | { "kind": "view" } & ViewBlock | { "kind": "figure" } & FigureBlock | { "kind": "exercise" } & ExerciseBlock | { "kind": "hint" } & ExerciseNote | { "kind": "solution" } & ExerciseNote | { "kind": "ink" } & InkBlock;
