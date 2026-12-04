@@ -159,6 +159,11 @@ impl HostProc {
                 hello["protocol"]
             )));
         }
+        // Interrupts and kills go to the interpreter itself. On Windows that isn't the
+        // process we started when python.exe is a venv launcher, so trust the hello's pid.
+        if let Some(pid) = hello["pid"].as_u64().filter(|&p| p > 0) {
+            h.info.pid = pid as u32;
+        }
         h.info.version = hello["version"].as_str().unwrap_or("?").to_owned();
         if let Some(e) = hello["executable"].as_str() {
             h.info.executable = e.to_owned();

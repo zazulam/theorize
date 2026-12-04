@@ -113,6 +113,9 @@ class Host:
                 "language": "python",
                 "version": platform.python_version(),
                 "executable": sys.executable,
+                # Not always the pid the engine started: on Windows a venv's python.exe is
+                # a launcher that runs the real interpreter as a child process.
+                "pid": os.getpid(),
                 "capabilities": {"backends": backends()},
             }
         )
