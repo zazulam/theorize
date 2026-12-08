@@ -57,9 +57,9 @@ test("add a library from a folder, import from it, and fill your own library", a
   page.once("dialog", (d) => void d.accept());
   await allow.click(); // it turns on once the engine has saved it
   await expect(allow).toBeChecked();
-  expect(
-    fs.readFileSync(path.join(eng.dir, "theorize.toml"), "utf8"),
-  ).toContain("python = true");
+  await expect
+    .poll(() => fs.readFileSync(path.join(eng.dir, "theorize.toml"), "utf8"))
+    .toContain("python = true");
 
   await dialog
     .getByRole("button", { name: "Add this scratchpad to your library" })
