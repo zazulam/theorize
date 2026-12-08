@@ -227,6 +227,39 @@ export function onTextChange(l: TextListener) {
   return () => textListeners.delete(l);
 }
 
+// Streamed output arrives in many small pieces (a print in a loop): apply them once per
+// frame rather than re-rendering the scratchpad for each.
+let pending: { doc: DocId; cell: CellId; output: CellOutput }[] = [];
+let frame: number | null = null;
+
+function queueOutput(doc: DocId, cell: CellId, output: CellOutput) {
+  pending.push({ doc, cell, output });
+  frame ??= requestAnimationFrame(flushOutputs);
+}
+
+function flushOutputs() {
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
+  if (!pending.length) return;
+  const batch = pending;
+  pending = [];
+  const byDoc = new Map<DocId, Map<CellId, CellOutput[]>>();
+  for (const p of batch) {
+    const cells = byDoc.get(p.doc) ?? new Map<CellId, CellOutput[]>();
+    byDoc.set(p.doc, cells);
+    cells.set(p.cell, [...(cells.get(p.cell) ?? []), p.output]);
+  }
+  for (const [doc, cells] of byDoc)
+    patchDoc(doc, (d) => {
+      const next = { ...d.cells };
+      for (const [cell, outs] of cells) {
+        const c = next[cell] ?? { status: "running" as ExecStatus, outputs: [] };
+        next[cell] = { ...c, outputs: [...c.outputs, ...outs] };
+      }
+      return { cells: next };
+    });
+}
+
 export function handleEvent(m: EngineMsg) {
   agentHook?.(m);
   switch (m.type) {
@@ -243,6 +276,7 @@ export function handleEvent(m: EngineMsg) {
       patchDoc(m.doc, () => ({ diagnostics: m.diagnostics }));
       break;
     case "cell.status":
+      flushOutputs();
       patchDoc(m.doc, (d) => ({
         cells: {
           ...d.cells,
@@ -251,12 +285,10 @@ export function handleEvent(m: EngineMsg) {
       }));
       break;
     case "cell.output":
-      patchDoc(m.doc, (d) => {
-        const c = d.cells[m.cell] ?? { status: "running" as ExecStatus, outputs: [] };
-        return { cells: { ...d.cells, [m.cell]: { ...c, outputs: [...c.outputs, m.output] } } };
-      });
+      queueOutput(m.doc, m.cell, m.output);
       break;
     case "cell.done":
+      flushOutputs();
       patchDoc(m.doc, (d) => ({
         cells: { ...d.cells, [m.execution.cell]: { status: m.execution.status, outputs: m.execution.outputs, execution: m.execution } },
       }));

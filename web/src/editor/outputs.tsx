@@ -88,13 +88,20 @@ export function CellOutputs({
   );
   const myParams = useMemo(() => Object.values(params ?? {}).filter((p) => p.owner.cell === cell), [params, cell]);
   const secret = useClaimMask(doc, exercise);
+  // While the cell re-runs, keep showing what it showed last (dimmed) until new output
+  // arrives: clearing it at once collapses the block and the page jumps, then regrows.
+  const shown = useRef<CellOutput[]>(EMPTY);
+  const running = st?.status === "running" || st?.status === "queued";
+  const fresh = st?.outputs ?? EMPTY;
+  const held = running && !fresh.length && shown.current.length > 0;
+  const outputs = held ? shown.current : fresh;
+  if (!running || fresh.length) shown.current = fresh;
   if (hide) return null;
-  const outputs = st?.outputs ?? EMPTY;
   const paramNames = new Set(myParams.map((p) => p.name));
   const chips = mine.filter((o) => !o.names.every((n) => paramNames.has(n)));
   if (!outputs.length && !chips.length && !myParams.length) return empty;
   return (
-    <div className={`cell-out ${stale ? "stale" : ""}`} data-cell={cell}>
+    <div className={`cell-out ${stale || held ? "stale" : ""}`} data-cell={cell}>
       {(chips.length > 0 || myParams.length > 0) && (
         <div className="out-chips">
           {chips.map((o) => (
