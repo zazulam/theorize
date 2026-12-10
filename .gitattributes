@@ -1,0 +1,2 @@
+# Byte offsets in the golden file assume LF line endings on every platform.
+crates/theorize-engine/tests/fixtures/** text eol=lf
