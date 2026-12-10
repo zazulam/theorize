@@ -6,7 +6,7 @@ target := "target"
 test:
     cargo test --workspace
     target/test-python/bin/python -m unittest discover -s python/tests
-    cd web && npx tsc -b --noEmit
+    cd web && npm run typecheck && npm test
 
 # Add torch to the test Python, so the torch tests run too.
 test-torch:

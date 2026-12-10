@@ -53,9 +53,77 @@ jobs:
           uv pip install --quiet --python "$PY" numpy sympy
           echo "THEORIZE_TEST_PYTHON=$PY" >> "$GITHUB_ENV"
 
+      - name: Formatting and lints
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+
       - name: Rust tests
         run: cargo test --workspace
 
       - name: Python tests
         shell: pwsh
         run: '& $env:THEORIZE_TEST_PYTHON -m unittest discover -s python/tests'
+
+  # The web UI: types, unit tests (Vitest), and the core flows in Chrome (Playwright)
+  # against a real engine.
+  web:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+
+      - name: Web UI dependencies
+        working-directory: web
+        run: npm ci
+
+      # Explore's WebAssembly; the UI's types import its bindings.
+      - name: WebAssembly bindings
+        working-directory: web
+        run: npm run wasm
+
+      - name: Types
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Unit tests
+        working-directory: web
+        run: npm test
+
+      - name: Engine and test Python for the browser tests
+        run: |
+          cargo build -p theorize-cli
+          uv venv --quiet --python 3.12 "$RUNNER_TEMP/test-python"
+          uv pip install --quiet --python "$RUNNER_TEMP/test-python/bin/python" numpy sympy
+          echo "THEORIZE_TEST_PYTHON=$RUNNER_TEMP/test-python/bin/python" >> "$GITHUB_ENV"
+
+      - name: Browser tests
+        working-directory: web
+        run: npx playwright test
+
+      - name: Browser test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: web/test-results
+          retention-days: 7

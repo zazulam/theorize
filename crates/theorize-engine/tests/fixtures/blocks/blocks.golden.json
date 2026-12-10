@@ -1,0 +1,178 @@
+{
+  "basics.md": {
+    "cells": [
+      {
+        "lang": "th",
+        "range": [
+          115,
+          221
+        ],
+        "source": [
+          163,
+          217
+        ]
+      },
+      {
+        "lang": "python",
+        "range": [
+          222,
+          308
+        ],
+        "source": [
+          272,
+          304
+        ]
+      }
+    ],
+    "directives": [
+      {
+        "kind": "view",
+        "range": [
+          346,
+          424
+        ]
+      }
+    ]
+  },
+  "fences.md": {
+    "cells": [
+      {
+        "lang": "th",
+        "range": [
+          10,
+          55
+        ],
+        "source": [
+          45,
+          51
+        ]
+      },
+      {
+        "lang": "python",
+        "range": [
+          56,
+          139
+        ],
+        "source": [
+          96,
+          134
+        ]
+      },
+      {
+        "lang": "th",
+        "range": [
+          140,
+          194
+        ],
+        "source": [
+          178,
+          187
+        ]
+      },
+      {
+        "lang": "th",
+        "range": [
+          251,
+          324
+        ],
+        "source": [
+          314,
+          320
+        ]
+      }
+    ],
+    "directives": []
+  },
+  "lesson.md": {
+    "cells": [
+      {
+        "lang": "th",
+        "range": [
+          73,
+          131
+        ],
+        "source": [
+          119,
+          127
+        ]
+      },
+      {
+        "lang": "th",
+        "range": [
+          132,
+          210
+        ],
+        "source": [
+          187,
+          206
+        ]
+      }
+    ],
+    "directives": [
+      {
+        "kind": "exercise",
+        "range": [
+          10,
+          72
+        ]
+      },
+      {
+        "kind": "hint",
+        "range": [
+          211,
+          247
+        ]
+      },
+      {
+        "kind": "solution",
+        "range": [
+          248,
+          281
+        ]
+      },
+      {
+        "kind": "ink",
+        "range": [
+          282,
+          337
+        ]
+      }
+    ]
+  },
+  "unclosed.md": {
+    "cells": [],
+    "directives": [
+      {
+        "kind": "view",
+        "range": [
+          12,
+          118
+        ]
+      }
+    ]
+  },
+  "unicode.md": {
+    "cells": [
+      {
+        "lang": "th",
+        "range": [
+          69,
+          153
+        ],
+        "source": [
+          118,
+          149
+        ]
+      }
+    ],
+    "directives": [
+      {
+        "kind": "figure",
+        "range": [
+          177,
+          281
+        ]
+      }
+    ]
+  }
+}
