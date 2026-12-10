@@ -4882,6 +4882,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
  "theorize-agents",
  "theorize-engine",
  "theorize-schema",

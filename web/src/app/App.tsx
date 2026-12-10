@@ -25,6 +25,13 @@ export function App() {
     );
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (q.has("gallery")) return <Gallery />;
+  // Leave the workspace: the app forgets it (and stops its agents), so a reload shows
+  // the launcher rather than the workspace again.
+  const leave = async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("engine_close").catch(() => {});
+    setRoute({ kind: "launcher" });
+  };
   const open = async (root: string) => {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("engine_open", { path: root });
@@ -33,7 +40,7 @@ export function App() {
   return (
     <Suspense fallback={null}>
       {route.kind === "launcher" && <Launcher onOpen={open} onExplore={() => setRoute({ kind: "explore" })} />}
-      {route.kind === "workspace" && <Workspace onDisconnect={inTauri() ? () => setRoute({ kind: "launcher" }) : undefined} />}
+      {route.kind === "workspace" && <Workspace onDisconnect={inTauri() ? () => void leave() : undefined} />}
       {route.kind === "explore" && <Explore onBack={inTauri() ? () => setRoute({ kind: "launcher" }) : undefined} />}
     </Suspense>
   );
