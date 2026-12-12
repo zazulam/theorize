@@ -35,10 +35,33 @@ pub fn stmt_to_latex(stmt: &Stmt) -> String {
                 tex(body)
             )
         }
-        Stmt::Check { expr, label, .. } => match label {
-            Some(l) => format!("{} \\quad \\text{{({})}}", tex(expr), escape_text(l)),
-            None => tex(expr),
-        },
+        Stmt::Check {
+            expr,
+            label,
+            over,
+            assume,
+            ..
+        } => {
+            let mut out = if *assume {
+                format!("\\text{{assume }} {}", tex(expr))
+            } else {
+                tex(expr)
+            };
+            if let Some(o) = over {
+                out += &format!(
+                    " \\quad \\text{{for }} {} \\in {}",
+                    ident_tex(&o.var),
+                    tex(&o.list)
+                );
+                if let Some(f) = &o.filter {
+                    out += &format!(" \\text{{ with }} {}", tex(f));
+                }
+            }
+            if let Some(l) = label {
+                out += &format!(" \\quad \\text{{({})}}", escape_text(l));
+            }
+            out
+        }
         Stmt::Import { path, names, .. } => {
             let ns: Vec<String> = names
                 .iter()

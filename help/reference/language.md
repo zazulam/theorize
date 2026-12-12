@@ -1,7 +1,7 @@
 ---
 title: The language of native cells
 summary: How to write a native (th) cell: names, sliders, functions, vector fields, maps, claims and operators, with examples you can run.
-keywords: [th, syntax, language, native, cell, define, function, claim, check, operator, slider, param, map, vector field]
+keywords: [th, syntax, language, native, cell, define, function, claim, check, assume, assumption, family, for, counterexample, slack, operator, slider, param, map, vector field]
 related: [reference/functions, reference/imports]
 ---
 # The language of native cells
@@ -94,6 +94,36 @@ A = mat(2, 1; 1, 2)
 check eig(A) == (3, 1) "eigenvalues"
 check det(A) > 0
 check sqrt(2) ~= 1.41421, tol=1e-5
+```
+
+### Over a family
+
+Add `for x in …` to check a claim for every member of a family: a list such as
+`(1, 2, 3)`, the integers `ints(a, b)`, every small group `groups(n)`, or the elements
+of a group. Add `if …` to keep only the members that meet a condition. The claim holds
+if it holds for each member kept; if it fails, the claims list names the first member
+it fails for (families list their small members first, so that's the smallest
+counterexample). A bound (`<`, `<=`, `>`, `>=`) also shows its **slack**, how far it
+was from failing, and the members where it's tight.
+
+```th
+check order(center(G)) >= 1 for G in groups(12) "the centre is never empty"
+check classes(G) == order(G) for G in groups(15) if abelian(G)
+check order(g) <= 4 for g in D(4)
+check n^2 - n + 41 > 0 for n in ints(1, 50)
+```
+
+### Assumptions
+
+`assume` states what makes this an example of what you're checking. If it holds, it's
+shown with a ✓ like a claim. If it doesn't, it's marked **not an example** (–), and so
+is every claim after it in the cell: they're about something that doesn't meet the
+assumption, so they neither pass nor fail. A claim over a family uses `if …` instead.
+
+```th
+A = mat(2, 4; 1, 2)
+assume det(A) == 0 "A is singular"
+check rank(A) < 2
 ```
 
 ## Groups

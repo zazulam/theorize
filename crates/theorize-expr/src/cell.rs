@@ -68,12 +68,16 @@ pub enum Stmt {
         discrete: bool,
         span: Range<usize>,
     },
-    /// `check expr`, with keyword options such as `tol=1e-6` and an optional
-    /// trailing string label.
+    /// `check expr`, with keyword options such as `tol=1e-6`, an optional family
+    /// (`for G in groups(8) if abelian(G)`) and an optional trailing string label.
+    /// `assume expr` is the same with `assume` set: when it is false, the claims
+    /// after it describe something that isn't an example.
     Check {
         expr: Node,
         label: Option<String>,
         kwargs: Vec<(String, Node)>,
+        over: Option<Over>,
+        assume: bool,
         span: Range<usize>,
     },
     /// `from lib/dynamics import F, hopf as H`: definitions from another
@@ -84,6 +88,14 @@ pub enum Stmt {
         names: Vec<(String, String)>,
         span: Range<usize>,
     },
+}
+
+/// The family a claim runs over: `for var in list if filter`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Over {
+    pub var: String,
+    pub list: Node,
+    pub filter: Option<Node>,
 }
 
 impl Stmt {
@@ -128,10 +140,20 @@ pub fn free_names(stmt: &Stmt) -> BTreeSet<String> {
             let bound = params.iter().map(|p| p.0.clone()).collect();
             collect(body, &bound, &mut out);
         }
-        Stmt::Check { expr, kwargs, .. } => {
-            collect(expr, &BTreeSet::new(), &mut out);
+        Stmt::Check {
+            expr, kwargs, over, ..
+        } => {
+            let mut bound = BTreeSet::new();
+            if let Some(o) = over {
+                collect(&o.list, &BTreeSet::new(), &mut out);
+                bound.insert(o.var.clone());
+                if let Some(f) = &o.filter {
+                    collect(f, &bound, &mut out);
+                }
+            }
+            collect(expr, &bound, &mut out);
             for (_, v) in kwargs {
-                collect(v, &BTreeSet::new(), &mut out);
+                collect(v, &bound, &mut out);
             }
         }
         Stmt::Import { .. } => {}
@@ -406,7 +428,8 @@ fn parse_stmt(toks: &[Token], span: Range<usize>) -> Result<Stmt, ParseError> {
         }
         _ => {}
     }
-    if name == "check" {
+    if name == "check" || name == "assume" {
+        let assume = name == "assume";
         let mut p = Parser::new(toks, 1, &ParseOptions::cell(&[]));
         let expr = p.expr()?;
         let mut kwargs = Vec::new();
@@ -422,6 +445,41 @@ fn parse_stmt(toks: &[Token], span: Range<usize>) -> Result<Stmt, ParseError> {
             p.expect(K::Eq)?;
             kwargs.push((key.clone(), p.expr()?));
         }
+        let over = if p.at(&K::Ident("for".into())) {
+            let kw = p.next().span.clone();
+            if assume {
+                return Err(ParseError::new(
+                    "An assumption is about one example; to pick members of a family, \
+                     write check … for x in … if …",
+                    kw,
+                ));
+            }
+            let t = p.next();
+            let K::Ident(var) = &t.kind else {
+                return Err(ParseError::new(
+                    "Expected a name after “for”: check … for G in groups(8)",
+                    t.span.clone(),
+                ));
+            };
+            let var = var.clone();
+            let t = p.next();
+            if !matches!(&t.kind, K::Ident(s) if s == "in") {
+                return Err(ParseError::new(
+                    "Expected “in” and a list: check … for G in groups(8)",
+                    t.span.clone(),
+                ));
+            }
+            let list = p.expr()?;
+            let filter = if p.at(&K::Ident("if".into())) {
+                p.next();
+                Some(p.expr()?)
+            } else {
+                None
+            };
+            Some(Over { var, list, filter })
+        } else {
+            None
+        };
         let label = match &p.peek().kind {
             K::Str(s) => {
                 let s = s.clone();
@@ -435,6 +493,8 @@ fn parse_stmt(toks: &[Token], span: Range<usize>) -> Result<Stmt, ParseError> {
             expr,
             label,
             kwargs,
+            over,
+            assume,
             span,
         });
     }
@@ -443,7 +503,7 @@ fn parse_stmt(toks: &[Token], span: Range<usize>) -> Result<Stmt, ParseError> {
 
 fn not_a_statement(t: &Token) -> ParseError {
     ParseError::new(
-        "A line must be a definition (x = …, f(x) = …, f(n) := …) or a check (check …)",
+        "A line must be a definition (x = …, f(x) = …, f(n) := …), a claim (check …) or an assumption (assume …)",
         t.span.clone(),
     )
 }

@@ -1099,3 +1099,56 @@ fn parse_cell_imports() {
         assert!(!diags.is_empty(), "{bad} should not parse");
     }
 }
+
+#[test]
+fn claims_over_a_family_and_assumptions_parse() {
+    let src = "check abelian(G) for G in groups(8) if order(G) == 8 \"eights\"\nassume det(A) == 0\ncheck x y > 0 for x in ints(1, 3)";
+    let (stmts, diags) = parse_cell(src);
+    assert!(diags.is_empty(), "{diags:?}");
+    let Stmt::Check {
+        over: Some(o),
+        assume: false,
+        label,
+        ..
+    } = &stmts[0]
+    else {
+        panic!("{:?}", stmts[0])
+    };
+    assert_eq!(o.var, "G");
+    assert!(o.filter.is_some());
+    assert_eq!(label.as_deref(), Some("eights"));
+    assert!(matches!(
+        &stmts[1],
+        Stmt::Check {
+            assume: true,
+            over: None,
+            ..
+        }
+    ));
+    // `for` ends the claim even after implicit multiplication; the member isn't a read.
+    let reads = free_names(&stmts[2]);
+    assert!(
+        reads.contains("y") && !reads.contains("x") && !reads.contains("for"),
+        "{reads:?}"
+    );
+    assert!(
+        free_names(&stmts[0]).is_empty(),
+        "{:?}",
+        free_names(&stmts[0])
+    );
+
+    let (_, diags) = parse_cell("assume x > 0 for x in ints(1, 3)");
+    assert!(
+        diags[0]
+            .message
+            .contains("An assumption is about one example"),
+        "{diags:?}"
+    );
+    let (_, diags) = parse_cell("check x > 0 for x ints(1, 3)");
+    assert!(diags[0].message.contains("Expected “in”"), "{diags:?}");
+    let (_, diags) = parse_cell("check x > 0 for 3 in ints(1, 3)");
+    assert!(diags[0].message.contains("Expected a name"), "{diags:?}");
+    // `assume` is still an ordinary name to define.
+    let (stmts, diags) = parse_cell("assume = 3");
+    assert!(diags.is_empty() && matches!(&stmts[0], Stmt::Bind { .. }));
+}

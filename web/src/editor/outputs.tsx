@@ -183,13 +183,22 @@ export function claimGlyph(status: Check["status"] | "running", size = 14) {
   if (status === "pass") return <CheckIcon size={size} strokeWidth={2} className="pass" aria-label="passes" />;
   if (status === "fail") return <X size={size} strokeWidth={2} className="fail" aria-label="fails" />;
   if (status === "error") return <AlertTriangle size={size - 1} strokeWidth={2} className="warn" aria-label="error" />;
+  if (status === "unmet")
+    return (
+      <span className="claim-stale" aria-label="not an example">
+        –
+      </span>
+    );
   return <span className="claim-stale" aria-label="stale">○</span>;
 }
 
 /** A claim: its label and status, then the values compared. An exercise's check shows no
  *  values before its solution is shown, and in a quiz no status before it's marked. */
-function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
+export function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
   const approx = c.tol !== null || /~=|approx/.test(c.expr);
+  // The comparison the claim makes, to show between its two sides.
+  const rel = approx ? "≈" : (/(<=|>=|!=|<|>)/.exec(c.expr)?.[1] ?? "=");
+  const sym: Record<string, string> = { "<=": "≤", ">=": "≥", "!=": "≠", "<": "<", ">": ">", "=": "=", "≈": "≈" };
   const parts: string[] = [];
   if (secret.status)
     return (
@@ -208,7 +217,7 @@ function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
         {c.status === "error" && c.message && <span className="claim-msg">{c.message}</span>}
       </div>
     );
-  if (c.lhs !== null && c.rhs !== null) parts.push(`${c.lhs} ${approx ? "≈" : "="} ${c.rhs}`);
+  if (c.lhs !== null && c.rhs !== null) parts.push(`${c.lhs} ${sym[rel]} ${c.rhs}`);
   if (c.err !== null && c.tol !== null) parts.push(`err ${fmtNum(c.err)}`);
   if (c.tol !== null) parts.push(`tol ${fmtNum(c.tol)}`);
   return (
@@ -216,7 +225,7 @@ function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
       {claimGlyph(c.status)}
       <span className="claim-label">{c.label || c.expr}</span>
       {parts.length > 0 && <span className="claim-detail mono">{parts.join(" · ")}</span>}
-      {c.message && c.status !== "pass" && <span className="claim-msg">{c.message}</span>}
+      {c.message && <span className="claim-msg">{c.message}</span>}
     </div>
   );
 }

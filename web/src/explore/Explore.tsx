@@ -250,8 +250,8 @@ export function Explore({ onBack, onOpenAsScratchpad }: ExploreProps) {
           {run && run.checks.length > 0 && (
             <div className="insp-card card">
               {run.checks.map((c) => (
-                <div key={c.label} className={c.status === "pass" ? "pass" : "fail"}>
-                  {c.status === "pass" ? "✓" : "✗"} {c.label}
+                <div key={c.label} className={c.status === "pass" ? "pass" : c.status === "unmet" ? "faint" : "fail"}>
+                  {c.status === "pass" ? "✓" : c.status === "unmet" ? "–" : "✗"} {c.label}
                 </div>
               ))}
             </div>

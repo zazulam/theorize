@@ -852,13 +852,21 @@ fn real_main() -> Result<ExitCode> {
                 }
                 for c in checks {
                     total += 1;
+                    // Not an example: neither passing nor failing.
+                    let unmet = c.status == CheckStatus::Unmet;
                     let ok = c.status == CheckStatus::Pass;
-                    if !ok {
+                    if !ok && !unmet {
                         failed += 1;
                     }
                     println!(
                         "  {} {}{}",
-                        if ok { "✓" } else { "✗" },
+                        if ok {
+                            "✓"
+                        } else if unmet {
+                            "–"
+                        } else {
+                            "✗"
+                        },
                         c.label,
                         c.message.map(|m| format!(" — {m}")).unwrap_or_default()
                     );
@@ -957,7 +965,7 @@ fn exit_for(engine: &Engine, id: &theorize_schema::DocId, status: RunStatus) -> 
     let failing = engine
         .checks(id)
         .iter()
-        .any(|c| c.status != CheckStatus::Pass);
+        .any(|c| !matches!(c.status, CheckStatus::Pass | CheckStatus::Unmet));
     if status == RunStatus::Ok && !failing {
         ExitCode::SUCCESS
     } else {
@@ -1028,6 +1036,7 @@ fn print_summary(
                 CheckStatus::Fail => "✗",
                 CheckStatus::Error => "!",
                 CheckStatus::Stale => "~",
+                CheckStatus::Unmet => "–",
             };
             let detail = match (&c.lhs, &c.rhs) {
                 (Some(l), Some(r)) => format!("  ({l} vs {r})"),

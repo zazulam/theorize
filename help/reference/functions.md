@@ -47,6 +47,26 @@ Text in lower case, trimmed (for comparing answers).
 check lower(" Abelian ") == "abelian"
 ```
 
+## Families
+
+### `groups(n)`
+
+Every group of order at most n (up to 15), one of each up to isomorphism, smallest first: a family to check a claim over.
+
+```th
+check order(center(G)) >= 1 for G in groups(8)
+check abelian(G) for G in groups(15) if order(G) == 9
+```
+
+### `ints(a, b)`
+
+The integers from a to b, both included: a family to check a claim over.
+
+```th
+check n^2 - n + 41 > 0 for n in ints(1, 40)
+check isprime(n^2 - n + 41) for n in ints(1, 40)
+```
+
 ## Calculus
 
 ### `d(f, x)`

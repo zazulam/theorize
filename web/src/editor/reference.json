@@ -1,6 +1,7 @@
 {
   "categories": [
     "Values and sliders",
+    "Families",
     "Calculus",
     "Linear algebra",
     "Random matrices and data",
@@ -10,6 +11,22 @@
     "Constants"
   ],
   "entries": [
+    {
+      "aliases": [],
+      "category": "Families",
+      "example": "check order(center(G)) >= 1 for G in groups(8)\ncheck abelian(G) for G in groups(15) if order(G) == 9",
+      "name": "groups",
+      "signature": "groups(n)",
+      "summary": "Every group of order at most n (up to 15), one of each up to isomorphism, smallest first: a family to check a claim over."
+    },
+    {
+      "aliases": [],
+      "category": "Families",
+      "example": "check n^2 - n + 41 > 0 for n in ints(1, 40)\ncheck isprime(n^2 - n + 41) for n in ints(1, 40)",
+      "name": "ints",
+      "signature": "ints(a, b)",
+      "summary": "The integers from a to b, both included: a family to check a claim over."
+    },
     {
       "aliases": [],
       "category": "Values and sliders",

@@ -21,6 +21,7 @@ pub struct Entry {
 
 pub const CATEGORIES: &[&str] = &[
     "Values and sliders",
+    "Families",
     "Calculus",
     "Linear algebra",
     "Random matrices and data",
@@ -49,6 +50,7 @@ const fn e(
 }
 
 const V: &str = "Values and sliders";
+const FAM: &str = "Families";
 const CAL: &str = "Calculus";
 const LA: &str = "Linear algebra";
 const RND: &str = "Random matrices and data";
@@ -58,6 +60,22 @@ const SC: &str = "Scalar functions";
 const K: &str = "Constants";
 
 pub const ENTRIES: &[Entry] = &[
+    e(
+        "groups",
+        &[],
+        "groups(n)",
+        FAM,
+        "Every group of order at most n (up to 15), one of each up to isomorphism, smallest first: a family to check a claim over.",
+        "check order(center(G)) >= 1 for G in groups(8)\ncheck abelian(G) for G in groups(15) if order(G) == 9",
+    ),
+    e(
+        "ints",
+        &[],
+        "ints(a, b)",
+        FAM,
+        "The integers from a to b, both included: a family to check a claim over.",
+        "check n^2 - n + 41 > 0 for n in ints(1, 40)\ncheck isprime(n^2 - n + 41) for n in ints(1, 40)",
+    ),
     // values and sliders
     e(
         "param",

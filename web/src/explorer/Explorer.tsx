@@ -274,14 +274,16 @@ function Claims() {
   );
   const marked = all.filter(({ mask }) => !mask.status);
   const pass = marked.filter(({ c }) => c.status === "pass").length;
+  // Failing or erroring; a claim about something that isn't an example (or not yet run) is neither.
+  const bad = marked.filter(({ c }) => c.status === "fail" || c.status === "error").length;
   return (
     <Section
       title="Claims"
-      extra={marked.length > 0 && <span className={pass === marked.length ? "pass small" : "fail small"}>{pass === marked.length ? `${pass} ✓` : `${marked.length - pass} ✗`}</span>}
+      extra={marked.length > 0 && <span className={bad === 0 ? "pass small" : "fail small"}>{bad === 0 ? `${pass} ✓` : `${bad} ✗`}</span>}
     >
       {all.length === 0 && <div className="faint small pad">Write th.check(...) or `check …` to track a claim.</div>}
       {all.map(({ c, d, mask }) => {
-        const glyph = mask.status ? "·" : c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "error" ? "⚠" : "○";
+        const glyph = mask.status ? "·" : c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "error" ? "⚠" : c.status === "unmet" ? "–" : "○";
         const cls = mask.status ? "faint" : c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : c.status === "error" ? "warn" : "faint";
         const failedAt = d.failedAt[c.id];
         const secret = mask.values;
@@ -295,7 +297,7 @@ function Claims() {
             <span className={cls}>{glyph}</span>
             <span className="claim-text">
               <span>{c.label}</span>
-              {c.status !== "pass" && c.message && !secret && <span className="faint small trunc">{c.message}</span>}
+              {c.message && !secret && <span className="faint small trunc">{c.message}</span>}
               {failedAt && c.status === "pass" && !mask.status && <span className="warn small">failed at {failedAt}</span>}
             </span>
             <span className="faint small">{d.doc.path.split("/").pop()?.replace(".md", "")}</span>

@@ -1897,12 +1897,21 @@
       "type": "string"
     },
     "CheckStatus": {
-      "type": "string",
-      "enum": [
-        "pass",
-        "fail",
-        "error",
-        "stale"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail",
+            "error",
+            "stale"
+          ]
+        },
+        {
+          "description": "Not an example: an `assume` before it doesn't hold, or no member of its family\nmeets its condition. Neither passing nor failing.",
+          "type": "string",
+          "const": "unmet"
+        }
       ]
     },
     "Confidence": {

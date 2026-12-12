@@ -257,6 +257,7 @@ function ClaimCell({ c }: { c: ManifestCheck | null }) {
   if (c.status === "pass") return <span className="pass">✓</span>;
   if (c.status === "fail") return <span className="fail">✗</span>;
   if (c.status === "error") return <span className="warn">⚠</span>;
+  if (c.status === "unmet") return <span className="faint" title="not an example">–</span>;
   return <span className="faint">○</span>;
 }
 
