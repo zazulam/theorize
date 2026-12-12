@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Document } from "../schema/generated/ts/Document";
 import type { EngineMsg } from "../schema/generated/ts/EngineMsg";
 import { handleEvent, useApp } from "../engine/store";
-import { CellOutputs } from "./outputs";
+import type { Check } from "../schema/generated/ts/Check";
+import { CellOutputs, ClaimLine } from "./outputs";
 
 const DOC = "d_out";
 const CELL = "c_out";
@@ -58,5 +59,31 @@ describe("CellOutputs while a cell re-runs", () => {
     const { container } = render(<CellOutputs doc={DOC} cell={CELL} stale={false} />);
     done("a", "b", "c");
     expect(container.textContent).toContain("abc");
+  });
+});
+
+describe("ClaimLine", () => {
+  const claim = (over: Partial<Check>): Check =>
+    ({ id: "k", doc: DOC, cell: CELL, label: "c", expr: "a == b", status: "pass", lhs: null, rhs: null, err: null, tol: null, run: null, message: null, ...over }) as Check;
+  const open = { status: false, values: false };
+
+  it("shows the comparison a claim makes between its sides", () => {
+    const shown = (expr: string, tol: number | null = null) =>
+      render(<ClaimLine c={claim({ expr, lhs: "1", rhs: "2", tol })} secret={open} />).container.querySelector(".claim-detail")!.textContent;
+    expect(shown("x <= y")).toBe("1 ≤ 2");
+    expect(shown("x >= y")).toBe("1 ≥ 2");
+    expect(shown("x != y")).toBe("1 ≠ 2");
+    expect(shown("x < y")).toBe("1 < 2");
+    expect(shown("x == y")).toBe("1 = 2");
+    expect(shown("x ~= y")).toBe("1 ≈ 2");
+    expect(shown("x == y", 1e-6)).toContain("1 ≈ 2");
+  });
+
+  it("shows a passing claim's message, and marks a claim about something that isn't an example", () => {
+    const { container } = render(<ClaimLine c={claim({ message: "Holds for all 24" })} secret={open} />);
+    expect(container.querySelector(".claim-msg")!.textContent).toBe("Holds for all 24");
+    cleanup();
+    const { getByLabelText } = render(<ClaimLine c={claim({ status: "unmet", message: "Not an example" })} secret={open} />);
+    expect(getByLabelText("not an example")).toBeTruthy();
   });
 });

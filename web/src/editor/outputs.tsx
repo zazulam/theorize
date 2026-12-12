@@ -194,7 +194,7 @@ export function claimGlyph(status: Check["status"] | "running", size = 14) {
 
 /** A claim: its label and status, then the values compared. An exercise's check shows no
  *  values before its solution is shown, and in a quiz no status before it's marked. */
-function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
+export function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
   const approx = c.tol !== null || /~=|approx/.test(c.expr);
   // The comparison the claim makes, to show between its two sides.
   const rel = approx ? "≈" : (/(<=|>=|!=|<|>)/.exec(c.expr)?.[1] ?? "=");
