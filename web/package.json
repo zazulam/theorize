@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b --noEmit",
+    "typecheck": "tsc -b --noEmit && tsc -p tsconfig.test.json --noEmit",
     "codegen": "cargo run -q -p theorize-schema --example codegen -- ../web/src/schema/generated",
+    "test": "vitest run",
     "e2e": "playwright test",
     "wasm": "cd .. && cargo build --release -p theorize-wasm --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir web/src/wasm/pkg target/wasm32-unknown-unknown/release/theorize_wasm.wasm",
     "prebuild": "node -e \"process.exit(require('fs').existsSync('src/wasm/pkg/theorize_wasm.js') ? 0 : 1)\" || npm run wasm",
@@ -38,11 +39,15 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "@testing-library/react": "^16.3.3",
     "@types/katex": "^0.16.8",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^29.1.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "vitest": "^3.2.7"
   }
 }
