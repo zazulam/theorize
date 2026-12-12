@@ -152,6 +152,8 @@ pub fn create_example(id: String, dest: String) -> Result<String, String> {
         .ok_or_else(|| format!("no example {id}"))?;
     let root = Path::new(&dest).join(&id);
     if root.join("theorize.toml").exists() {
+        // The same form of the path as a new copy gets (Workspace::init resolves it).
+        let root = std::fs::canonicalize(&root).map_err(|e| e.to_string())?;
         return Ok(root.display().to_string());
     }
     let ws = Workspace::init(&root, Some(title)).map_err(|e| e.to_string())?;
@@ -276,6 +278,67 @@ mod tests {
         assert!(s.contains("::: view {of=\"F\" kind=\"phase\"}"), "{s}");
         for (_, _, files) in super::EXAMPLES {
             assert!(!files.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_new_workspace_gets_a_first_scratchpad_and_isnt_made_twice() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("ws");
+        let root = super::create_workspace(dir.display().to_string(), Some("Mine".into())).unwrap();
+        let first = std::path::Path::new(&root).join("scratch/first.md");
+        assert!(first.exists() && std::path::Path::new(&root).join("theorize.toml").exists());
+        // An existing workspace is refused and left as it is.
+        std::fs::write(&first, "# Edited\n").unwrap();
+        let err = super::create_workspace(dir.display().to_string(), None).unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "# Edited\n");
+    }
+
+    #[test]
+    fn every_example_opens_cleanly_with_fresh_ids() {
+        use theorize_schema::document::Severity;
+        let tmp = tempfile::tempdir().unwrap();
+        for (id, _, files) in super::EXAMPLES {
+            let root =
+                super::create_example(id.to_string(), tmp.path().display().to_string()).unwrap();
+            for (rel, _) in *files {
+                let text = std::fs::read_to_string(std::path::Path::new(&root).join(rel)).unwrap();
+                let ix = theorize_engine::docs::index(rel, &text);
+                let errors: Vec<_> = ix
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.severity == Severity::Error)
+                    .collect();
+                assert!(errors.is_empty(), "example {id}: {rel}: {errors:?}");
+                assert!(
+                    !text.contains("{#c_") && !text.contains("id: doc_"),
+                    "example {id}: {rel} kept its IDs"
+                );
+            }
+            // Asking again opens the copy that's there.
+            assert_eq!(
+                super::create_example(id.to_string(), tmp.path().display().to_string()).unwrap(),
+                root
+            );
+        }
+        assert!(super::create_example("nope".into(), tmp.path().display().to_string()).is_err());
+    }
+
+    #[test]
+    fn the_bundled_lessons_open_cleanly() {
+        use theorize_schema::document::Severity;
+        for (path, text) in super::bundled_lessons::FILES {
+            if !path.ends_with(".md") {
+                continue;
+            }
+            let ix = theorize_engine::docs::index(path, &super::strip_ids(text));
+            let errors: Vec<_> = ix
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect();
+            assert!(errors.is_empty(), "{path}: {errors:?}");
         }
     }
 }
