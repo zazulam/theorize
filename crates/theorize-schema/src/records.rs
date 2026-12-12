@@ -145,6 +145,9 @@ pub enum CheckStatus {
     Fail,
     Error,
     Stale,
+    /// Not an example: an `assume` before it doesn't hold, or no member of its family
+    /// meets its condition. Neither passing nor failing.
+    Unmet,
 }
 
 /// A claim (`check …`), evaluated on every run that reaches it.

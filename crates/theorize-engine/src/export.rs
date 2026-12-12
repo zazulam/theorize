@@ -377,6 +377,7 @@ impl Engine {
                                         CheckStatus::Fail => ("fail", "✗"),
                                         CheckStatus::Error => ("fail", "!"),
                                         CheckStatus::Stale => ("stale", "○"),
+                                        CheckStatus::Unmet => ("stale", "–"),
                                     };
                                     let detail = match (&c.lhs, &c.rhs) {
                                         (Some(l), Some(r)) => format!(" <span class=\"detail\">{} vs {}</span>", escape(l), escape(r)),

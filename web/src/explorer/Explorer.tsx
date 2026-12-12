@@ -281,7 +281,7 @@ function Claims() {
     >
       {all.length === 0 && <div className="faint small pad">Write th.check(...) or `check …` to track a claim.</div>}
       {all.map(({ c, d, mask }) => {
-        const glyph = mask.status ? "·" : c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "error" ? "⚠" : "○";
+        const glyph = mask.status ? "·" : c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "error" ? "⚠" : c.status === "unmet" ? "–" : "○";
         const cls = mask.status ? "faint" : c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : c.status === "error" ? "warn" : "faint";
         const failedAt = d.failedAt[c.id];
         const secret = mask.values;
@@ -295,7 +295,7 @@ function Claims() {
             <span className={cls}>{glyph}</span>
             <span className="claim-text">
               <span>{c.label}</span>
-              {c.status !== "pass" && c.message && !secret && <span className="faint small trunc">{c.message}</span>}
+              {c.message && !secret && <span className="faint small trunc">{c.message}</span>}
               {failedAt && c.status === "pass" && !mask.status && <span className="warn small">failed at {failedAt}</span>}
             </span>
             <span className="faint small">{d.doc.path.split("/").pop()?.replace(".md", "")}</span>

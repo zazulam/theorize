@@ -670,6 +670,7 @@ fn proposal_text(p: &theorize_schema::agents::Proposal) -> String {
             let mark = match c.status {
                 CheckStatus::Pass => "✓",
                 CheckStatus::Fail => "✗",
+                CheckStatus::Unmet => "–",
                 _ => "!",
             };
             let sides = match (&c.lhs, &c.rhs) {
@@ -995,6 +996,7 @@ fn claims_text(e: &Engine, doc: &DocId, s: &mut String) -> Json {
                 CheckStatus::Fail => "✗",
                 CheckStatus::Error => "!",
                 CheckStatus::Stale => "~",
+                CheckStatus::Unmet => "–",
             };
             if hidden.contains(&c.cell) {
                 s.push_str(&format!("  {mark} {} (an exercise check)\n", c.label));
@@ -1312,6 +1314,7 @@ fn sweep(e: &mut Engine, a: &Json) -> R<ToolOut> {
             .map(|c| match c.status {
                 CheckStatus::Pass => "✓",
                 CheckStatus::Fail => "✗",
+                CheckStatus::Unmet => "–",
                 _ => "!",
             })
             .collect();

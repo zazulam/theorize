@@ -82,8 +82,8 @@ export function ProposalCard({ proposal: p }: { proposal: Proposal }) {
         <div className="prop-preview">
           <span className="faint">If accepted:</span>
           {checks.map((c, i) => (
-            <span key={i} className={c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : "warn"}>
-              {c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : "⚠"} {c.label}
+            <span key={i} className={c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : c.status === "unmet" ? "faint" : "warn"}>
+              {c.status === "pass" ? "✓" : c.status === "fail" ? "✗" : c.status === "unmet" ? "–" : "⚠"} {c.label}
             </span>
           ))}
           {errors.map((e, i) => (

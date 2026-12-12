@@ -521,6 +521,7 @@ pub fn run_cell(src: &str, env: &dyn Env) -> CellEval {
         locals: BTreeMap::new(),
         local_params: BTreeMap::new(),
         group: None,
+        unmet: None,
     };
     for stmt in &stmts {
         let line = line_of(src, stmt.span().start);
@@ -547,6 +548,9 @@ struct Cx<'a> {
     local_params: BTreeMap<String, ParamValue>,
     /// Group whose generator names resolve as elements (inside `subgroup(G, …)` etc.).
     group: Option<Arc<FiniteGroup>>,
+    /// The label of the first `assume` in this cell that didn't hold: later claims
+    /// are about something that isn't an example.
+    unmet: Option<String>,
 }
 
 impl Cx<'_> {
@@ -759,11 +763,13 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
             expr,
             label,
             kwargs,
+            over,
+            assume,
             span,
         } => {
             let text = src[span.clone()]
                 .trim()
-                .trim_start_matches("check")
+                .trim_start_matches(if *assume { "assume" } else { "check" })
                 .trim()
                 .to_owned();
             let label = label.clone().unwrap_or_else(|| {
@@ -779,10 +785,229 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
                     tol = eval(cx, v)?.as_f64();
                 }
             }
-            out.checks.push(check(cx, expr, label, text, tol));
+            if let Some(a) = &cx.unmet {
+                out.checks.push(CheckEval {
+                    label,
+                    expr: text,
+                    status: CheckStatus::Unmet,
+                    lhs: None,
+                    rhs: None,
+                    err: None,
+                    tol,
+                    message: Some(format!("Not an example: the assumption “{a}” doesn't hold")),
+                });
+                return Ok(());
+            }
+            let mut c = match over {
+                Some(o) => family_check(cx, expr, o, label, text, tol),
+                None => check(cx, expr, label, text, tol),
+            };
+            if *assume {
+                c.label = format!("assume {}", c.label);
+                if c.status == CheckStatus::Fail {
+                    c.status = CheckStatus::Unmet;
+                    c.message =
+                        Some("Doesn't hold: the claims after it aren't about an example".into());
+                    cx.unmet = Some(c.label.trim_start_matches("assume ").to_owned());
+                }
+            }
+            out.checks.push(c);
             Ok(())
         }
     }
+}
+
+/// The most members a family claim checks.
+const FAMILY_LIMIT: usize = 100_000;
+
+/// The members of a family: a list's items, a group's or subgroup's elements.
+fn members(v: Value, sp: &Range<usize>) -> R<Vec<Value>> {
+    let xs: Vec<Value> = match v {
+        Value::Tuple(xs) => xs.iter().cloned().collect(),
+        Value::Group(g) => (0..g.order()).map(|i| Value::Elem(g.clone(), i)).collect(),
+        Value::Subgroup(g, h) => h
+            .elements()
+            .iter()
+            .map(|&i| Value::Elem(g.clone(), i))
+            .collect(),
+        other => {
+            return err(
+                sp,
+                format!(
+                    "a claim runs over a list, a group or a subgroup, not {} \
+                     (try groups(8), ints(1, 10) or (a, b, c))",
+                    other.type_name()
+                ),
+            );
+        }
+    };
+    if xs.len() > FAMILY_LIMIT {
+        return err(
+            sp,
+            format!(
+                "the family has {} members; a claim checks at most {FAMILY_LIMIT}",
+                xs.len()
+            ),
+        );
+    }
+    Ok(xs)
+}
+
+/// How far a bound is from failing (`a <= b` → b − a), if the claim is a bound.
+fn slack_of(expr: &Node, c: &CheckEval) -> Option<f64> {
+    let Expr::Binary { op, .. } = &expr.expr else {
+        return None;
+    };
+    let (a, b) = (
+        c.lhs.as_ref()?.parse::<f64>().ok()?,
+        c.rhs.as_ref()?.parse::<f64>().ok()?,
+    );
+    match op {
+        BinaryOp::Le | BinaryOp::Lt => Some(b - a),
+        BinaryOp::Ge | BinaryOp::Gt => Some(a - b),
+        _ => None,
+    }
+}
+
+/// `check expr for var in list if filter`: the claim for every member that meets the
+/// filter. It fails at the first member it fails for (families list small members
+/// first, so that is the smallest counterexample), and a bound reports its slack.
+fn family_check(
+    cx: &mut Cx<'_>,
+    expr: &Node,
+    over: &theorize_expr::Over,
+    label: String,
+    text: String,
+    tol: Option<f64>,
+) -> CheckEval {
+    let mut c = CheckEval {
+        label: label.clone(),
+        expr: text.clone(),
+        status: CheckStatus::Error,
+        lhs: None,
+        rhs: None,
+        err: None,
+        tol,
+        message: None,
+    };
+    let all = match eval(cx, &over.list).and_then(|v| members(v, &over.list.span)) {
+        Ok(xs) => xs,
+        Err(e) => {
+            c.message = Some(e.message);
+            return c;
+        }
+    };
+    let saved = cx.locals.remove(&over.var);
+    let (mut checked, mut skipped) = (0usize, 0usize);
+    let mut failures: Vec<(String, CheckEval)> = vec![];
+    let mut slack: Option<(f64, Vec<String>)> = None;
+    let mut worst_err: Option<f64> = None;
+    let mut error: Option<String> = None;
+    for x in all {
+        let name = x.repr();
+        cx.locals.insert(over.var.clone(), x);
+        if let Some(f) = &over.filter {
+            match eval(cx, f) {
+                Ok(Value::Bool(true)) => {}
+                Ok(Value::Bool(false)) => {
+                    skipped += 1;
+                    continue;
+                }
+                Ok(other) => {
+                    error = Some(format!(
+                        "the condition after “if” must be true or false, not {}",
+                        other.type_name()
+                    ));
+                    break;
+                }
+                Err(e) => {
+                    error = Some(format!("for {} = {name}: {}", over.var, e.message));
+                    break;
+                }
+            }
+        }
+        checked += 1;
+        let one = check(cx, expr, label.clone(), text.clone(), tol);
+        match one.status {
+            CheckStatus::Pass => {
+                if let Some(e) = one.err {
+                    worst_err = Some(worst_err.map_or(e, |w: f64| w.max(e)));
+                }
+                if let Some(s) = slack_of(expr, &one) {
+                    match &mut slack {
+                        Some((m, at)) if s == *m => at.push(name),
+                        Some((m, _)) if s > *m => {}
+                        _ => slack = Some((s, vec![name])),
+                    }
+                }
+            }
+            CheckStatus::Fail => failures.push((name, one)),
+            _ => {
+                error = Some(format!(
+                    "for {} = {name}: {}",
+                    over.var,
+                    one.message
+                        .unwrap_or_else(|| "the claim couldn't be checked".into())
+                ));
+                break;
+            }
+        }
+    }
+    cx.locals.remove(&over.var);
+    if let Some(v) = saved {
+        cx.locals.insert(over.var.clone(), v);
+    }
+    if let Some(e) = error {
+        c.message = Some(e);
+        return c;
+    }
+    let skipped_note = match skipped {
+        0 => String::new(),
+        1 => " (1 left out by the condition)".into(),
+        k => format!(" ({k} left out by the condition)"),
+    };
+    if checked == 0 {
+        c.status = CheckStatus::Unmet;
+        c.message = Some("No member of the family meets the condition".into());
+        return c;
+    }
+    if let Some((first, one)) = failures.first() {
+        c.status = CheckStatus::Fail;
+        c.lhs = one.lhs.clone();
+        c.rhs = one.rhs.clone();
+        c.err = one.err;
+        let n = failures.len();
+        let more = if n == 1 {
+            String::new()
+        } else {
+            let rest: Vec<&str> = failures[1..].iter().take(5).map(|f| f.0.as_str()).collect();
+            let etc = if n > 6 { ", …" } else { "" };
+            format!("; also {}{etc}", rest.join(", "))
+        };
+        c.message = Some(format!(
+            "Fails for {} = {first}{more}: {n} of {checked} fail{skipped_note}",
+            over.var
+        ));
+        return c;
+    }
+    c.status = CheckStatus::Pass;
+    c.err = worst_err;
+    let mut msg = format!("Holds for all {checked}{skipped_note}");
+    if let Some((m, at)) = slack {
+        let shown: Vec<&str> = at.iter().take(6).map(String::as_str).collect();
+        let etc = if at.len() > 6 { ", …" } else { "" };
+        if m == 0.0 {
+            msg += &format!("; tight for {}{etc}", shown.join(", "));
+        } else {
+            msg += &format!(
+                "; least slack {}, for {}{etc}",
+                fmt_real(m),
+                shown.join(", ")
+            );
+        }
+    }
+    c.message = Some(msg);
+    c
 }
 
 fn param_decl(cx: &mut Cx<'_>, name: &str, args: &[Node], span: &Range<usize>) -> R<ParamDecl> {
@@ -1618,6 +1843,34 @@ fn call(
     };
 
     match func {
+        // families
+        "groups" => {
+            arity(1)?;
+            let n = usize_arg(0)?;
+            if n > 15 {
+                return err(sp, "groups(n) lists every group up to order 15 for now");
+            }
+            small_groups(n)
+                .map(|gs| {
+                    Value::Tuple(Arc::new(
+                        gs.into_iter().map(|g| Value::Group(Arc::new(g))).collect(),
+                    ))
+                })
+                .or_else(|e| err(sp, e.to_string()))
+        }
+        "ints" => {
+            arity(2)?;
+            let (Some(a), Some(b)) = (vals[0].as_int(), vals[1].as_int()) else {
+                return err(sp, "ints(a, b) takes two integers");
+            };
+            if b >= a && (b - a) as u64 >= FAMILY_LIMIT as u64 {
+                return err(
+                    sp,
+                    format!("ints(a, b) lists at most {FAMILY_LIMIT} integers"),
+                );
+            }
+            Ok(Value::Tuple(Arc::new((a..=b).map(Value::Int).collect())))
+        }
         // groups
         "Z" | "C" => {
             arity(1)?;
@@ -2035,6 +2288,37 @@ fn fmt_factorization(f: &[(u64, u32)]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// Every group of order at most `n` (≤ 15), up to isomorphism, smallest order first.
+fn small_groups(n: usize) -> Result<Vec<FiniteGroup>, theorize_math::groups::GroupError> {
+    let z = FiniteGroup::cyclic;
+    let x = |a: FiniteGroup, b: FiniteGroup| FiniteGroup::direct_product(&a, &b);
+    let mut out = vec![];
+    for k in 1..=n {
+        out.push(z(k)?);
+        match k {
+            4 => out.push(FiniteGroup::klein()),
+            6 => out.push(FiniteGroup::dihedral(3)?),
+            8 => {
+                out.push(x(z(4)?, z(2)?)?);
+                out.push(x(x(z(2)?, z(2)?)?, z(2)?)?);
+                out.push(FiniteGroup::dihedral(4)?);
+                out.push(FiniteGroup::quaternion());
+            }
+            9 => out.push(x(z(3)?, z(3)?)?),
+            10 => out.push(FiniteGroup::dihedral(5)?),
+            12 => {
+                out.push(x(z(6)?, z(2)?)?);
+                out.push(FiniteGroup::alternating(4)?);
+                out.push(FiniteGroup::dihedral(6)?);
+                out.push(FiniteGroup::dicyclic(3)?);
+            }
+            14 => out.push(FiniteGroup::dihedral(7)?),
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 fn as_element(g: &Arc<FiniteGroup>, v: &Value, sp: &Range<usize>) -> R<usize> {

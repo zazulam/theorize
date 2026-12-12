@@ -50,6 +50,9 @@ pub const CELL_FUNCS: &[&str] = &[
     "index",
     "classes",
     "subgroups",
+    // families (for claims over many examples)
+    "groups",
+    "ints",
     // rings
     "Zmod",
     "GF",
@@ -72,8 +75,9 @@ pub const CONSTANTS: &[&str] = &["pi", "e", "i", "oo"];
 /// Further constant-like names in cells: group and ring constants.
 pub const CELL_CONSTANTS: &[&str] = &["Q8", "ZZ", "QQ", "RR", "CC", "NN"];
 
-/// Keywords reserved by the maths grammar (never identifiers).
-pub const KEYWORDS: &[&str] = &["over", "xx"];
+/// Keywords reserved by the maths grammar (never identifiers). Words that end an operand: `over` (a ring), `xx` (a product), and `for`, `in`, `if` in
+/// claims over a family (`check … for G in groups(8) if abelian(G)`).
+pub const KEYWORDS: &[&str] = &["over", "xx", "for", "in", "if"];
 
 /// Greek letter names with their LaTeX command (lower- and upper-case) and
 /// unicode character, used by the tokenizer (unicode input) and LaTeX output.

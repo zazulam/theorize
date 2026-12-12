@@ -6,7 +6,7 @@ import { GutterMarker, gutter, type EditorView } from "@codemirror/view";
 import { liveField, blocksField } from "./state";
 
 type Status = "ok" | "error" | "running" | "stale" | "cancelled" | "skipped" | "none";
-type Claim = "pass" | "fail" | "error" | "stale" | null;
+type Claim = "pass" | "fail" | "error" | "stale" | "unmet" | null;
 
 const SVG = {
   play: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5v9l7-4.5z"/></svg>',
@@ -101,7 +101,7 @@ class StatusMarker extends GutterMarker {
 }
 
 function claimSvg(c: Exclude<Claim, null>) {
-  return c === "pass" ? SVG.check : c === "fail" ? SVG.cross : c === "error" ? SVG.warn : "○";
+  return c === "pass" ? SVG.check : c === "fail" ? SVG.cross : c === "error" ? SVG.warn : c === "unmet" ? "–" : "○";
 }
 
 class ClaimMarker extends GutterMarker {
@@ -117,7 +117,7 @@ class ClaimMarker extends GutterMarker {
   toDOM() {
     const el = document.createElement("span");
     el.className = `cm-claim-mark claim-${this.status}`;
-    el.title = `${this.label}: ${this.status}`;
+    el.title = `${this.label}: ${this.status === "unmet" ? "not an example" : this.status}`;
     el.innerHTML = claimSvg(this.status);
     return el;
   }
@@ -153,7 +153,7 @@ function markers(state: EditorState): RangeSet<GutterMarker> {
         const status = live.stale.has(c.id) ? "stale" : (k.status as Exclude<Claim, null>);
         const prev = claimLines.get(n);
         // Several claims on a line: the worst wins.
-        const rank = { fail: 3, error: 2, stale: 1, pass: 0 } as const;
+        const rank = { fail: 4, error: 3, stale: 2, unmet: 1, pass: 0 } as const;
         if (!prev || rank[status] > rank[prev.status]) claimLines.set(n, { status, label: k.label || k.expr });
       }
     }
