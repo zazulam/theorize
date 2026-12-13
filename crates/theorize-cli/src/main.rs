@@ -836,6 +836,7 @@ fn real_main() -> Result<ExitCode> {
                     .collect::<Result<_>>()?
             };
             let mut engine = Engine::open(ws)?;
+            let names = engine.anchor_names();
             let mut failed = 0;
             let mut total = 0;
             for p in paths {
@@ -859,7 +860,7 @@ fn real_main() -> Result<ExitCode> {
                         failed += 1;
                     }
                     println!(
-                        "  {} {}{}",
+                        "  {} {}{}{}",
                         if ok {
                             "✓"
                         } else if unmet {
@@ -868,6 +869,7 @@ fn real_main() -> Result<ExitCode> {
                             "✗"
                         },
                         c.label,
+                        cites(&names, &c.anchors),
                         c.message.map(|m| format!(" — {m}")).unwrap_or_default()
                     );
                 }
@@ -1030,6 +1032,7 @@ fn print_summary(
     let checks = engine.checks(id);
     if !checks.is_empty() {
         println!("\nClaims");
+        let names = engine.anchor_names();
         for c in checks {
             let mark = match c.status {
                 CheckStatus::Pass => "✓",
@@ -1043,13 +1046,23 @@ fn print_summary(
                 _ => String::new(),
             };
             println!(
-                "  {mark} {}{detail}{}",
+                "  {mark} {}{}{detail}{}",
                 c.label,
+                cites(&names, &c.anchors),
                 c.message.map(|m| format!(" — {m}")).unwrap_or_default()
             );
         }
     }
     Ok(())
+}
+
+/// The paper statements a claim cites, by their headings: ` [Lemma 2.1, Equation (4)]`.
+fn cites(names: &theorize_engine::engine::papers::AnchorNames, anchors: &[String]) -> String {
+    if anchors.is_empty() {
+        return String::new();
+    }
+    let all: Vec<String> = anchors.iter().map(|k| names.text(k)).collect();
+    format!(" [{}]", all.join(", "))
 }
 
 fn fmt_value(v: &serde_json::Value) -> String {

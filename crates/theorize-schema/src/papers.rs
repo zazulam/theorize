@@ -81,10 +81,22 @@ pub struct Statement {
     /// Marked read by the reader.
     #[serde(default)]
     pub read: bool,
+    /// The statements it uses (ids): those its text and proof refer to (`\ref`,
+    /// `\cref`, `\eqref`, …, or "by Lemma 2.1"), plus `depends_added`, minus
+    /// `depends_removed`.
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    /// Dependencies the reader added: kept when the map is filled again.
+    #[serde(default)]
+    pub depends_added: Vec<String>,
+    /// Dependencies found automatically that the reader removed: not added again when
+    /// the map is filled again.
+    #[serde(default)]
+    pub depends_removed: Vec<String>,
 }
 
 /// A status a statement has earned. A statement can have several. More come later
-/// (formalized, proved here, relied on), so clients should ignore ones they don't know.
+/// (formalized, proved here), so clients should ignore ones they don't know.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
 )]
@@ -96,6 +108,10 @@ pub enum StatementStatus {
     Instantiated,
     /// The claims citing it pass (across their families), and none fails.
     Checked,
+    /// Another statement of the paper depends on it directly, and it has no status
+    /// beyond read: a fact the reading takes on trust. Definitions, notation and
+    /// sections are never relied on.
+    ReliedOn,
 }
 
 /// How a scratchpad cites a statement.
@@ -134,6 +150,19 @@ pub struct StatementInfo {
     pub statement: Statement,
     pub statuses: Vec<StatementStatus>,
     pub citations: Vec<Citation>,
+}
+
+/// What re-reading a paper's source changed in its statement map.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct MapReport {
+    pub slug: String,
+    /// Ids of statements new to the map.
+    pub added: Vec<String>,
+    /// Statements no longer in the source (citations to them now name nothing).
+    pub removed: Vec<Statement>,
+    /// Ids of statements the reader added that took their text from the source
+    /// (adding source to a paper that had none).
+    pub merged: Vec<String>,
 }
 
 /// A paper of the workspace, with its statement map.

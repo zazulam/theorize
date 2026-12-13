@@ -833,6 +833,18 @@
             "$ref": "#/$defs/PaperInfo"
           }
         },
+        "report": {
+          "description": "What re-reading or adding a paper's source changed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MapReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "type": {
           "type": "string",
           "const": "papers"
@@ -2898,6 +2910,42 @@
         "names"
       ]
     },
+    "MapReport": {
+      "description": "What re-reading a paper's source changed in its statement map.",
+      "type": "object",
+      "properties": {
+        "added": {
+          "description": "Ids of statements new to the map.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "merged": {
+          "description": "Ids of statements the reader added that took their text from the source\n(adding source to a paper that had none).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removed": {
+          "description": "Statements no longer in the source (citations to them now name nothing).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Statement"
+          }
+        },
+        "slug": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slug",
+        "added",
+        "removed",
+        "merged"
+      ]
+    },
     "MathSpan": {
       "type": "object",
       "properties": {
@@ -4131,6 +4179,30 @@
       "description": "A statement of a paper: a theorem-like environment, a numbered equation or a\nsection. One `[[statement]]` of `statements.toml`.",
       "type": "object",
       "properties": {
+        "depends_added": {
+          "description": "Dependencies the reader added: kept when the map is filled again.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "depends_on": {
+          "description": "The statements it uses (ids): those its text and proof refer to (`\\ref`,\n`\\cref`, `\\eqref`, …, or \"by Lemma 2.1\"), plus `depends_added`, minus\n`depends_removed`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "depends_removed": {
+          "description": "Dependencies found automatically that the reader removed: not added again when\nthe map is filled again.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "id": {
           "description": "What anchors cite (`lemma-2.1`): `<kind>-<number>`, lowercased. Stable once\ncreated, even if the number is corrected later.",
           "type": "string"
@@ -4237,7 +4309,7 @@
       ]
     },
     "StatementStatus": {
-      "description": "A status a statement has earned. A statement can have several. More come later\n(formalized, proved here, relied on), so clients should ignore ones they don't know.",
+      "description": "A status a statement has earned. A statement can have several. More come later\n(formalized, proved here), so clients should ignore ones they don't know.",
       "oneOf": [
         {
           "description": "Marked read by the reader.",
@@ -4253,6 +4325,11 @@
           "description": "The claims citing it pass (across their families), and none fails.",
           "type": "string",
           "const": "checked"
+        },
+        {
+          "description": "Another statement of the paper depends on it directly, and it has no status\nbeyond read: a fact the reading takes on trust. Definitions, notation and\nsections are never relied on.",
+          "type": "string",
+          "const": "relied_on"
         }
       ]
     },

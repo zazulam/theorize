@@ -102,12 +102,36 @@ pub fn math_latex(src: &str, syntax: MathSyntax) -> String {
 
 /// Markdown prose to HTML, with its maths spans as KaTeX placeholders.
 fn prose_html(text: &str, spans: &[(usize, usize, String, bool)]) -> String {
-    // Swap each span for a token Markdown leaves alone, render, then put the maths back.
+    prose_html_with(text, spans, &[])
+}
+
+/// [`prose_html`], with spans of `text` (`raw`: start, end, HTML) replaced by HTML
+/// (anchors to a paper's statements). Raw spans overlapping maths are left alone.
+fn prose_html_with(
+    text: &str,
+    spans: &[(usize, usize, String, bool)],
+    raw: &[(usize, usize, String)],
+) -> String {
+    // Swap each span for a token Markdown leaves alone, render, then put them back.
+    let mut cuts: Vec<(usize, usize, String)> = spans
+        .iter()
+        .enumerate()
+        .map(|(i, (s, e, _, _))| (*s, *e, format!("MATHSPAN{i}Z")))
+        .collect();
+    for (i, (s, e, _)) in raw.iter().enumerate() {
+        if !spans.iter().any(|(ms, me, _, _)| s < me && ms < e) {
+            cuts.push((*s, *e, format!("RAWSPAN{i}Z")));
+        }
+    }
+    cuts.sort_by_key(|c| c.0);
     let mut src = String::new();
     let mut last = 0;
-    for (i, (start, end, _, _)) in spans.iter().enumerate() {
+    for (start, end, token) in &cuts {
+        if *start < last {
+            continue;
+        }
         src.push_str(&text[last..*start]);
-        write!(src, "MATHSPAN{i}Z").ok();
+        src.push_str(token);
         last = *end;
     }
     src.push_str(&text[last..]);
@@ -128,7 +152,36 @@ fn prose_html(text: &str, spans: &[(usize, usize, String, bool)]) -> String {
             ),
         );
     }
+    for (i, (_, _, h)) in raw.iter().enumerate().rev() {
+        html = html.replace(&format!("RAWSPAN{i}Z"), h);
+    }
     html
+}
+
+/// An anchor to a paper's statement, as the export shows it: the statement's heading
+/// ("Lemma 2.1"), linked to the paper when it has a link, or the anchor as written
+/// when it names nothing.
+fn anchor_html(names: &crate::engine::papers::AnchorNames, key: &str) -> String {
+    match names.get(key) {
+        Some(a) => {
+            let title = escape(&format!("{}: {}", a.paper_title, a.heading));
+            match &a.link {
+                Some(link) => format!(
+                    r#"<a class="anchor" href="{}" title="{title}">{}</a>"#,
+                    escape(link),
+                    escape(&a.heading)
+                ),
+                None => format!(
+                    r#"<span class="anchor" title="{title}">{}</span>"#,
+                    escape(&a.heading)
+                ),
+            }
+        }
+        None => format!(
+            r#"<span class="anchor missing">@{}</span>"#,
+            escape(key.trim_start_matches('@'))
+        ),
+    }
 }
 
 /// `$…$` and `$$…$$` spans in a short text (figure captions), as maths placeholders.
@@ -337,6 +390,7 @@ impl Engine {
             .unwrap_or(&d.path)
             .trim()
             .to_owned();
+        let names = self.anchor_names();
 
         let mut body = String::new();
         for block in &d.blocks {
@@ -355,7 +409,16 @@ impl Engine {
                             )
                         })
                         .collect();
-                    body.push_str(&prose_html(&text[p.range.start..p.range.end], &spans));
+                    let prose = &text[p.range.start..p.range.end];
+                    let anchors: Vec<(usize, usize, String)> = if prose.contains("{@") {
+                        theorize_expr::prose_anchors(prose)
+                            .into_iter()
+                            .map(|a| (a.span.start, a.span.end, anchor_html(&names, &a.key())))
+                            .collect()
+                    } else {
+                        vec![]
+                    };
+                    body.push_str(&prose_html_with(prose, &spans, &anchors));
                 }
                 Block::Cell(c) => {
                     let outs = outputs.get(c.id.as_str()).cloned().unwrap_or_default();
@@ -383,7 +446,15 @@ impl Engine {
                                         (Some(l), Some(r)) => format!(" <span class=\"detail\">{} vs {}</span>", escape(l), escape(r)),
                                         _ => c.message.as_deref().map(|m| format!(" <span class=\"detail\">{}</span>", escape(m))).unwrap_or_default(),
                                     };
-                                    writeln!(o, r#"<div class="claim {cls}"><b>{mark}</b> {}{detail}</div>"#, escape(&c.label)).ok();
+                                    let cites = if c.anchors.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(
+                                            r#" <span class="anchors">{}</span>"#,
+                                            c.anchors.iter().map(|k| anchor_html(&names, k)).collect::<Vec<_>>().join(" ")
+                                        )
+                                    };
+                                    writeln!(o, r#"<div class="claim {cls}"><b>{mark}</b> {}{cites}{detail}</div>"#, escape(&c.label)).ok();
                                 }
                             }
                             CellOutput::Error { error } => {
@@ -599,6 +670,10 @@ pre.error { margin: 6px 0 0; padding: 6px 14px; color: var(--coral); border-left
 .claim b { display: inline-block; width: 1.1em; }
 .claim.pass b { color: var(--green); } .claim.fail b { color: var(--coral); } .claim.stale { color: var(--muted); }
 .claim .detail { color: var(--muted); font-size: 14px; font-family: "SF Mono", Menlo, monospace; }
+.anchor { font-size: 0.85em; padding: 0 6px; border: 1px solid var(--rule); border-radius: 9px; color: inherit; text-decoration: none; white-space: nowrap; }
+a.anchor:hover { border-color: currentColor; }
+.anchor.missing { color: var(--muted); border-style: dashed; }
+.claim .anchors { margin-left: 4px; }
 figure { margin: 1.6em 0; text-align: center; }
 figure.ink svg { width: 100%; height: auto; background: #fbfaf6; border: 1px solid #ddd8cc; border-radius: 8px; }
 figure img { max-width: 100%; border-radius: 6px; border: 1px solid var(--rule); background: #15171b; }

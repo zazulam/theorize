@@ -145,13 +145,29 @@
 
 /* the statement map */
 .paper-statements {
-  padding: 4px 0 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.paper-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 12px;
 }
 .paper-list-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   padding: 6px 12px;
+  flex: none;
+}
+.paper-list-head .btn.small {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
 }
 .paper-st {
   border-top: 1px solid var(--rule);
@@ -209,6 +225,194 @@
 .paper-status.checked {
   color: var(--pass);
   border-color: rgba(127, 214, 160, 0.45);
+}
+/* relied on: a fact the reading takes on trust */
+.paper-status.relied_on {
+  color: var(--warn);
+  border-color: rgba(242, 196, 107, 0.45);
+}
+
+/* what a statement uses, and what uses it */
+.paper-deps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.paper-deps-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.paper-deps-row .section-label {
+  min-width: 52px;
+}
+.paper-dep {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 2px 0 7px;
+  border-radius: 10px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  font: 12px var(--font-math);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+button.paper-dep {
+  padding-right: 7px;
+}
+.paper-dep.reader {
+  border-style: dashed;
+}
+.paper-dep button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.paper-dep-x {
+  margin-left: 4px;
+  width: 16px;
+  color: var(--faint) !important;
+}
+.paper-dep-x:hover {
+  color: var(--fail) !important;
+}
+.paper-dep-add {
+  height: 22px;
+  font-size: 12px;
+  max-width: 160px;
+}
+
+/* the proof map */
+.proof-map {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.proof-map-tools,
+.proof-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 12px;
+  color: var(--muted);
+  flex: none;
+}
+.proof-map-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.proof-map-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: var(--deep);
+}
+.proof-map-scroll svg {
+  display: block;
+}
+.pm-edge {
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 1.2;
+  opacity: 0.55;
+}
+.pm-edge.reader {
+  stroke-dasharray: 4 3;
+}
+.pm-edge.near {
+  stroke: var(--accent);
+  opacity: 1;
+  stroke-width: 1.6;
+}
+.pm-arrow {
+  fill: var(--faint);
+}
+.pm-node {
+  cursor: pointer;
+  outline: none;
+}
+.pm-node rect {
+  fill: var(--panel);
+  stroke: var(--rule);
+  stroke-width: 1.2;
+}
+.pm-node text {
+  fill: var(--ink-2);
+  font: 12px var(--font-math);
+  pointer-events: none;
+}
+.pm-node:hover rect,
+.pm-node:focus-visible rect {
+  stroke: var(--ink-2);
+}
+.pm-node.read rect {
+  stroke: var(--muted);
+}
+.pm-node.instantiated rect {
+  stroke: var(--accent);
+  fill: rgba(140, 200, 255, 0.1);
+}
+.pm-node.checked rect {
+  stroke: var(--pass);
+  fill: rgba(127, 214, 160, 0.14);
+}
+.pm-node.relied_on rect {
+  stroke: var(--warn);
+  stroke-dasharray: 4 2;
+  fill: rgba(242, 196, 107, 0.1);
+}
+.pm-node.picked rect {
+  stroke-width: 2.4;
+  stroke-dasharray: none;
+}
+.pm-node.dim {
+  opacity: 0.45;
+}
+.pm-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pm-key i {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1.2px solid var(--rule);
+  background: var(--panel);
+}
+.pm-key.read i {
+  border-color: var(--muted);
+}
+.pm-key.instantiated i {
+  border-color: var(--accent);
+  background: rgba(140, 200, 255, 0.1);
+}
+.pm-key.checked i {
+  border-color: var(--pass);
+  background: rgba(127, 214, 160, 0.14);
+}
+.pm-key.relied_on i {
+  border-color: var(--warn);
+  border-style: dashed;
+  background: rgba(242, 196, 107, 0.1);
+}
+
+/* the statement on its page */
+.paper-page .textLayer .paper-hl {
+  background: rgba(242, 196, 107, 0.32);
+  border-radius: 2px;
 }
 .paper-st-body {
   padding: 4px 12px 10px 14px;

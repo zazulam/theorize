@@ -2,6 +2,6 @@
 
 /**
  * A status a statement has earned. A statement can have several. More come later
- * (formalized, proved here, relied on), so clients should ignore ones they don't know.
+ * (formalized, proved here), so clients should ignore ones they don't know.
  */
-export type StatementStatus = "read" | "instantiated" | "checked";
+export type StatementStatus = "read" | "instantiated" | "checked" | "relied_on";

@@ -91,7 +91,7 @@ test("add a PDF, map its statements, cite one and follow the links", async ({ pa
   await sheet.getByRole("button", { name: "Add", exact: true }).click();
   const pane = page.getByRole("region", { name: "Paper" });
   await expect(pane.locator(".paper-title")).toHaveText("small things");
-  await expect(pane.getByRole("list", { name: "Statements" })).toContainText("select text in the PDF");
+  await expect(pane.locator(".paper-statements")).toContainText("select text in the PDF");
   await expect(pane.locator(".paper-page canvas").first()).toBeVisible();
 
   // Select the lemma's text in the PDF and add it.
@@ -158,4 +158,105 @@ test("add a PDF, map its statements, cite one and follow the links", async ({ pa
   expect(stored).toContain('id = "lemma-1.2"');
   expect(stored).toContain("read = true");
   expect(violations).toEqual([]);
+});
+
+test("dependencies, the proof map, the statement on its page, and adding source", async ({ page }) => {
+  const boxes = path.join(tmp, "boxes.pdf");
+  fs.writeFileSync(
+    boxes,
+    makePdf([
+      ["2 Boxes", "Lemma 2.1. Every box holds a thing."],
+      ["Theorem 2.2. By Lemma 2.1, all boxes", "hold things.", "Proof. Look inside."],
+    ]),
+  );
+  const tex = path.join(tmp, "boxes.tex");
+  fs.writeFileSync(
+    tex,
+    [
+      "\\documentclass{article}",
+      "\\newtheorem{theorem}{Theorem}[section]",
+      "\\newtheorem{lemma}[theorem]{Lemma}",
+      "\\begin{document}",
+      "\\section{Small}",
+      "\\section{Boxes}",
+      "\\begin{lemma}\\label{lem:box} Every box holds a thing. \\end{lemma}",
+      "\\begin{theorem} All boxes hold things. \\end{theorem}",
+      "\\begin{proof} Apply Lemma~\\ref{lem:box} to each. \\end{proof}",
+      "\\end{document}",
+      "",
+    ].join("\n"),
+  );
+  await page.goto(eng.url());
+  await palette(page, "Papers: add");
+  const sheet = page.getByRole("dialog", { name: "Papers" });
+  await sheet.getByLabel("Paper source").fill(boxes);
+  await sheet.getByRole("button", { name: "Add", exact: true }).click();
+  const pane = page.getByRole("region", { name: "Paper" });
+  await expect(pane.locator(".paper-title, .paper-pick")).toBeVisible();
+  await expect(pane.locator(".paper-page canvas").first()).toBeVisible();
+
+  const add = async (kind: string, number: string, pageNo: string, text: string) => {
+    await pane.getByRole("button", { name: "Add a statement" }).click();
+    const form = page.getByRole("dialog", { name: "Add a statement" });
+    await form.getByLabel("Kind").selectOption(kind);
+    await form.getByLabel("Number").fill(number);
+    await form.getByLabel("Page").fill(pageNo);
+    await form.getByLabel("Text").fill(text);
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(form).toHaveCount(0);
+  };
+  // The theorem mentions the lemma: once both are in the map, it depends on it.
+  await add("Theorem", "2.2", "2", "Theorem 2.2. By Lemma 2.1, all boxes hold things.");
+  await add("Lemma", "2.1", "1", "Lemma 2.1. Every box holds a thing.");
+  const lemma = pane.locator('[data-statement="lemma-2.1"]');
+  const theorem = pane.locator('[data-statement="theorem-2.2"]');
+  // Nothing has checked the lemma, and the theorem rests on it: relied on.
+  await expect(lemma.locator(".paper-status.relied_on")).toHaveText("relied on");
+  await expect(lemma.locator(".paper-dep", { hasText: "Theorem 2.2" })).toBeVisible();
+
+  // Picking the theorem highlights it on its page.
+  await theorem.locator(".paper-st-row").click();
+  await expect(theorem.locator('[data-dep="lemma-2.1"]')).toContainText("Lemma 2.1");
+  const hl = pane.locator('.paper-page[data-page="2"] .textLayer .paper-hl');
+  await expect(hl.first()).toBeVisible({ timeout: 15_000 });
+  await expect(hl.first()).toContainText("Theorem 2.2");
+  await expect(pane.locator('.paper-page[data-page="1"] .textLayer .paper-hl')).toHaveCount(0);
+
+  // The reader corrects it: the theorem doesn't use the lemma after all, then does.
+  await theorem.getByRole("button", { name: "It doesn’t use Lemma 2.1" }).click();
+  await expect(theorem.locator('[data-dep="lemma-2.1"]')).toHaveCount(0);
+  await expect(lemma.locator(".paper-status.relied_on")).toHaveCount(0);
+  await theorem.getByLabel("Add a statement it uses").selectOption("lemma-2.1");
+  await expect(theorem.locator('.paper-dep.reader[data-dep="lemma-2.1"]')).toBeVisible();
+
+  // The map: the lemma above the theorem, coloured as relied on; click to pick.
+  await pane.getByRole("tab", { name: "Map" }).click();
+  const map = pane.locator(".proof-map svg");
+  await expect(map).toBeVisible();
+  const lemmaNode = map.locator('[data-node="lemma-2.1"]');
+  await expect(lemmaNode).toHaveClass(/relied_on/);
+  await expect(map.locator('[data-edge="lemma-2.1>theorem-2.2"]')).toHaveCount(1);
+  const ly = await lemmaNode.evaluate((el) => el.getBoundingClientRect().top);
+  const ty = await map.locator('[data-node="theorem-2.2"]').evaluate((el) => el.getBoundingClientRect().top);
+  expect(ly).toBeLessThan(ty);
+  await lemmaNode.click();
+  await expect(lemmaNode).toHaveClass(/picked/);
+  await expect(pane.locator('.paper-page[data-page="1"] .textLayer .paper-hl').first()).toBeVisible({ timeout: 15_000 });
+  await pane.getByRole("tab", { name: "List" }).click();
+  await expect(lemma.locator(".paper-st-row")).toHaveAttribute("aria-expanded", "true");
+
+  // Add the LaTeX source: the reader's statements are matched by kind and number.
+  await pane.getByRole("button", { name: "Add LaTeX source…" }).click();
+  const src = page.getByRole("dialog", { name: "Add LaTeX source" });
+  await src.getByLabel("LaTeX source").fill(tex);
+  await src.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(src).toHaveCount(0);
+  await expect(page.locator(".toast", { hasText: "of yours matched" })).toBeVisible();
+  await expect(lemma.locator(".paper-source")).toContainText("\\label{lem:box}");
+  await expect(lemma.locator(".paper-dep", { hasText: "Theorem 2.2" })).toBeVisible();
+  // Read again: nothing changed.
+  await pane.getByRole("button", { name: "Re-read source" }).click();
+  await expect(page.locator(".toast", { hasText: "up to date" })).toBeVisible();
+  const stored = fs.readFileSync(path.join(eng.dir, "papers/boxes/statements.toml"), "utf8");
+  expect(stored).toContain('depends_on = ["lemma-2.1"]');
 });

@@ -10,6 +10,7 @@ pub mod hosts;
 pub mod latex_map;
 pub mod local;
 pub mod papers;
+pub mod proof_map;
 pub mod pyenv;
 pub use theorize_native as native;
 pub mod records;

@@ -8,11 +8,11 @@
 //! otherwise it starts empty and the reader adds statements.
 
 use crate::error::{Error, Result};
-use crate::latex_map;
+use crate::{latex_map, proof_map};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use theorize_schema::papers::{PaperMeta, Statement};
+use theorize_schema::papers::{MapReport, PaperMeta, Statement};
 
 pub const DIR: &str = "papers";
 const META: &str = "paper.toml";
@@ -185,9 +185,16 @@ pub fn write_statements(dir: &Path, statements: &[Statement]) -> Result<()> {
     let f = StatementsFile {
         statements: statements.to_vec(),
     };
+    // Empty lists (most statements' dependency edits) are left out of the file.
+    let mut value = toml::Value::try_from(&f).map_err(|e| Error::Protocol(e.to_string()))?;
+    if let Some(list) = value.get_mut("statement").and_then(|v| v.as_array_mut()) {
+        for s in list.iter_mut().filter_map(|s| s.as_table_mut()) {
+            s.retain(|_, v| v.as_array().is_none_or(|a| !a.is_empty()));
+        }
+    }
     let text = format!(
         "# The paper's statements: what @anchors cite. Edit freely; an id stays as it is\n# once created, so citations keep working.\n\n{}",
-        toml::to_string(&f).map_err(|e| Error::Protocol(e.to_string()))?
+        toml::to_string(&value).map_err(|e| Error::Protocol(e.to_string()))?
     );
     std::fs::write(dir.join(STATEMENTS), text)?;
     Ok(())
@@ -234,8 +241,22 @@ pub fn put_statement(dir: &Path, mut st: Statement, replaces: Option<&str>) -> R
             st.id
         )));
     }
-    match all.iter_mut().find(|s| s.id == target) {
-        Some(s) => *s = st,
+    let id = st.id.clone();
+    let existing = all.iter().position(|s| s.id == target);
+    // Dependencies are edited apart (`set_dependency`), never by the form.
+    st.depends_on.clear();
+    st.depends_added.clear();
+    st.depends_removed.clear();
+    match existing.map(|k| &mut all[k]) {
+        Some(s) => {
+            st.depends_on = std::mem::take(&mut s.depends_on);
+            st.depends_added = std::mem::take(&mut s.depends_added);
+            st.depends_removed = std::mem::take(&mut s.depends_removed);
+            *s = st;
+            if target != id {
+                proof_map::rename(&mut all, &target, &id);
+            }
+        }
         None => {
             // A new statement goes after the last one on an earlier or the same page.
             let at = match st.page {
@@ -253,6 +274,33 @@ pub fn put_statement(dir: &Path, mut st: Statement, replaces: Option<&str>) -> R
             all.insert(at, st);
         }
     }
+    // Without source, every statement's dependencies come from its text, so a new or
+    // changed one may add some anywhere. With source, they come from the source (and
+    // its proofs) when it is read: only a statement new to the map is filled here.
+    let with_source = has_source(dir);
+    proof_map::fill(&mut all, &BTreeMap::new(), |s| {
+        !with_source || (existing.is_none() && s.id == id)
+    });
+    write_statements(dir, &all)
+}
+
+/// The reader adds (`add`) or removes `id`'s dependency on `on`.
+pub fn set_dependency(dir: &Path, id: &str, on: &str, add: bool) -> Result<()> {
+    let mut all = read_statements(dir)?;
+    if id == on {
+        return Err(Error::Protocol("A statement can't depend on itself".into()));
+    }
+    if add && !all.iter().any(|s| s.id == on) {
+        return Err(Error::Protocol(format!(
+            "No statement `{on}` in this paper"
+        )));
+    }
+    let Some(s) = all.iter_mut().find(|s| s.id == id) else {
+        return Err(Error::Protocol(format!(
+            "No statement `{id}` in this paper"
+        )));
+    };
+    proof_map::set_dependency(s, on, add);
     write_statements(dir, &all)
 }
 
@@ -265,6 +313,7 @@ pub fn remove_statement(dir: &Path, id: &str) -> Result<()> {
             "No statement `{id}` in this paper"
         )));
     }
+    proof_map::tidy(&mut all);
     write_statements(dir, &all)
 }
 
@@ -413,7 +462,9 @@ pub fn add(root: &Path, spec: &PaperSpec, fetch: Fetch<'_>) -> Result<String> {
             let files = read_source(&dir.join(SOURCE));
             if let Some(main) = latex_map::find_main(&files) {
                 let tex = latex_map::expand(&main, &files);
-                statements = latex_map::extract(&tex);
+                let map = latex_map::map(&tex);
+                statements = map.statements;
+                proof_map::fill(&mut statements, &map.proofs, |_| true);
                 if meta.title.starts_with("arXiv:")
                     && let Some(t) = latex_title(&tex)
                 {
@@ -430,6 +481,276 @@ pub fn add(root: &Path, spec: &PaperSpec, fetch: Fetch<'_>) -> Result<String> {
         return Err(e);
     }
     Ok(slug)
+}
+
+/// Read a paper's LaTeX source again and merge the statements found into its map
+/// ([`proof_map::merge`]), then fill every statement's dependencies again. With
+/// `take_source`, statements the reader made take their content from the source.
+pub fn rescan(dir: &Path, take_source: bool) -> Result<MapReport> {
+    if !has_source(dir) {
+        return Err(Error::Protocol(
+            "This paper has no LaTeX source to read: add some first".into(),
+        ));
+    }
+    let mut meta = read_meta(dir)?;
+    let files = read_source(&dir.join(SOURCE));
+    let main = meta
+        .main_tex
+        .clone()
+        .filter(|m| files.contains_key(m))
+        .or_else(|| latex_map::find_main(&files))
+        .ok_or_else(|| {
+            Error::Protocol(
+                "The source has no main .tex file (one with \\documentclass and \\begin{document})"
+                    .into(),
+            )
+        })?;
+    let tex = latex_map::expand(&main, &files);
+    let map = latex_map::map(&tex);
+    let old = read_statements(dir)?;
+    let merged = proof_map::merge(&old, map.statements, take_source);
+    let proofs: BTreeMap<String, String> = map
+        .proofs
+        .into_iter()
+        .filter_map(|(id, p)| Some((merged.ids.get(&id)?.clone(), p)))
+        .collect();
+    let mut statements = merged.statements;
+    proof_map::fill(&mut statements, &proofs, |_| true);
+    if meta.main_tex.as_deref() != Some(main.as_str()) {
+        meta.main_tex = Some(main);
+        write_meta(dir, &meta)?;
+    }
+    write_statements(dir, &statements)?;
+    Ok(MapReport {
+        slug: dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        added: merged.added,
+        removed: merged.removed,
+        merged: merged.merged,
+    })
+}
+
+/// Give a paper LaTeX source, then map it, merging with the statements the reader
+/// added ([`rescan`] with `take_source`). `spec` is a `.tex`, `.zip`, `.tar.gz`/`.tgz`
+/// or `.tar` on this computer, a folder of source, or an arXiv identifier; `None`
+/// takes the e-print of the paper's own arXiv identifier. Source the paper already
+/// had is replaced only once the new source has a main file.
+pub fn add_source(dir: &Path, spec: Option<&str>, fetch: Fetch<'_>) -> Result<MapReport> {
+    let meta = read_meta(dir)?;
+    let tmp = dir.join("source.new");
+    if tmp.exists() {
+        std::fs::remove_dir_all(&tmp)?;
+    }
+    let eprint = |id: &str| -> Result<bool> {
+        let bytes = fetch(&format!("https://arxiv.org/e-print/{id}"))?;
+        unpack_eprint(&bytes, &tmp)
+    };
+    let result = (|| -> Result<String> {
+        let any = match spec.map(str::trim).filter(|s| !s.is_empty()) {
+            None => {
+                let id = meta.arxiv.as_deref().ok_or_else(|| {
+                    Error::Protocol(
+                        "This paper didn't come from arXiv: give a .tex, .zip or .tar.gz file"
+                            .into(),
+                    )
+                })?;
+                eprint(id)?
+            }
+            Some(s) => {
+                let path = crate::engine::sources::expand_home(s);
+                let lower = s.to_lowercase();
+                let arxiv = arxiv_id(lower.strip_prefix("arxiv:").unwrap_or(s).trim());
+                if path.is_dir() {
+                    copy_source_dir(&path, &tmp)?
+                } else if path.is_file() {
+                    unpack_file(&path, &tmp)?
+                } else if let Some(id) = arxiv {
+                    eprint(&id)?
+                } else {
+                    return Err(Error::Protocol(format!(
+                        "`{s}` isn't a file or folder here, or an arXiv identifier"
+                    )));
+                }
+            }
+        };
+        if !any {
+            return Err(Error::Protocol(
+                "No LaTeX source there (only .tex, .sty, .cls, .bib and similar files are read)"
+                    .into(),
+            ));
+        }
+        latex_map::find_main(&read_source(&tmp)).ok_or_else(|| {
+            Error::Protocol(
+                "The source has no main .tex file (one with \\documentclass and \\begin{document})"
+                    .into(),
+            )
+        })
+    })();
+    let main = match result {
+        Ok(m) => m,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(e);
+        }
+    };
+    let src = dir.join(SOURCE);
+    if src.exists() {
+        std::fs::remove_dir_all(&src)?;
+    }
+    std::fs::rename(&tmp, &src)?;
+    let mut meta = meta;
+    meta.main_tex = Some(main);
+    write_meta(dir, &meta)?;
+    rescan(dir, true)
+}
+
+/// A source file on this computer: a zip, a (gzipped) tarball, or one `.tex`.
+fn unpack_file(path: &Path, to: &Path) -> Result<bool> {
+    let meta = std::fs::metadata(path)?;
+    if meta.len() > MAX_SOURCE {
+        return Err(Error::Protocol("the paper's source is too large".into()));
+    }
+    let bytes = std::fs::read(path)?;
+    if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06") {
+        return extract_zip(&bytes, to);
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if name.to_lowercase().ends_with(".tex") && !bytes.starts_with(&[0x1f, 0x8b]) {
+        std::fs::create_dir_all(to)?;
+        std::fs::write(to.join(&name), &bytes)?;
+        return Ok(true);
+    }
+    unpack_eprint(&bytes, to)
+}
+
+fn keep_source_file(rel: &Path) -> bool {
+    rel.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SOURCE_EXTS.contains(&e.to_lowercase().as_str()))
+}
+
+/// Copy a folder's source files (text only, within the limits) into `to`.
+fn copy_source_dir(from: &Path, to: &Path) -> Result<bool> {
+    let (mut total, mut files) = (0u64, 0usize);
+    let mut stack = vec![from.to_path_buf()];
+    let mut any = false;
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d)?.flatten() {
+            let p = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                // Not the workspace's own state, nor version control.
+                if !e.file_name().to_string_lossy().starts_with('.') {
+                    stack.push(p);
+                }
+                continue;
+            }
+            if !ft.is_file() {
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(from) else {
+                continue;
+            };
+            if !keep_source_file(rel) {
+                continue;
+            }
+            total += e.metadata().map(|m| m.len()).unwrap_or(0);
+            files += 1;
+            if total > MAX_SOURCE || files > MAX_SOURCE_FILES {
+                return Err(Error::Protocol("the paper's source is too large".into()));
+            }
+            let dest = to.join(rel);
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::copy(&p, dest)?;
+            any = true;
+        }
+    }
+    Ok(any)
+}
+
+/// Unpack a zip archive's source files (stored or deflated) into `to`.
+fn extract_zip(data: &[u8], to: &Path) -> Result<bool> {
+    let bad = || Error::Protocol("the zip archive is damaged".into());
+    let u16_at = |i: usize| -> Option<usize> {
+        Some(u16::from_le_bytes(data.get(i..i + 2)?.try_into().ok()?) as usize)
+    };
+    let u32_at = |i: usize| -> Option<usize> {
+        Some(u32::from_le_bytes(data.get(i..i + 4)?.try_into().ok()?) as usize)
+    };
+    if data.len() < 22 {
+        return Err(bad());
+    }
+    let from = data.len().saturating_sub(22 + 65535);
+    let eocd = (from..=data.len() - 22)
+        .rev()
+        .find(|&i| &data[i..i + 4] == b"PK\x05\x06")
+        .ok_or_else(bad)?;
+    let count = u16_at(eocd + 10).ok_or_else(bad)?;
+    let mut p = u32_at(eocd + 16).ok_or_else(bad)?;
+    let (mut total, mut files) = (0u64, 0usize);
+    let mut any = false;
+    for _ in 0..count {
+        if data.get(p..p + 4) != Some(b"PK\x01\x02") {
+            return Err(bad());
+        }
+        let field = |o: usize| u16_at(p + o).ok_or_else(bad);
+        let method = field(10)?;
+        let csize = u32_at(p + 20).ok_or_else(bad)?;
+        let size = u32_at(p + 24).ok_or_else(bad)?;
+        let (nlen, xlen, clen) = (field(28)?, field(30)?, field(32)?);
+        let local = u32_at(p + 42).ok_or_else(bad)?;
+        let name =
+            String::from_utf8_lossy(data.get(p + 46..p + 46 + nlen).ok_or_else(bad)?).into_owned();
+        p += 46 + nlen + xlen + clen;
+        if name.ends_with('/') {
+            continue;
+        }
+        let Some(rel) = safe_rel(Path::new(&name)) else {
+            continue;
+        };
+        if !keep_source_file(&rel) || rel.components().any(|c| c.as_os_str() == "__MACOSX") {
+            continue;
+        }
+        total += size as u64;
+        files += 1;
+        if total > MAX_SOURCE || files > MAX_SOURCE_FILES {
+            return Err(Error::Protocol("the paper's source is too large".into()));
+        }
+        if data.get(local..local + 4) != Some(b"PK\x03\x04") {
+            return Err(bad());
+        }
+        let start = local
+            + 30
+            + u16_at(local + 26).ok_or_else(bad)?
+            + u16_at(local + 28).ok_or_else(bad)?;
+        let body = data.get(start..start + csize).ok_or_else(bad)?;
+        let bytes = match method {
+            0 => body.to_vec(),
+            8 => {
+                let mut out = Vec::new();
+                flate2::read::DeflateDecoder::new(body)
+                    .take(MAX_SOURCE + 1)
+                    .read_to_end(&mut out)
+                    .map_err(|_| bad())?;
+                out
+            }
+            _ => continue,
+        };
+        let dest = to.join(&rel);
+        if let Some(d) = dest.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(dest, bytes)?;
+        any = true;
+    }
+    Ok(any)
 }
 
 /// `<title>` and `<author><name>` of the one entry in an arXiv API (Atom) reply.
@@ -560,11 +881,7 @@ fn extract_tar(data: &[u8], to: &Path) -> Result<bool> {
         }
         let path = entry.path()?.into_owned();
         let Some(rel) = safe_rel(&path) else { continue };
-        let keep = rel
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| SOURCE_EXTS.contains(&e.to_lowercase().as_str()));
-        if !keep {
+        if !keep_source_file(&rel) {
             continue;
         }
         total += entry.size();

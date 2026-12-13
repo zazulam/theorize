@@ -338,14 +338,14 @@ impl Engine {
                 libraries: self.add_to_personal_library(&doc, overwrite)?,
             }
             .into(),
-            ClientMsg::PapersList {} => self.papers_msg(None)?,
+            ClientMsg::PapersList {} => self.papers_msg(None, None)?,
             ClientMsg::PaperAdd { source } => {
                 let slug = self.add_paper(&source)?;
-                self.papers_msg(Some(slug))?
+                self.papers_msg(Some(slug), None)?
             }
             ClientMsg::PaperRemove { slug } => {
                 self.remove_paper(&slug)?;
-                self.papers_msg(None)?
+                self.papers_msg(None, None)?
             }
             ClientMsg::PaperPdf { slug } => Outgoing {
                 frames: vec![Arc::new(self.paper_pdf(&slug)?)],
@@ -357,11 +357,11 @@ impl Engine {
                 replaces,
             } => {
                 self.put_statement(&slug, statement, replaces.as_deref())?;
-                self.papers_msg(None)?
+                self.papers_msg(None, None)?
             }
             ClientMsg::PaperStatementRemove { slug, statement } => {
                 self.remove_statement(&slug, &statement)?;
-                self.papers_msg(None)?
+                self.papers_msg(None, None)?
             }
             ClientMsg::PaperRead {
                 slug,
@@ -369,7 +369,24 @@ impl Engine {
                 read,
             } => {
                 self.set_statement_read(&slug, &statement, read)?;
-                self.papers_msg(None)?
+                self.papers_msg(None, None)?
+            }
+            ClientMsg::PaperDepend {
+                slug,
+                statement,
+                on,
+                add,
+            } => {
+                self.set_dependency(&slug, &statement, &on, add)?;
+                self.papers_msg(None, None)?
+            }
+            ClientMsg::PaperRescan { slug } => {
+                let report = self.rescan_paper(&slug)?;
+                self.papers_msg(None, Some(report))?
+            }
+            ClientMsg::PaperAddSource { slug, source } => {
+                let report = self.add_paper_source(&slug, source.as_deref())?;
+                self.papers_msg(None, Some(report))?
             }
             ClientMsg::CourseSourcesList {} => EngineMsg::CourseSources {
                 sources: self.course_source_info()?,
