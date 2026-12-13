@@ -167,7 +167,7 @@ impl CourseSource {
     }
 }
 
-pub(super) fn expand_home(s: &str) -> PathBuf {
+pub(crate) fn expand_home(s: &str) -> PathBuf {
     match s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")) {
         Some(rest) => crate::pyenv::home_dir()
             .map(|h| h.join(rest))
@@ -786,7 +786,7 @@ pub(super) fn resolve_commit(repo: &str, git_ref: Option<&str>) -> Result<String
     Ok(sha)
 }
 
-pub(super) fn download(url: &str) -> Result<Vec<u8>> {
+pub(crate) fn download(url: &str) -> Result<Vec<u8>> {
     let mut req = agent().get(url);
     if let Some(t) = github_token() {
         req = req.header("Authorization", &format!("Bearer {t}"));

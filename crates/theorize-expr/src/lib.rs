@@ -35,7 +35,10 @@ pub mod symbolic;
 pub mod token;
 
 pub use ast::{BinaryOp, Expr, Node, UnaryOp};
-pub use cell::{Over, Stmt, TypeHint, defined_name, defined_names, free_names, parse_cell};
+pub use cell::{
+    Anchor, Over, Stmt, TypeHint, defined_name, defined_names, free_names, parse_anchor,
+    parse_cell, prose_anchors,
+};
 pub use error::{CodegenError, CompileError, Diagnostic, ParseError, Severity};
 pub use eval::{ComplexFn, RealFn, RealVecFn, compile_complex, compile_real, compile_real_vec};
 pub use glsl::{GLSL_LIB, GLSL_REAL_LIB, GlslMode, GlslOptions, to_glsl, to_wgsl};

@@ -168,6 +168,39 @@ pub enum ClientMsg {
         #[serde(default)]
         overwrite: bool,
     },
+    /// The workspace's papers with their statement maps and statuses (`papers`).
+    #[serde(rename = "papers.list")]
+    PapersList {},
+    /// Add a paper (`papers`): a local PDF's path, an arXiv identifier (`2101.00001`,
+    /// `arXiv:2101.00001v2`, an arxiv.org link) or a link to a PDF. Downloads happen only
+    /// here, when asked.
+    #[serde(rename = "papers.add")]
+    PaperAdd { source: String },
+    /// Remove a paper and its folder (`papers`).
+    #[serde(rename = "papers.remove")]
+    PaperRemove { slug: String },
+    /// A paper's PDF, as one binary frame (`paper.pdf`).
+    #[serde(rename = "papers.pdf")]
+    PaperPdf { slug: String },
+    /// Add or change a statement (`papers`); `replaces` names the statement it edits
+    /// when its id changes.
+    #[serde(rename = "papers.statement")]
+    PaperStatement {
+        slug: String,
+        statement: crate::papers::Statement,
+        #[serde(default)]
+        replaces: Option<String>,
+    },
+    /// Remove a statement from a paper's map (`papers`).
+    #[serde(rename = "papers.statement_remove")]
+    PaperStatementRemove { slug: String, statement: String },
+    /// Mark a statement read, or not (`papers`).
+    #[serde(rename = "papers.read")]
+    PaperRead {
+        slug: String,
+        statement: String,
+        read: bool,
+    },
     /// An ink block's strokes (`ink`).
     #[serde(rename = "ink.get")]
     InkGet { ink_id: crate::InkId },
@@ -468,6 +501,16 @@ pub enum EngineMsg {
     LessonOriginalText { text: Option<String> },
     #[serde(rename = "libraries")]
     Libraries { libraries: Libraries },
+    /// `added`: the slug of a paper just added.
+    #[serde(rename = "papers")]
+    Papers {
+        papers: Vec<crate::papers::PaperInfo>,
+        #[serde(default)]
+        added: Option<String>,
+    },
+    /// The PDF follows as one binary frame.
+    #[serde(rename = "paper.pdf")]
+    PaperPdf { slug: String },
     #[serde(rename = "ink")]
     Ink {
         ink_id: crate::InkId,

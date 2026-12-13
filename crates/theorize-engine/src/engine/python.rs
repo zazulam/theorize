@@ -378,6 +378,8 @@ impl Engine {
                             "the cell stopped before this claim: {}: {}",
                             err.name, err.message
                         )),
+                        anchors: c.anchors.clone(),
+                        assume: c.assume,
                     });
                 }
             }
@@ -1079,6 +1081,8 @@ fn check_eval(c: &Json) -> native::CheckEval {
         err: c["err"].as_f64(),
         tol: c["tol"].as_f64(),
         message: s("message"),
+        anchors: Vec::new(),
+        assume: false,
     }
 }
 

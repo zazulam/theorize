@@ -8,6 +8,7 @@
 pub mod agents;
 pub mod document;
 pub mod ids;
+pub mod papers;
 pub mod protocol;
 pub mod records;
 pub mod session;

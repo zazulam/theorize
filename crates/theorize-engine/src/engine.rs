@@ -34,6 +34,7 @@ pub mod ink;
 pub mod jupyter;
 pub mod lessons;
 pub mod libraries;
+pub mod papers;
 mod python;
 pub mod quiz;
 pub mod sources;
@@ -121,6 +122,8 @@ struct CellAnalysis {
     defines: Vec<String>,
     reads: BTreeSet<String>,
     diags: Vec<Diagnostic>,
+    /// Paper statements its claims cite (spans within the cell source).
+    anchors: Vec<theorize_expr::Anchor>,
 }
 
 impl DocState {
@@ -188,6 +191,8 @@ pub struct Engine {
     /// Your library's scratchpads as last seen (modified time, size), to notice edits
     /// made outside this engine; `None` until the first look.
     personal_seen: Option<BTreeMap<String, (Option<std::time::SystemTime>, u64)>>,
+    /// Each paper's statement ids, to resolve anchors.
+    paper_index: papers::PaperIndex,
 }
 
 const CACHE_ENTRIES: usize = 256;
@@ -211,6 +216,7 @@ impl Engine {
 
     fn with_parts(ws: Workspace, lock: Option<EngineLock>, records: Records) -> Engine {
         let (events, _) = broadcast::channel(1024);
+        let paper_index = papers::load_index(&ws.root);
         Engine {
             ws,
             _lock: lock,
@@ -227,6 +233,7 @@ impl Engine {
             interrupter: Default::default(),
             python_new_code: true,
             personal_seen: None,
+            paper_index,
         }
     }
 
@@ -331,6 +338,39 @@ impl Engine {
                 libraries: self.add_to_personal_library(&doc, overwrite)?,
             }
             .into(),
+            ClientMsg::PapersList {} => self.papers_msg(None)?,
+            ClientMsg::PaperAdd { source } => {
+                let slug = self.add_paper(&source)?;
+                self.papers_msg(Some(slug))?
+            }
+            ClientMsg::PaperRemove { slug } => {
+                self.remove_paper(&slug)?;
+                self.papers_msg(None)?
+            }
+            ClientMsg::PaperPdf { slug } => Outgoing {
+                frames: vec![Arc::new(self.paper_pdf(&slug)?)],
+                msg: EngineMsg::PaperPdf { slug },
+            },
+            ClientMsg::PaperStatement {
+                slug,
+                statement,
+                replaces,
+            } => {
+                self.put_statement(&slug, statement, replaces.as_deref())?;
+                self.papers_msg(None)?
+            }
+            ClientMsg::PaperStatementRemove { slug, statement } => {
+                self.remove_statement(&slug, &statement)?;
+                self.papers_msg(None)?
+            }
+            ClientMsg::PaperRead {
+                slug,
+                statement,
+                read,
+            } => {
+                self.set_statement_read(&slug, &statement, read)?;
+                self.papers_msg(None)?
+            }
             ClientMsg::CourseSourcesList {} => EngineMsg::CourseSources {
                 sources: self.course_source_info()?,
             }
@@ -715,6 +755,7 @@ impl Engine {
             }
         }
         out.extend(st.graph_diags.iter().cloned());
+        out.extend(self.anchor_diagnostics(st));
         out
     }
 
@@ -1840,6 +1881,8 @@ fn register_checks(
             run: Some(run.clone()),
             message: chk.message,
             provenance: prov.clone(),
+            anchors: chk.anchors,
+            assume: chk.assume,
         };
         records.put_check(&check)?;
         st.checks.insert(cid.clone(), check.clone());
@@ -1905,6 +1948,7 @@ fn analyse(st: &mut DocState) {
                 defines: assigned_names(&c.source).into_iter().collect(),
                 reads: Default::default(),
                 diags: vec![],
+                anchors: vec![],
             },
             CellLang::Th => {
                 let s = native::analyse_cell(&c.source);
@@ -1925,6 +1969,7 @@ fn analyse(st: &mut DocState) {
                     defines: s.defines,
                     reads: s.reads,
                     diags,
+                    anchors: s.anchors,
                 }
             }
             CellLang::Python => {
@@ -1946,6 +1991,7 @@ fn analyse(st: &mut DocState) {
                     defines: s.defines,
                     reads: s.reads,
                     diags,
+                    anchors: vec![],
                 }
             }
             _ => CellAnalysis::default(),

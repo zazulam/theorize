@@ -426,6 +426,8 @@ mod tests {
             run: Some(run.id.clone()),
             message: None,
             provenance: prov(),
+            anchors: vec![],
+            assume: false,
         };
         r.put_check(&chk).unwrap();
         chk.status = CheckStatus::Fail;
