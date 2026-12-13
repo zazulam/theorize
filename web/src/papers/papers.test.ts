@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PaperInfo } from "../schema/generated/ts/PaperInfo";
 import type { Statement } from "../schema/generated/ts/Statement";
 import type { StatementInfo } from "../schema/generated/ts/StatementInfo";
-import { codeAnchors, findPage, heading, kindOf, parseAnchor, proseAnchors, resolveAnchor, statementId, tally } from "./papers";
+import { codeAnchors, dependents, findPage, heading, highlightSpans, kindOf, parseAnchor, proseAnchors, reportText, resolveAnchor, statementId, tally } from "./papers";
 
 const st = (over: Partial<Statement>): Statement => ({
   id: "lemma-2.1",
@@ -15,6 +15,9 @@ const st = (over: Partial<Statement>): Statement => ({
   page: null,
   origin: "latex",
   read: false,
+  depends_on: [],
+  depends_added: [],
+  depends_removed: [],
   ...over,
 });
 
@@ -108,5 +111,35 @@ describe("finding a statement's page", () => {
     expect(findPage(pages, st({ page: 7 }))).toBe(7);
     expect(findPage(pages, st({ number: "" }))).toBeNull();
     expect(findPage(pages, st({ number: "9.9" }))).toBeNull();
+  });
+});
+
+describe("highlighting a statement on its page", () => {
+  // A page's text layer: one string per span.
+  const spans = ["1 Setup", "By Lemma 2.1 below, boxes hold.", "Lemma 2.1.", "Every box holds", "a small thing.", "Proof.", "Look inside.", "x = 1", "(4)"];
+  it("runs from the heading for about as long as the source text, stopping at the proof", () => {
+    expect(highlightSpans(spans, st({ text: "\\label{lem:box} Every box holds a \\emph{small} thing." }))).toEqual([2, 4]);
+    expect(highlightSpans(spans, st({ text: "x".repeat(400) }))).toEqual([2, 4]);
+  });
+  it("matches text selected in the PDF as it is", () => {
+    expect(highlightSpans(spans, st({ origin: "reader", text: "Every box holds a small thing." }))).toEqual([3, 4]);
+  });
+  it("finds equations and sections, and gives up when it can't", () => {
+    expect(highlightSpans(spans, st({ kind: "eq", name: "Equation", number: "4" }))).toEqual([8, 8]);
+    expect(highlightSpans(spans, st({ kind: "section", name: "Section", number: "1", title: "Setup" }))).toEqual([0, 0]);
+    expect(highlightSpans(spans, st({ number: "9.9" }))).toBeNull();
+    expect(highlightSpans([], st({}))).toBeNull();
+  });
+});
+
+describe("dependencies", () => {
+  it("lists what depends on a statement, and reports a re-read", () => {
+    const p = paper("notes", ["lemma-1", "theorem-2"]);
+    p.statements[1].statement.depends_on = ["lemma-1"];
+    expect(dependents(p, "lemma-1").map((s) => s.statement.id)).toEqual(["theorem-2"]);
+    expect(reportText({ slug: "notes", added: [], removed: [], merged: [] })).toBe("The statement map is up to date.");
+    expect(reportText({ slug: "notes", added: ["lemma-3"], removed: [st({ name: "Lemma", number: "4" })], merged: [] })).toBe(
+      "Statement map: 1 new (lemma-3); 1 no longer in the source (Lemma 4): citations to them name nothing.",
+    );
   });
 });

@@ -1,8 +1,9 @@
 // The paper pane (product design §14.4): beside the scratchpad, a paper's PDF and its
 // statement map, each statement with its number, statuses and the claims citing it.
-// Select text in the PDF to add a statement; click a statement to jump to its page.
+// Select text in the PDF to add a statement; click a statement to jump to it on its
+// page. The statements show as a list or as the proof map (what depends on what).
 
-import { BookOpen, Copy, Minus, Pencil, Plus, Trash2, X } from "lucide-react";
+import { BookOpen, Copy, FileCode, Minus, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { engine } from "../engine/client";
@@ -14,12 +15,16 @@ import { Splitter } from "../app/Workspace";
 import { claimGlyph } from "../editor/outputs";
 import {
   closePaperPane,
+  dependents,
   findPage,
   focusStatement,
   goToCitation,
   heading,
+  highlightSpans,
   kindOf,
   openPapersSheet,
+  rescanPaper,
+  setDependency,
   setPapers,
   STATEMENT_NAMES,
   statementId,
@@ -27,6 +32,8 @@ import {
   usePapers,
 } from "./papers";
 import { loadPaperPdf, pageTexts, pdfjs } from "./pdf";
+import { ProofMap } from "./ProofMap";
+import { SourceSheet } from "./SourceSheet";
 import "./papers.css";
 
 export function PaperPane() {
@@ -36,6 +43,7 @@ export function PaperPane() {
   const paper = papers.find((p) => p.slug === slug) ?? null;
   const [listH, setListH] = useState(0.38);
   const [form, setForm] = useState<FormState | null>(null);
+  const [sourceSheet, setSourceSheet] = useState(false);
   return (
     <section className="view-area paper-pane" aria-label="Paper">
       <div className="tabs paper-head">
@@ -96,8 +104,9 @@ export function PaperPane() {
             )}
           </div>
           <Splitter axis="y" onDrag={(dy) => setListH((h) => Math.max(0.15, Math.min(0.8, h - dy / window.innerHeight)))} />
-          <StatementList paper={paper} onEdit={(s) => setForm({ mode: "edit", draft: { ...s }, original: s.id })} />
+          <Statements paper={paper} onEdit={(s) => setForm({ mode: "edit", draft: { ...s }, original: s.id })} onSource={() => setSourceSheet(true)} />
           {form && <StatementForm paper={paper} form={form} onClose={() => setForm(null)} />}
+          {sourceSheet && <SourceSheet paper={paper} onClose={() => setSourceSheet(false)} />}
         </>
       )}
     </section>
@@ -116,6 +125,8 @@ function PdfView({ paper, onAdd }: { paper: PaperInfo; onAdd(text: string, page:
   const scroller = useRef<HTMLDivElement>(null);
   const focus = usePapers((s) => s.focus);
   const jump = usePapers((s) => s.jump);
+  // The statement shown on its page: highlighted there, and scrolled to.
+  const [target, setTarget] = useState<{ page: number; statement: Statement; jump: number } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -144,16 +155,18 @@ function PdfView({ paper, onAdd }: { paper: PaperInfo; onAdd(text: string, page:
     return () => ro.disconnect();
   }, []);
 
-  // Jump to the focused statement's page.
+  // Jump to the focused statement's page (and highlight it there).
   useEffect(() => {
-    if (!doc || !focus) return;
+    if (!doc || !focus) return setTarget(null);
     const st = paper.statements.find((s) => s.statement.id === focus)?.statement;
-    if (!st) return;
+    if (!st) return setTarget(null);
     let live = true;
     void (async () => {
       const page = st.page ?? findPage(await pageTexts(doc), st);
+      if (!live) return;
+      setTarget(page ? { page, statement: st, jump } : null);
       const el = scroller.current?.querySelector(`[data-page="${page}"]`);
-      if (live && el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+      if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
     })();
     return () => {
       live = false;
@@ -189,7 +202,9 @@ function PdfView({ paper, onAdd }: { paper: PaperInfo; onAdd(text: string, page:
         {!doc || !size ? (
           <div className="faint small pad">Opening the PDF…</div>
         ) : (
-          Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} n={i + 1} scale={scale} guess={size} root={scroller} />)
+          Array.from({ length: doc.numPages }, (_, i) => (
+            <PdfPage key={i} doc={doc} n={i + 1} scale={scale} guess={size} root={scroller} highlight={target?.page === i + 1 ? target : null} />
+          ))
         )}
         {pick && (
           <button
@@ -210,12 +225,48 @@ function PdfView({ paper, onAdd }: { paper: PaperInfo; onAdd(text: string, page:
   );
 }
 
-function PdfPage({ doc, n, scale, guess, root }: { doc: PDFDocumentProxy; n: number; scale: number; guess: { w: number; h: number }; root: React.RefObject<HTMLDivElement | null> }) {
+function PdfPage({
+  doc,
+  n,
+  scale,
+  guess,
+  root,
+  highlight,
+}: {
+  doc: PDFDocumentProxy;
+  n: number;
+  scale: number;
+  guess: { w: number; h: number };
+  root: React.RefObject<HTMLDivElement | null>;
+  highlight: { statement: Statement; jump: number } | null;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [dims, setDims] = useState(guess);
+  // Bumped each time the text layer is drawn, so the highlight is drawn again.
+  const [drawn, setDrawn] = useState(0);
+  const scrolledFor = useRef(-1);
+
+  // Mark the text layer's spans that show the statement, and bring them into view once.
+  useEffect(() => {
+    const layer = text.current;
+    if (!layer) return;
+    for (const s of layer.querySelectorAll(".paper-hl")) s.classList.remove("paper-hl");
+    if (!highlight || !drawn) return;
+    const spans = Array.from(layer.querySelectorAll<HTMLElement>("span")).filter((s) => s.childElementCount === 0);
+    const r = highlightSpans(
+      spans.map((s) => s.textContent ?? ""),
+      highlight.statement,
+    );
+    if (!r) return;
+    for (let i = r[0]; i <= r[1]; i++) spans[i].classList.add("paper-hl");
+    if (scrolledFor.current !== highlight.jump) {
+      scrolledFor.current = highlight.jump;
+      spans[r[0]].scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [highlight, drawn]);
 
   useEffect(() => {
     const target = el.current;
@@ -251,6 +302,7 @@ function PdfPage({ doc, n, scale, guess, root }: { doc: PDFDocumentProxy; n: num
       const tl = new TextLayer({ textContentSource: page.streamTextContent(), container: text.current, viewport: vp });
       task = tl;
       await tl.render().catch(() => undefined);
+      if (!cancelled) setDrawn((d) => d + 1);
     })();
     return () => {
       cancelled = true;
@@ -271,7 +323,55 @@ function PdfPage({ doc, n, scale, guess, root }: { doc: PDFDocumentProxy; n: num
 
 // ── the statement map ────────────────────────────────────────────────────────
 
-const STATUS_WORDS: Record<string, string> = { read: "read", instantiated: "instantiated", checked: "checked" };
+const STATUS_WORDS: Record<string, string> = { read: "read", instantiated: "instantiated", checked: "checked", relied_on: "relied on" };
+const STATUS_HINTS: Record<string, string> = {
+  relied_on: "Another statement depends on it, and nothing here has checked or instantiated it: you are taking it on trust",
+};
+
+/** The statements, as a list or as the proof map, with the source's actions. */
+function Statements({ paper, onEdit, onSource }: { paper: PaperInfo; onEdit(s: Statement): void; onSource(): void }) {
+  const view = usePapers((s) => s.view);
+  const [busy, setBusy] = useState(false);
+  const count = paper.statements.length;
+  return (
+    <div className="paper-statements side-panels">
+      <div className="paper-list-head">
+        <div className="seg small" role="tablist" aria-label="Show the statements as">
+          {(["list", "map"] as const).map((v) => (
+            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => usePapers.setState({ view: v })}>
+              {v === "list" ? "List" : "Map"}
+            </button>
+          ))}
+        </div>
+        <span className="faint small">
+          {count} statement{count === 1 ? "" : "s"}
+        </span>
+        <span className="grow" />
+        {paper.has_source ? (
+          <button
+            className="btn ghost small"
+            disabled={busy}
+            title="Read the LaTeX source again (after it changed), keeping anchors, read marks and your edits"
+            onClick={() => {
+              setBusy(true);
+              void rescanPaper(paper.slug).finally(() => setBusy(false));
+            }}
+          >
+            <RefreshCw size={12} /> {busy ? "Reading…" : "Re-read source"}
+          </button>
+        ) : (
+          <>
+            <span className="faint small">select text in the PDF to add one</span>
+            <button className="btn ghost small" title="Add the paper’s LaTeX source, to list its statements from it" onClick={onSource}>
+              <FileCode size={12} /> Add LaTeX source…
+            </button>
+          </>
+        )}
+      </div>
+      {view === "map" ? <ProofMap paper={paper} /> : <StatementList paper={paper} onEdit={onEdit} />}
+    </div>
+  );
+}
 
 function StatementList({ paper, onEdit }: { paper: PaperInfo; onEdit(s: Statement): void }) {
   const focus = usePapers((s) => s.focus);
@@ -283,13 +383,7 @@ function StatementList({ paper, onEdit }: { paper: PaperInfo; onEdit(s: Statemen
   }, [focus]);
   const count = paper.statements.length;
   return (
-    <div className="paper-statements side-panels" ref={listRef} role="list" aria-label="Statements">
-      <div className="paper-list-head">
-        <span className="section-label">Statements</span>
-        <span className="faint small">{count}</span>
-        <span className="grow" />
-        <span className="faint small">{paper.has_source ? "from the LaTeX source" : "select text in the PDF to add one"}</span>
-      </div>
+    <div className="paper-list" ref={listRef} role="list" aria-label="Statements">
       {count === 0 && (
         <p className="faint small pad">
           {paper.has_source ? "The source has no theorem-like environments we could read." : "This paper has no LaTeX source, so its map starts empty. Select a statement’s text in the PDF and choose Add statement."}
@@ -322,8 +416,8 @@ function StatementRow({ paper, st, open, ambiguous, onEdit }: { paper: PaperInfo
         <span className="grow" />
         {t.fail > 0 && <span className="fail small">{t.fail} ✗</span>}
         {st.statuses.map((x) => (
-          <span key={x} className={`paper-status ${x}`}>
-            {STATUS_WORDS[x] ?? x}
+          <span key={x} className={`paper-status ${x}`} title={STATUS_HINTS[x]}>
+            {STATUS_WORDS[x] ?? x.replace(/_/g, " ")}
           </span>
         ))}
       </button>
@@ -364,6 +458,7 @@ function StatementRow({ paper, st, open, ambiguous, onEdit }: { paper: PaperInfo
             {s.text || "(no text)"}
           </pre>
           <div className="faint small">{s.origin === "latex" ? "From the LaTeX source" : "Added by you"}{s.label ? ` · \\label{${s.label}}` : ""}{s.page ? ` · page ${s.page}` : ""}</div>
+          <Dependencies paper={paper} st={st} />
           <div className="section-label paper-cites-label">Cited by</div>
           {st.citations.length === 0 ? (
             <div className="faint small">
@@ -393,6 +488,64 @@ function StatementRow({ paper, st, open, ambiguous, onEdit }: { paper: PaperInfo
   );
 }
 
+/** What a statement uses (the reader adds and removes these) and what uses it. */
+function Dependencies({ paper, st }: { paper: PaperInfo; st: StatementInfo }) {
+  const s = st.statement;
+  const byId = new Map(paper.statements.map((x) => [x.statement.id, x.statement]));
+  const users = dependents(paper, s.id);
+  const candidates = paper.statements.filter((x) => x.statement.id !== s.id && !s.depends_on.includes(x.statement.id) && x.statement.kind !== "section" && x.statement.kind !== "chapter");
+  const chip = (id: string) => {
+    const d = byId.get(id);
+    return d ? heading(d) : id;
+  };
+  return (
+    <div className="paper-deps">
+      <div className="paper-deps-row">
+        <span className="section-label">Uses</span>
+        {s.depends_on.length === 0 && <span className="faint small">nothing found</span>}
+        {s.depends_on.map((id) => (
+          <span key={id} className={`chip paper-dep ${s.depends_added.includes(id) ? "reader" : ""}`} data-dep={id}>
+            <button className="paper-dep-go" title={s.depends_added.includes(id) ? "Added by you" : "Found in the paper’s text"} onClick={() => focusStatement(id)}>
+              {chip(id)}
+            </button>
+            <button className="paper-dep-x" aria-label={`It doesn’t use ${chip(id)}`} title="Remove: it doesn’t use this" onClick={() => void setDependency(paper.slug, s.id, id, false)}>
+              ×
+            </button>
+          </span>
+        ))}
+        {candidates.length > 0 && (
+          <select
+            className="field paper-dep-add"
+            aria-label="Add a statement it uses"
+            value=""
+            onChange={(e) => {
+              if (e.target.value) void setDependency(paper.slug, s.id, e.target.value, true);
+            }}
+          >
+            <option value="">+ uses…</option>
+            {candidates.map((x) => (
+              <option key={x.statement.id} value={x.statement.id}>
+                {heading(x.statement)}
+                {x.statement.title ? ` · ${x.statement.title}` : ""}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {users.length > 0 && (
+        <div className="paper-deps-row">
+          <span className="section-label">Used by</span>
+          {users.map((u) => (
+            <button key={u.statement.id} className="chip paper-dep" onClick={() => focusStatement(u.statement.id)}>
+              {heading(u.statement)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── adding and editing a statement ───────────────────────────────────────────
 
 interface FormState {
@@ -402,7 +555,7 @@ interface FormState {
 }
 
 function blank(page: number | null, text: string): Statement {
-  return { id: "", kind: "theorem", name: "Theorem", number: "", title: null, label: null, text, page, origin: "reader", read: false };
+  return { id: "", kind: "theorem", name: "Theorem", number: "", title: null, label: null, text, page, origin: "reader", read: false, depends_on: [], depends_added: [], depends_removed: [] };
 }
 
 function StatementForm({ paper, form, onClose }: { paper: PaperInfo; form: FormState; onClose(): void }) {
