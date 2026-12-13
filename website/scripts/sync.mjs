@@ -146,6 +146,7 @@ const groups = [
   ["ml", "Machine learning"],
   ["history", "Runs and history"],
   ["reading", "Reading papers"],
+  ["addons", "Add-ons"],
   ["interop", "Working with other tools"],
   ["writing", "Writing"],
   ["reference", "Reference"],
@@ -154,6 +155,7 @@ const groups = [
 const pageOrder = {
   lessons: ["learning", "quizzes", "first-course", "exercise-patterns", "publishing", "authoring"],
   reference: ["language", "functions", "imports"],
+  reading: ["papers", "lean-companions"],
 };
 const rank = (p) => {
   const order = pageOrder[p.folder] ?? [];

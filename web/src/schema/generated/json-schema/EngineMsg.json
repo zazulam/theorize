@@ -861,6 +861,101 @@
       ]
     },
     {
+      "description": "`freed`: the bytes a removal freed.",
+      "type": "object",
+      "properties": {
+        "addons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AddonInfo"
+          }
+        },
+        "freed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "addons"
+        }
+      },
+      "required": [
+        "type",
+        "addons"
+      ]
+    },
+    {
+      "description": "After adding or fetching a companion: the papers, and the statements its\n`paper:` tags linked.",
+      "type": "object",
+      "properties": {
+        "linked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "papers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PaperInfo"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.companion"
+        }
+      },
+      "required": [
+        "type",
+        "papers",
+        "linked"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "declarations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LeanDecl"
+          }
+        },
+        "paper": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.declarations"
+        }
+      },
+      "required": [
+        "type",
+        "paper",
+        "declarations"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/LeanSource"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.source"
+        }
+      },
+      "required": [
+        "type",
+        "source"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "ink": {
@@ -1266,6 +1361,99 @@
             "client"
           ]
         }
+      ]
+    },
+    "AddonInfo": {
+      "description": "An add-on, as Settings › Add-ons shows it.",
+      "type": "object",
+      "properties": {
+        "added": {
+          "description": "When it was added (`YYYY-MM-DD`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bytes": {
+          "description": "Space its folder uses, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "folder": {
+          "description": "Its folder (`…/addons/<id>`), whether or not it exists.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AddonPart"
+          }
+        },
+        "state": {
+          "$ref": "#/$defs/AddonState"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "summary",
+        "state",
+        "parts",
+        "bytes",
+        "folder"
+      ]
+    },
+    "AddonPart": {
+      "description": "A part of an add-on that is added (and removed) on its own.",
+      "type": "object",
+      "properties": {
+        "available": {
+          "description": "Whether this version of Theorize can add it yet.",
+          "type": "boolean"
+        },
+        "downloads": {
+          "description": "What adding it downloads.",
+          "type": "string"
+        },
+        "gives": {
+          "description": "What it gives.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "gives",
+        "downloads",
+        "available",
+        "installed"
+      ]
+    },
+    "AddonState": {
+      "description": "Whether an add-on is on this computer. More states come with later parts (checking).",
+      "type": "string",
+      "enum": [
+        "not_added",
+        "added"
       ]
     },
     "AgentClient": {
@@ -2764,6 +2952,139 @@
         "kept"
       ]
     },
+    "LeanCompanionInfo": {
+      "description": "A paper's Lean companion: the repository or folder its formalization is in, from\n`[[lean.companions]]` in `theorize.toml` and `lean.lock`.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit it is pinned to (GitHub only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "declarations": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "downloaded": {
+          "description": "False after a clone, until it is downloaded.",
+          "type": "boolean"
+        },
+        "fetched": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "files": {
+          "description": "How many `.lean` files were read, and how many declarations they hold.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "skipped": {
+          "description": "Files left unread (over the size or count limits).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "source": {
+          "description": "`github:owner/repo[/dir][@ref]`, or a folder.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The repository at that commit, on GitHub.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "downloaded",
+        "files",
+        "declarations",
+        "skipped"
+      ]
+    },
+    "LeanDecl": {
+      "description": "A declaration read from a Lean companion's sources (as text: nothing is run).",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "file": {
+          "description": "Its file, relative to the companion.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`theorem`, `lemma`, `def`, `abbrev`, `structure`, `class`, `inductive`, `instance`.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The line its header is on (1-based).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "description": "Its full name, with the namespaces it is in: `Boxes.small_fits`.",
+          "type": "string"
+        },
+        "paper": {
+          "description": "The statements it names with a `-- paper: lemma-2.1` comment, or a `paper:` line\nin its docstring (as written).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "start": {
+          "description": "The first line of its docstring or attributes, and its last line.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "file",
+        "line",
+        "start",
+        "end"
+      ]
+    },
+    "LeanSource": {
+      "description": "A declaration's source, to read beside the paper.",
+      "type": "object",
+      "properties": {
+        "decl": {
+          "$ref": "#/$defs/LeanDecl"
+        },
+        "text": {
+          "description": "The whole file.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The declaration on GitHub at the pinned commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "decl",
+        "text"
+      ]
+    },
     "Lesson": {
       "type": "object",
       "properties": {
@@ -2860,6 +3181,14 @@
           "description": "Whether its Python definitions may run here (they run when imported).",
           "type": "boolean",
           "default": false
+        },
+        "requires": {
+          "description": "Add-ons it wants (`requires = [\"lean\"]` in a `course.toml` at its top).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         },
         "scratchpads": {
           "type": "array",
@@ -3087,6 +3416,18 @@
         },
         "has_source": {
           "type": "boolean"
+        },
+        "lean": {
+          "description": "Its Lean companion, if it has one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeanCompanionInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "meta": {
           "$ref": "#/$defs/PaperMeta"
@@ -4043,6 +4384,14 @@
           "description": "Whether any lesson has Python cells (which run on this computer).",
           "type": "boolean"
         },
+        "requires": {
+          "description": "Add-ons it wants (`requires = [\"lean\"]` in `course.toml`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "title": {
           "type": "string"
         }
@@ -4141,6 +4490,14 @@
         },
         "label": {
           "description": "Its `\\label`, if any.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "lean": {
+          "description": "The full name of the Lean declaration that formalizes it, in the paper's Lean\ncompanion (§14.6): `Boxes.small_fits`.",
           "type": [
             "string",
             "null"
@@ -4253,6 +4610,11 @@
           "description": "The claims citing it pass (across their families), and none fails.",
           "type": "string",
           "const": "checked"
+        },
+        {
+          "description": "A Lean declaration is linked to it.",
+          "type": "string",
+          "const": "formalized"
         }
       ]
     },

@@ -10,6 +10,7 @@ import { toast, useApp } from "../engine/store";
 import { inTauri } from "../engine/transport";
 import type { Libraries } from "../schema/generated/ts/Libraries";
 import type { LibraryPad } from "../schema/generated/ts/LibraryPad";
+import { AddonNotice } from "./AddonNotice";
 
 const useLibraries = create<{ open: boolean }>(() => ({ open: false }));
 
@@ -294,6 +295,7 @@ export function LibrariesSheet() {
                   Remove
                 </button>
               </div>
+              <AddonNotice ids={l.requires} what={`The library ${l.name}`} />
               <Pads pads={l.scratchpads} />
             </div>
           ))}

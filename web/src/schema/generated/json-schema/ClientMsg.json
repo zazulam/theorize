@@ -676,6 +676,178 @@
       ]
     },
     {
+      "description": "The add-ons and their state (`addons`).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "addons.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Add an add-on's first part (`addons`). For Lean that is L0, which downloads\nnothing.",
+      "type": "object",
+      "properties": {
+        "addon": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addons.add"
+        }
+      },
+      "required": [
+        "type",
+        "addon"
+      ]
+    },
+    {
+      "description": "Remove an add-on: delete its folder in the app data, and nothing else (`addons`).",
+      "type": "object",
+      "properties": {
+        "addon": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addons.remove"
+        }
+      },
+      "required": [
+        "type",
+        "addon"
+      ]
+    },
+    {
+      "description": "Link a paper to its Lean companion, a GitHub repository or a folder, and fetch it\n(`lean.companion`). Needs the Lean add-on.",
+      "type": "object",
+      "properties": {
+        "paper": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.companion_add"
+        }
+      },
+      "required": [
+        "type",
+        "paper",
+        "source"
+      ]
+    },
+    {
+      "description": "Fetch a companion again (`lean.companion`): `locked`, at the commit in `lean.lock`\n(after a clone); otherwise the newest commit of its ref.",
+      "type": "object",
+      "properties": {
+        "locked": {
+          "type": "boolean",
+          "default": false
+        },
+        "paper": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.companion_update"
+        }
+      },
+      "required": [
+        "type",
+        "paper"
+      ]
+    },
+    {
+      "description": "Unlink a paper's companion (`papers`). Statements keep their links.",
+      "type": "object",
+      "properties": {
+        "paper": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.companion_remove"
+        }
+      },
+      "required": [
+        "type",
+        "paper"
+      ]
+    },
+    {
+      "description": "The declarations in a paper's companion (`lean.declarations`).",
+      "type": "object",
+      "properties": {
+        "paper": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.declarations"
+        }
+      },
+      "required": [
+        "type",
+        "paper"
+      ]
+    },
+    {
+      "description": "Link a statement to a declaration of its paper's companion, or unlink it with\n`name: null` (`papers`).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "paper": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.link"
+        }
+      },
+      "required": [
+        "type",
+        "paper",
+        "statement"
+      ]
+    },
+    {
+      "description": "A declaration's source, read-only (`lean.source`).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "paper": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "lean.source"
+        }
+      },
+      "required": [
+        "type",
+        "paper",
+        "name"
+      ]
+    },
+    {
       "description": "An ink block's strokes (`ink`).",
       "type": "object",
       "properties": {
@@ -1565,6 +1737,14 @@
         },
         "label": {
           "description": "Its `\\label`, if any.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "lean": {
+          "description": "The full name of the Lean declaration that formalizes it, in the paper's Lean\ncompanion (§14.6): `Boxes.small_fits`.",
           "type": [
             "string",
             "null"

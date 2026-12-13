@@ -16,4 +16,8 @@ python: boolean,
  * Python packs or PyPI requirements its lessons need (`packs` in `course.toml`),
  * added to the workspace's `[python] packs` when it is installed.
  */
-packs: Array<string>, };
+packs: Array<string>, 
+/**
+ * Add-ons it wants (`requires = ["lean"]` in `course.toml`).
+ */
+requires: Array<string>, };

@@ -1,0 +1,86 @@
+/* Settings (product design §6.11) and add-on notices. */
+
+.settings-sheet {
+  width: min(680px, 92vw);
+}
+.settings-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.settings-tabs button {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font: 13px var(--font-ui);
+  padding: 8px 10px 6px;
+  cursor: pointer;
+}
+.settings-tabs button.on {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.addon {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  background: var(--deep);
+}
+.addon p {
+  margin: 0;
+}
+.addon-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.addon-state {
+  font-size: 11px;
+  padding: 0 6px;
+  height: 18px;
+  line-height: 18px;
+  border-radius: 9px;
+  border: 1px solid var(--rule);
+  color: var(--faint);
+}
+.addon-state.on {
+  color: var(--pass);
+  border-color: rgba(127, 214, 160, 0.45);
+}
+.addon-parts {
+  border-collapse: collapse;
+  width: 100%;
+}
+.addon-parts th,
+.addon-parts td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 8px 6px 0;
+  border-top: 1px solid var(--rule);
+}
+.addon-parts th {
+  font-weight: 600;
+  width: 80px;
+}
+.addon-part-state {
+  white-space: nowrap;
+  text-align: right !important;
+}
+.addon-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--warn);
+}
+.addon-notice .btn {
+  height: 24px;
+}
+.addon-head .grow {
+  flex: 1;
+}

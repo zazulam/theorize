@@ -16,6 +16,7 @@ import { BottomPanel } from "./BottomPanel";
 import { ExportSheet } from "./ExportSheet";
 import { CoursesSheet } from "./CoursesSheet";
 import { LibrariesSheet } from "./LibrariesSheet";
+import { SettingsSheet } from "./SettingsSheet";
 import { PaperPane } from "../papers/PaperPane";
 import { PapersSheet } from "../papers/PapersSheet";
 import { usePapers } from "../papers/papers";
@@ -161,6 +162,7 @@ function Shell() {
       <CoursesSheet />
       <LibrariesSheet />
       <PapersSheet />
+      <SettingsSheet />
       <PythonSetup />
       <Toasts />
     </div>

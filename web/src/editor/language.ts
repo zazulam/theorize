@@ -6,6 +6,7 @@ import { pythonLanguage } from "@codemirror/lang-python";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, type Language } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 import type { MarkdownConfig } from "@lezer/markdown";
+import { leanLanguage } from "./lean";
 
 const DOLLAR = 36;
 const BACKSLASH = 92;
@@ -71,6 +72,7 @@ export function codeLanguage(info: string): Language | null {
   const lang = info.trim().split(/[\s{]/)[0];
   if (lang === "python" || lang === "py") return pythonLanguage;
   if (lang === "th") return thLanguage;
+  if (lang === "lean" || lang === "lean4") return leanLanguage;
   return null;
 }
 

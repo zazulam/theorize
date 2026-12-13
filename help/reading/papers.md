@@ -73,6 +73,7 @@ the claims citing it are listed. Click one to go to its cell.
 | **read** | you ticked Read |
 | **instantiated** | it has a concrete example: an `assume` citing it holds, or a cell cites it (a claim about something that isn't an example doesn't count) |
 | **checked** | a claim citing it passes, across its family if it has one, and none fails |
+| **formalized** | a Lean declaration is linked to it (see [Lean companions](lean-companions)) |
 
 A statement whose claims fail shows how many (✗), and isn't **checked**.
 

@@ -6,7 +6,8 @@
 //!   names no statement is a warning, never an error that stops the cell.
 //! - Statuses are computed from what cites a statement: **read** (marked by the
 //!   reader), **instantiated** (an assumption citing it holds, or a cell cites it with a
-//!   claim about an example) and **checked** (the claims citing it pass, and none fails).
+//!   claim about an example), **checked** (the claims citing it pass, and none fails)
+//!   and **formalized** (a Lean declaration is linked: `lean = "…"`, §14.6).
 
 use super::*;
 use crate::papers::{self as store, PaperSpec};
@@ -150,6 +151,7 @@ impl Engine {
                 })
                 .collect();
             out.push(PaperInfo {
+                lean: self.lean_companion_info(&slug),
                 has_pdf: store::pdf_path(&dir, &meta).is_some(),
                 has_source: store::has_source(&dir),
                 slug,
@@ -298,7 +300,7 @@ impl Engine {
         Ok(std::fs::read(path)?)
     }
 
-    fn paper(&self, slug: &str) -> Result<std::path::PathBuf> {
+    pub(super) fn paper(&self, slug: &str) -> Result<std::path::PathBuf> {
         let dir = store::paper_dir(self.papers_root(), slug)?;
         if !dir.join("paper.toml").is_file() {
             return Err(Error::Protocol(format!("No paper `{slug}` here")));
@@ -382,6 +384,9 @@ pub fn statuses(s: &Statement, citations: &[Citation]) -> Vec<StatementStatus> {
         .any(|c| matches!(c.status, Some(CheckStatus::Fail | CheckStatus::Error)));
     if passes && !fails {
         out.push(StatementStatus::Checked);
+    }
+    if s.lean.is_some() {
+        out.push(StatementStatus::Formalized);
     }
     out
 }

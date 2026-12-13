@@ -15,6 +15,7 @@ const st = (over: Partial<Statement>): Statement => ({
   page: null,
   origin: "latex",
   read: false,
+  lean: null,
   ...over,
 });
 
@@ -24,6 +25,7 @@ const paper = (slug: string, ids: string[]): PaperInfo => ({
   has_pdf: true,
   has_source: false,
   statements: ids.map((id) => ({ statement: st({ id }), statuses: [], citations: [] })),
+  lean: null,
 });
 
 describe("anchors", () => {

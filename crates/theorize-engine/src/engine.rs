@@ -32,6 +32,7 @@ mod agents;
 mod imports;
 pub mod ink;
 pub mod jupyter;
+pub mod lean;
 pub mod lessons;
 pub mod libraries;
 pub mod papers;
@@ -193,6 +194,8 @@ pub struct Engine {
     personal_seen: Option<BTreeMap<String, (Option<std::time::SystemTime>, u64)>>,
     /// Each paper's statement ids, to resolve anchors.
     paper_index: papers::PaperIndex,
+    /// Where add-ons live (`addons/` in the app data).
+    addons_dir: std::path::PathBuf,
 }
 
 const CACHE_ENTRIES: usize = 256;
@@ -234,6 +237,7 @@ impl Engine {
             python_new_code: true,
             personal_seen: None,
             paper_index,
+            addons_dir: crate::addons::default_dir(),
         }
     }
 
@@ -371,6 +375,64 @@ impl Engine {
                 self.set_statement_read(&slug, &statement, read)?;
                 self.papers_msg(None)?
             }
+            ClientMsg::AddonsList {} => EngineMsg::Addons {
+                addons: self.addons(),
+                freed: None,
+            }
+            .into(),
+            ClientMsg::AddonAdd { addon } => {
+                self.add_addon(&addon)?;
+                EngineMsg::Addons {
+                    addons: self.addons(),
+                    freed: None,
+                }
+                .into()
+            }
+            ClientMsg::AddonRemove { addon } => {
+                let freed = self.remove_addon(&addon)?;
+                EngineMsg::Addons {
+                    addons: self.addons(),
+                    freed: Some(freed),
+                }
+                .into()
+            }
+            ClientMsg::LeanCompanionAdd { paper, source } => {
+                let linked = self.add_lean_companion(&paper, &source)?;
+                EngineMsg::LeanCompanion {
+                    papers: self.papers()?,
+                    linked,
+                }
+                .into()
+            }
+            ClientMsg::LeanCompanionUpdate { paper, locked } => {
+                let linked = self.update_lean_companion(&paper, locked)?;
+                EngineMsg::LeanCompanion {
+                    papers: self.papers()?,
+                    linked,
+                }
+                .into()
+            }
+            ClientMsg::LeanCompanionRemove { paper } => {
+                self.remove_lean_companion(&paper)?;
+                self.papers_msg(None)?
+            }
+            ClientMsg::LeanDeclarations { paper } => EngineMsg::LeanDeclarations {
+                declarations: self.lean_declarations(&paper)?,
+                paper,
+            }
+            .into(),
+            ClientMsg::LeanLink {
+                paper,
+                statement,
+                name,
+            } => {
+                self.link_lean(&paper, &statement, name.as_deref())?;
+                self.papers_msg(None)?
+            }
+            ClientMsg::LeanSourceGet { paper, name } => EngineMsg::LeanSource {
+                source: self.lean_source(&paper, &name)?,
+            }
+            .into(),
             ClientMsg::CourseSourcesList {} => EngineMsg::CourseSources {
                 sources: self.course_source_info()?,
             }
