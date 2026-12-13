@@ -512,6 +512,10 @@ struct Scan {
     /// Inside `subequations`: the parent number and the rows so far.
     sub: Option<(String, u32)>,
     has_chapters: bool,
+    /// The last theorem-like statement (an index into `out`): a proof belongs to it.
+    last_theorem: Option<usize>,
+    /// Proofs, by the id of the statement they prove.
+    proofs: BTreeMap<String, String>,
 }
 
 impl Scan {
@@ -534,6 +538,8 @@ impl Scan {
             unnumbered: HashMap::new(),
             sub: None,
             has_chapters,
+            last_theorem: None,
+            proofs: BTreeMap::new(),
         }
     }
 
@@ -769,6 +775,7 @@ impl Scan {
             text: body.trim().to_owned(),
             ..Default::default()
         });
+        self.last_theorem = Some(self.out.len() - 1);
         // Keep reading inside: equations in a theorem are numbered too.
         i
     }
@@ -865,6 +872,33 @@ impl Scan {
         end
     }
 
+    /// A `proof` environment whose body starts at `body_from`: kept for the statement
+    /// it proves.
+    fn proof(&mut self, t: &str, env: &str, body_from: usize) {
+        let mut i = body_from;
+        let mut target = self.last_theorem;
+        if let Some((o, e)) = read_opt(t, skip_ws(t, i)) {
+            i = e;
+            let named = refs_in(o).into_iter().find_map(|l| {
+                self.out
+                    .iter()
+                    .position(|s| s.label.as_deref() == Some(l.as_str()))
+            });
+            if named.is_some() {
+                target = named;
+            }
+        }
+        let Some(k) = target else { return };
+        let Some((end_at, _)) = find_end(t, i, env) else {
+            return;
+        };
+        let p = self.proofs.entry(self.out[k].id.clone()).or_default();
+        if !p.is_empty() {
+            p.push('\n');
+        }
+        p.push_str(t[i..end_at].trim());
+    }
+
     fn appendix(&mut self) {
         let top = if self.has_chapters {
             "chapter"
@@ -876,6 +910,86 @@ impl Scan {
             c.alph = true;
         }
     }
+}
+
+/// Commands that refer to labels: `\ref{a}`, `\cref{a,b}`, `\crefrange{a}{b}`, …
+const REFS: &[&str] = &[
+    "ref",
+    "ref*",
+    "eqref",
+    "cref",
+    "Cref",
+    "cref*",
+    "Cref*",
+    "cpageref",
+    "Cpageref",
+    "crefrange",
+    "Crefrange",
+    "labelcref",
+    "autoref",
+    "Autoref",
+    "autoref*",
+    "nameref",
+    "vref",
+    "Vref",
+    "vrefrange",
+    "pageref",
+    "thmref",
+    "prettyref",
+    "subref",
+];
+
+/// The labels `text` refers to (`\ref`, `\cref`, `\eqref`, `\autoref`, …, and
+/// `\hyperref[label]{…}`), in order, without repeats.
+pub fn refs_in(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |labels: &str| {
+        for l in labels.split(',').map(str::trim).filter(|l| !l.is_empty()) {
+            if !out.iter().any(|o| o == l) {
+                out.push(l.to_owned());
+            }
+        }
+    };
+    let b = text.as_bytes();
+    let mut k = 0;
+    while k < b.len() {
+        match b[k] {
+            b'%' => {
+                k = line_end(text, k);
+                continue;
+            }
+            b'\\' => {
+                let (name, after) = command(text, k);
+                if REFS.contains(&name) {
+                    let mut j = after;
+                    if let Some((l, e)) = read_group(text, j) {
+                        add(l);
+                        j = e;
+                        if name.ends_with("range")
+                            && let Some((l2, e2)) = read_group(text, j)
+                        {
+                            add(l2);
+                            j = e2;
+                        }
+                    }
+                    k = j;
+                    continue;
+                }
+                if name == "hyperref"
+                    && let Some((l, e)) = read_opt(text, skip_ws(text, after))
+                {
+                    add(l);
+                    k = e;
+                    continue;
+                }
+                k = after;
+                continue;
+            }
+            _ => {}
+        }
+        k += 1;
+    }
+    out
 }
 
 fn alph(n: u32) -> String {
@@ -902,6 +1016,21 @@ fn capitalise(s: &str) -> String {
 
 /// The statements of a paper's (expanded) LaTeX, in the order they appear.
 pub fn extract(t: &str) -> Vec<Statement> {
+    map(t).statements
+}
+
+/// A paper's statements and their proofs.
+#[derive(Debug, Clone, Default)]
+pub struct LatexMap {
+    pub statements: Vec<Statement>,
+    /// The text of each `proof` environment, by the id of the statement it proves: the
+    /// one its optional argument refers to (`\begin{proof}[Proof of Theorem~\ref{t}]`),
+    /// otherwise the theorem-like statement before it.
+    pub proofs: BTreeMap<String, String>,
+}
+
+/// [`extract`], with proofs.
+pub fn map(t: &str) -> LatexMap {
     let code = strip_comments(t);
     let class_has_chapters = ["{book}", "{report}", "{memoir}", "{scrbook}", "{scrreprt}"]
         .iter()
@@ -974,6 +1103,10 @@ pub fn extract(t: &str) -> Vec<Statement> {
                     e
                 } else if !in_doc {
                     e
+                } else if env == "proof" || env == "proof*" {
+                    s.proof(t, &env, e);
+                    // Keep reading inside: a proof's equations are numbered too.
+                    e
                 } else if env == "subequations" {
                     s.step("equation");
                     let parent = s.the("equation");
@@ -1004,7 +1137,10 @@ pub fn extract(t: &str) -> Vec<Statement> {
             _ => after,
         };
     }
-    s.out
+    LatexMap {
+        statements: s.out,
+        proofs: s.proofs,
+    }
 }
 
 #[cfg(test)]
@@ -1154,6 +1290,22 @@ mod tests {
         // Repeated numbers (a misread counter) still get distinct ids.
         let tex = "\\newtheorem{a}{Lemma}\\newtheorem{b}{Lemma}\\begin{document}\\begin{a}x\\end{a}\\begin{b}y\\end{b}\\end{document}";
         assert_eq!(ids(tex), ["lemma-1", "lemma-1-2"]);
+    }
+
+    #[test]
+    fn proofs_belong_to_their_statements() {
+        let tex = "\\begin{document}\n\\begin{lemma}\\label{lem:a}A\\end{lemma}\n\\begin{proof}By \\eqref{eq:x}.\\begin{equation}\\label{eq:x}x\\end{equation}\\end{proof}\n\\begin{theorem}\\label{thm:b}B\\end{theorem}\n\\begin{equation}y\\end{equation}\n\\begin{proof}Use \\cref{lem:a}.\\end{proof}\n\\section{Later}\n\\begin{proof}[Proof of Lemma~\\ref{lem:a}]Again.\\end{proof}\n\\end{document}";
+        let m = map(tex);
+        let ids: Vec<&str> = m.statements.iter().map(|s| s.id.as_str()).collect();
+        // A proof's equations are still numbered.
+        assert_eq!(ids, ["lemma-1", "eq-1", "theorem-1", "eq-2", "section-1"]);
+        assert!(m.proofs["lemma-1"].starts_with("By \\eqref{eq:x}."));
+        assert!(m.proofs["lemma-1"].ends_with("\nAgain."));
+        assert_eq!(m.proofs["theorem-1"], "Use \\cref{lem:a}.");
+        assert_eq!(
+            refs_in("\\cref{a, b} \\Crefrange{c}{d} \\hyperref[e]{see} \\ref{a} % \\ref{z}"),
+            ["a", "b", "c", "d", "e"]
+        );
     }
 
     #[test]

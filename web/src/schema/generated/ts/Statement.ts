@@ -42,4 +42,19 @@ page: number | null, origin: StatementOrigin,
 /**
  * Marked read by the reader.
  */
-read: boolean, };
+read: boolean, 
+/**
+ * The statements it uses (ids): those its text and proof refer to (`\ref`,
+ * `\cref`, `\eqref`, …, or "by Lemma 2.1"), plus `depends_added`, minus
+ * `depends_removed`.
+ */
+depends_on: Array<string>, 
+/**
+ * Dependencies the reader added: kept when the map is filled again.
+ */
+depends_added: Array<string>, 
+/**
+ * Dependencies found automatically that the reader removed: not added again when
+ * the map is filled again.
+ */
+depends_removed: Array<string>, };

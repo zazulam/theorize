@@ -6,7 +6,9 @@
 //!   names no statement is a warning, never an error that stops the cell.
 //! - Statuses are computed from what cites a statement: **read** (marked by the
 //!   reader), **instantiated** (an assumption citing it holds, or a cell cites it with a
-//!   claim about an example) and **checked** (the claims citing it pass, and none fails).
+//!   claim about an example) and **checked** (the claims citing it pass, and none fails),
+//!   then **relied on**: another statement depends on it directly and it has none of
+//!   those but read (§14.4).
 
 use super::*;
 use crate::papers::{self as store, PaperSpec};
@@ -14,7 +16,7 @@ use std::path::Path;
 use theorize_expr::Anchor;
 use theorize_schema::document::TextRange;
 use theorize_schema::papers::{
-    Citation, CitationKind, PaperInfo, Statement, StatementInfo, StatementStatus,
+    Citation, CitationKind, MapReport, PaperInfo, Statement, StatementInfo, StatementStatus,
 };
 use theorize_schema::records::CheckStatus;
 
@@ -136,14 +138,23 @@ impl Engine {
             let Ok(meta) = store::read_meta(&dir) else {
                 continue;
             };
-            let statements = store::read_statements(&dir)?
+            let all = store::read_statements(&dir)?;
+            let used: BTreeSet<String> = crate::proof_map::depended_on(&all)
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            let statements = all
                 .into_iter()
                 .map(|s| {
                     let citations = cites
                         .remove(&(slug.clone(), s.id.clone()))
                         .unwrap_or_default();
+                    let mut statuses = statuses(&s, &citations);
+                    if relied_on(&s, &statuses, used.contains(&s.id)) {
+                        statuses.push(StatementStatus::ReliedOn);
+                    }
                     StatementInfo {
-                        statuses: statuses(&s, &citations),
+                        statuses,
                         statement: s,
                         citations,
                     }
@@ -160,12 +171,82 @@ impl Engine {
         Ok(out)
     }
 
-    pub(super) fn papers_msg(&mut self, added: Option<String>) -> Result<Outgoing> {
+    pub(super) fn papers_msg(
+        &mut self,
+        added: Option<String>,
+        report: Option<MapReport>,
+    ) -> Result<Outgoing> {
         Ok(EngineMsg::Papers {
             papers: self.papers()?,
             added,
+            report,
         }
         .into())
+    }
+
+    /// The reader adds (or removes) a statement's dependency on another.
+    pub fn set_dependency(&mut self, slug: &str, id: &str, on: &str, add: bool) -> Result<()> {
+        store::set_dependency(&self.paper(slug)?, id, on, add)
+    }
+
+    /// Read a paper's LaTeX source again and update its map (ids, read marks and the
+    /// reader's edits are kept).
+    pub fn rescan_paper(&mut self, slug: &str) -> Result<MapReport> {
+        let report = store::rescan(&self.paper(slug)?, false)?;
+        self.papers_changed();
+        Ok(report)
+    }
+
+    /// Give a paper LaTeX source and map it (downloading only for arXiv).
+    pub fn add_paper_source(&mut self, slug: &str, source: Option<&str>) -> Result<MapReport> {
+        self.add_paper_source_with(slug, source, &sources::download)
+    }
+
+    /// [`Engine::add_paper_source`] with the downloads made by `fetch`.
+    pub fn add_paper_source_with(
+        &mut self,
+        slug: &str,
+        source: Option<&str>,
+        fetch: store::Fetch<'_>,
+    ) -> Result<MapReport> {
+        let report = store::add_source(&self.paper(slug)?, source, fetch)?;
+        self.papers_changed();
+        Ok(report)
+    }
+
+    /// How anchors read in exports and the CLI: each statement's heading
+    /// (`Lemma 2.1`) and its paper.
+    pub fn anchor_names(&self) -> AnchorNames {
+        let root = self.papers_root();
+        let mut papers = BTreeMap::new();
+        for slug in store::slugs(root) {
+            let dir = store::papers_dir(root).join(&slug);
+            let Ok(meta) = store::read_meta(&dir) else {
+                continue;
+            };
+            let link = meta
+                .arxiv
+                .as_ref()
+                .map(|id| format!("https://arxiv.org/abs/{id}"))
+                .or(meta.url.clone());
+            let headings = store::read_statements(&dir)
+                .unwrap_or_default()
+                .iter()
+                .map(|s| (s.id.clone(), crate::proof_map::heading(s)))
+                .collect();
+            papers.insert(
+                slug,
+                PaperNames {
+                    title: meta.title,
+                    link,
+                    headings,
+                },
+            );
+        }
+        AnchorNames {
+            index: self.paper_index.clone(),
+            papers,
+        }
     }
 
     /// Where a scratchpad cites statements: its claims (with their latest status), the
@@ -328,6 +409,55 @@ impl Engine {
     }
 }
 
+/// One paper's statement headings, for [`AnchorNames`].
+#[derive(Debug, Clone, Default)]
+pub struct PaperNames {
+    pub title: String,
+    /// Where the paper can be read: its arXiv page or the link it came from.
+    pub link: Option<String>,
+    pub headings: BTreeMap<String, String>,
+}
+
+/// What anchors name, as text: `@lemma-2.1` → "Lemma 2.1".
+#[derive(Debug, Clone, Default)]
+pub struct AnchorNames {
+    index: PaperIndex,
+    papers: BTreeMap<String, PaperNames>,
+}
+
+/// An anchor, named.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedAnchor {
+    /// The statement's heading (`Lemma 2.1`).
+    pub heading: String,
+    pub paper: String,
+    pub paper_title: String,
+    pub link: Option<String>,
+}
+
+impl AnchorNames {
+    /// The statement an anchor (`lemma-2.1`, `notes:lemma-2.1`, with or without `@`)
+    /// names, or `None` when it names none.
+    pub fn get(&self, key: &str) -> Option<NamedAnchor> {
+        let (paper, id) = theorize_expr::parse_anchor(key.trim_start_matches('@'))?;
+        let (slug, id) = resolve(&self.index, paper.as_deref(), &id).ok()?;
+        let p = self.papers.get(&slug)?;
+        Some(NamedAnchor {
+            heading: p.headings.get(&id)?.clone(),
+            paper_title: p.title.clone(),
+            link: p.link.clone(),
+            paper: slug,
+        })
+    }
+
+    /// An anchor's heading, or the anchor as written (`@key`) when it names nothing.
+    pub fn text(&self, key: &str) -> String {
+        self.get(key)
+            .map(|a| a.heading)
+            .unwrap_or_else(|| format!("@{}", key.trim_start_matches('@')))
+    }
+}
+
 /// `{@…}` anchors in a scratchpad's prose (outside cells), with spans in the document.
 fn prose_anchors(st: &DocState) -> Vec<Anchor> {
     if !st.text.contains("{@") {
@@ -355,6 +485,14 @@ fn line_at(text: &str, at: usize) -> String {
         s.push('…');
     }
     s
+}
+
+/// Whether a statement is **relied on**: another statement depends on it (`used`), it
+/// asserts something (not a definition, notation or a section), and it has no status
+/// beyond read. A status added later (formalized, proved here) ends it too.
+pub fn relied_on(s: &Statement, statuses: &[StatementStatus], used: bool) -> bool {
+    used && !crate::proof_map::asserts_nothing(s)
+        && statuses.iter().all(|x| *x == StatementStatus::Read)
 }
 
 /// A statement's statuses, from the reader's mark and what cites it.

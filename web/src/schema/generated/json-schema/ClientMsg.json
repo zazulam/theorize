@@ -676,6 +676,76 @@
       ]
     },
     {
+      "description": "Add (`add`) or remove a statement's dependency on another (`papers`). The\nreader's edits are kept when the map is filled again.",
+      "type": "object",
+      "properties": {
+        "add": {
+          "type": "boolean"
+        },
+        "on": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.depend"
+        }
+      },
+      "required": [
+        "type",
+        "slug",
+        "statement",
+        "on",
+        "add"
+      ]
+    },
+    {
+      "description": "Read a paper's LaTeX source again and update its statement map, keeping ids,\nread marks and the reader's edits (`papers`, with a `report`).",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.rescan"
+        }
+      },
+      "required": [
+        "type",
+        "slug"
+      ]
+    },
+    {
+      "description": "Give a paper LaTeX source and map it (`papers`, with a `report`). `source` is a\n`.tex`, `.zip`, `.tar.gz` or `.tar` on this computer, a folder, or an arXiv\nidentifier; `None` takes the e-print of the paper's own arXiv identifier.\nStatements the reader added are merged with the source's by kind and number.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.add_source"
+        }
+      },
+      "required": [
+        "type",
+        "slug"
+      ]
+    },
+    {
       "description": "An ink block's strokes (`ink`).",
       "type": "object",
       "properties": {
@@ -1555,6 +1625,30 @@
       "description": "A statement of a paper: a theorem-like environment, a numbered equation or a\nsection. One `[[statement]]` of `statements.toml`.",
       "type": "object",
       "properties": {
+        "depends_added": {
+          "description": "Dependencies the reader added: kept when the map is filled again.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "depends_on": {
+          "description": "The statements it uses (ids): those its text and proof refer to (`\\ref`,\n`\\cref`, `\\eqref`, …, or \"by Lemma 2.1\"), plus `depends_added`, minus\n`depends_removed`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "depends_removed": {
+          "description": "Dependencies found automatically that the reader removed: not added again when\nthe map is filled again.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "id": {
           "description": "What anchors cite (`lemma-2.1`): `<kind>-<number>`, lowercased. Stable once\ncreated, even if the number is corrected later.",
           "type": "string"

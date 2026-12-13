@@ -367,3 +367,395 @@ fn readers_add_and_correct_statements_and_ids_stay_put() {
     .unwrap();
     assert!(toml.contains("Every box holds a small thing."), "{toml}");
 }
+
+// ── the proof map: dependencies, "relied on", re-reading and adding source ─────
+
+/// A made-up paper whose statements refer to each other, in their text and proofs.
+fn chain_tex(extra_lemma: bool, with_theorem: bool) -> String {
+    let mut t = String::from(
+        r"\documentclass{article}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\begin{document}
+\section{Boxes}
+\begin{definition}\label{def:box} A box holds things. \end{definition}
+\begin{lemma}\label{lem:hold} Every box (as in Definition~\ref{def:box}) holds a small thing. \end{lemma}
+",
+    );
+    if extra_lemma {
+        t.push_str("\\begin{lemma}\\label{lem:new} A new lemma. \\end{lemma}\n");
+    }
+    t.push_str(
+        r"\begin{lemma}\label{lem:two} Two boxes hold two things. \end{lemma}
+\begin{proof} Apply Lemma~\ref{lem:hold} twice. \end{proof}
+",
+    );
+    if with_theorem {
+        t.push_str(
+            r"\begin{theorem}\label{thm:main} All boxes hold things. \end{theorem}
+\begin{proof} By \cref{lem:two} and \eqref{eq:count}. \begin{equation}\label{eq:count} n \ge 1 \end{equation} \end{proof}
+",
+        );
+    }
+    t.push_str("\\end{document}\n");
+    t
+}
+
+fn deps<'a>(ps: &'a [PaperInfo], slug: &str, id: &str) -> Vec<&'a str> {
+    statement(ps, slug, id)
+        .statement
+        .depends_on
+        .iter()
+        .map(String::as_str)
+        .collect()
+}
+
+#[test]
+fn dependencies_come_from_the_source_and_its_proofs() {
+    let (tmp, mut e) = workspace();
+    let slug = e
+        .add_paper_with(
+            "2101.00004",
+            &arxiv(Some(gz(chain_tex(false, true).as_bytes()))),
+        )
+        .unwrap();
+    let ps = e.papers().unwrap();
+    assert_eq!(
+        ids(paper(&ps, &slug)),
+        [
+            "section-1",
+            "def-1.1",
+            "lemma-1.2",
+            "lemma-1.3",
+            "theorem-1.4",
+            "eq-1"
+        ]
+    );
+    assert_eq!(deps(&ps, &slug, "lemma-1.2"), ["def-1.1"]);
+    assert_eq!(deps(&ps, &slug, "lemma-1.3"), ["lemma-1.2"]);
+    assert_eq!(deps(&ps, &slug, "theorem-1.4"), ["lemma-1.3", "eq-1"]);
+    // Relied on: depended on, asserting something, and with nothing but read.
+    let relied = |ps: &[PaperInfo], id: &str| {
+        statement(ps, &slug, id)
+            .statuses
+            .contains(&StatementStatus::ReliedOn)
+    };
+    for id in ["lemma-1.2", "lemma-1.3", "eq-1"] {
+        assert!(relied(&ps, id), "{id}");
+    }
+    // A definition isn't relied on; nothing depends on the theorem.
+    assert!(!relied(&ps, "def-1.1") && !relied(&ps, "theorem-1.4"));
+    // Empty lists aren't written to the file.
+    let file = std::fs::read_to_string(
+        tmp.path()
+            .join("papers")
+            .join(&slug)
+            .join("statements.toml"),
+    )
+    .unwrap();
+    assert!(
+        file.contains("depends_on = [\"lemma-1.3\", \"eq-1\"]"),
+        "{file}"
+    );
+    assert!(!file.contains("depends_added"), "{file}");
+
+    // Checking a lemma ends its being taken on trust; being read doesn't.
+    std::fs::write(
+        tmp.path().join("read.md"),
+        "# R\n\n```th\ncheck 1 + 1 == 2 \"two\" @lemma-1.2\n```\n",
+    )
+    .unwrap();
+    let doc = e
+        .open_document(&DocRef::Path {
+            path: "read.md".into(),
+        })
+        .unwrap();
+    e.run_document(&doc).unwrap();
+    e.set_statement_read(&slug, "lemma-1.3", true).unwrap();
+    let ps = e.papers().unwrap();
+    assert_eq!(
+        statement(&ps, &slug, "lemma-1.2").statuses,
+        [StatementStatus::Instantiated, StatementStatus::Checked]
+    );
+    assert_eq!(
+        statement(&ps, &slug, "lemma-1.3").statuses,
+        [StatementStatus::Read, StatementStatus::ReliedOn]
+    );
+}
+
+#[test]
+fn rereading_the_source_keeps_ids_reads_and_the_readers_edits() {
+    let (tmp, mut e) = workspace();
+    let slug = e
+        .add_paper_with(
+            "2101.00005",
+            &arxiv(Some(gz(chain_tex(false, true).as_bytes()))),
+        )
+        .unwrap();
+    // The reader corrects the theorem's dependencies and reads a lemma.
+    e.set_dependency(&slug, "theorem-1.4", "eq-1", false)
+        .unwrap();
+    e.set_dependency(&slug, "theorem-1.4", "def-1.1", true)
+        .unwrap();
+    assert!(
+        e.set_dependency(&slug, "theorem-1.4", "theorem-1.4", true)
+            .is_err()
+    );
+    assert!(
+        e.set_dependency(&slug, "theorem-1.4", "lemma-9", true)
+            .is_err()
+    );
+    e.set_statement_read(&slug, "lemma-1.3", true).unwrap();
+
+    // A lemma is inserted in the source: those after it are renumbered.
+    let main = tmp
+        .path()
+        .join("papers")
+        .join(&slug)
+        .join("source/main.tex");
+    std::fs::write(&main, chain_tex(true, true)).unwrap();
+    let r = e.rescan_paper(&slug).unwrap();
+    assert_eq!(r.added, ["lemma-1.3-2"]);
+    assert!(r.removed.is_empty());
+    let ps = e.papers().unwrap();
+    assert_eq!(
+        ids(paper(&ps, &slug)),
+        [
+            "section-1",
+            "def-1.1",
+            "lemma-1.2",
+            "lemma-1.3-2",
+            "lemma-1.3",
+            "theorem-1.4",
+            "eq-1"
+        ]
+    );
+    let two = &statement(&ps, &slug, "lemma-1.3").statement;
+    assert_eq!(two.number, "1.4");
+    assert!(two.read);
+    assert_eq!(statement(&ps, &slug, "theorem-1.4").statement.number, "1.5");
+    // The reader's removal and addition survive the refill.
+    assert_eq!(deps(&ps, &slug, "theorem-1.4"), ["lemma-1.3", "def-1.1"]);
+
+    // The theorem leaves the source: reported, and dependencies on it go too.
+    std::fs::write(&main, chain_tex(true, false)).unwrap();
+    let r = e.rescan_paper(&slug).unwrap();
+    let gone: Vec<&str> = r.removed.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(gone, ["theorem-1.4", "eq-1"]);
+    assert!(r.added.is_empty());
+}
+
+/// A zip archive of text files, stored or deflated.
+fn zip(files: &[(&str, &str, bool)]) -> Vec<u8> {
+    let crc = |b: &[u8]| {
+        let mut c = 0xffff_ffffu32;
+        for &x in b {
+            c ^= u32::from(x);
+            for _ in 0..8 {
+                c = if c & 1 == 1 {
+                    (c >> 1) ^ 0xedb8_8320
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    };
+    let (mut out, mut cd) = (Vec::new(), Vec::new());
+    for (name, text, deflate) in files {
+        let raw = text.as_bytes();
+        let body = if *deflate {
+            let mut d =
+                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+            d.write_all(raw).unwrap();
+            d.finish().unwrap()
+        } else {
+            raw.to_vec()
+        };
+        let method: u16 = if *deflate { 8 } else { 0 };
+        let offset = out.len() as u32;
+        let head = |sig: &[u8], central: bool| {
+            let mut h = sig.to_vec();
+            if central {
+                h.extend(20u16.to_le_bytes());
+            }
+            h.extend(20u16.to_le_bytes());
+            h.extend(0u16.to_le_bytes());
+            h.extend(method.to_le_bytes());
+            h.extend([0u8; 4]);
+            h.extend(crc(raw).to_le_bytes());
+            h.extend((body.len() as u32).to_le_bytes());
+            h.extend((raw.len() as u32).to_le_bytes());
+            h.extend((name.len() as u16).to_le_bytes());
+            h.extend(0u16.to_le_bytes());
+            if central {
+                h.extend([0u8; 6]);
+                h.extend(0u32.to_le_bytes());
+                h.extend(offset.to_le_bytes());
+            }
+            h.extend(name.as_bytes());
+            h
+        };
+        out.extend(head(b"PK\x03\x04", false));
+        out.extend(&body);
+        cd.extend(head(b"PK\x01\x02", true));
+    }
+    let cd_at = out.len() as u32;
+    out.extend(&cd);
+    out.extend(b"PK\x05\x06");
+    out.extend([0u8; 4]);
+    out.extend((files.len() as u16).to_le_bytes());
+    out.extend((files.len() as u16).to_le_bytes());
+    out.extend((cd.len() as u32).to_le_bytes());
+    out.extend(cd_at.to_le_bytes());
+    out.extend(0u16.to_le_bytes());
+    out
+}
+
+#[test]
+fn source_added_to_a_pdf_only_paper_merges_with_the_readers_statements() {
+    let (tmp, mut e) = workspace();
+    let pdf = tmp.path().join("boxes.pdf");
+    std::fs::write(&pdf, PDF).unwrap();
+    let never = |_: &str| -> Result<Vec<u8>> { panic!("no download") };
+    let slug = e.add_paper_with(pdf.to_str().unwrap(), &never).unwrap();
+    let st = |name: &str, number: &str, text: &str| Statement {
+        kind: theorize_engine::latex_map::kind_of(name),
+        name: name.into(),
+        number: number.into(),
+        text: text.into(),
+        page: Some(2),
+        origin: theorize_schema::papers::StatementOrigin::Reader,
+        ..Default::default()
+    };
+    // Without source, dependencies come from mentions in the text selected in the PDF,
+    // once the statement mentioned is in the map.
+    e.put_statement(
+        &slug,
+        st(
+            "Theorem",
+            "1.4",
+            "Theorem 1.4. By Lemma 1.3 and (1), all boxes hold things.",
+        ),
+        None,
+    )
+    .unwrap();
+    let ps = e.papers().unwrap();
+    assert!(deps(&ps, &slug, "theorem-1.4").is_empty());
+    e.put_statement(
+        &slug,
+        st("Lemma", "1.3", "Lemma 1.3. Two boxes hold two things."),
+        None,
+    )
+    .unwrap();
+    e.put_statement(&slug, st("Equation", "1", "n ≥ 1 (1)"), None)
+        .unwrap();
+    e.put_statement(
+        &slug,
+        st("Remark", "9", "Remark 9. Not in the source."),
+        None,
+    )
+    .unwrap();
+    e.set_statement_read(&slug, "lemma-1.3", true).unwrap();
+    let ps = e.papers().unwrap();
+    assert_eq!(deps(&ps, &slug, "theorem-1.4"), ["lemma-1.3", "eq-1"]);
+
+    // Not from arXiv: no e-print to take.
+    assert!(e.add_paper_source_with(&slug, None, &never).is_err());
+    // A folder with no LaTeX in it is refused, and the paper keeps no source.
+    let empty = tmp.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(
+        e.add_paper_source_with(&slug, Some(empty.to_str().unwrap()), &never)
+            .is_err()
+    );
+    assert!(!paper(&e.papers().unwrap(), &slug).has_source);
+
+    // A zip of the source (stored and deflated entries).
+    let archive = tmp.path().join("source.zip");
+    std::fs::write(
+        &archive,
+        zip(&[
+            ("paper/main.tex", &chain_tex(false, true), true),
+            ("paper/notes.txt", "notes", false),
+            ("paper/figure.png", "binary", false),
+        ]),
+    )
+    .unwrap();
+    let r = e
+        .add_paper_source_with(&slug, Some(archive.to_str().unwrap()), &never)
+        .unwrap();
+    let mut merged = r.merged.clone();
+    merged.sort();
+    assert_eq!(merged, ["eq-1", "lemma-1.3", "theorem-1.4"]);
+    assert!(r.removed.is_empty());
+    let ps = e.papers().unwrap();
+    let p = paper(&ps, &slug);
+    assert!(p.has_source);
+    assert_eq!(p.meta.main_tex.as_deref(), Some("paper/main.tex"));
+    let dir = tmp.path().join("papers").join(&slug);
+    assert!(dir.join("source/paper/notes.txt").is_file());
+    assert!(!dir.join("source/paper/figure.png").exists());
+    let lemma = &statement(&ps, &slug, "lemma-1.3").statement;
+    assert!(lemma.read && lemma.page == Some(2));
+    assert_eq!(lemma.label.as_deref(), Some("lem:two"));
+    assert_eq!(deps(&ps, &slug, "lemma-1.3"), ["lemma-1.2"]);
+    // The reader's remark, not in the source, stays.
+    assert!(ids(p).contains(&"remark-9"));
+
+    // A single .tex and a tarball work too, replacing the source.
+    let tex = tmp.path().join("boxes.tex");
+    std::fs::write(&tex, chain_tex(true, true)).unwrap();
+    let r = e
+        .add_paper_source_with(&slug, Some(tex.to_str().unwrap()), &never)
+        .unwrap();
+    assert_eq!(r.added.len(), 1);
+    assert!(dir.join("source/boxes.tex").is_file() && !dir.join("source/paper").exists());
+    let tgz = tmp.path().join("boxes.tar.gz");
+    std::fs::write(&tgz, tar_gz(&[("main.tex", &chain_tex(false, true))])).unwrap();
+    let r = e
+        .add_paper_source_with(&slug, Some(tgz.to_str().unwrap()), &never)
+        .unwrap();
+    let gone: Vec<&str> = r.removed.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(gone.len(), 1, "{gone:?}");
+}
+
+#[test]
+fn an_arxiv_paper_without_source_can_fetch_it_later() {
+    let (_tmp, mut e) = workspace();
+    let slug = e.add_paper_with("2101.00006", &arxiv(None)).unwrap();
+    assert!(e.rescan_paper(&slug).is_err(), "no source to read yet");
+    let r = e
+        .add_paper_source_with(&slug, None, &arxiv(Some(gz(TEX.as_bytes()))))
+        .unwrap();
+    assert_eq!(r.added.len(), 4);
+    let ps = e.papers().unwrap();
+    assert_eq!(
+        ids(paper(&ps, &slug)),
+        ["section-1", "def-1.1", "lemma-1.2", "eq-1"]
+    );
+}
+
+#[test]
+fn anchors_read_as_statement_numbers_in_exports() {
+    let pad = "# Reading\n\nBoxes hold things, by {@lemma-1.2} and {@theorem-9}.\n\n```th\ncheck 1 + 1 == 2 \"two\" @lemma-1.2 @eq-1\n```\n";
+    let (_tmp, mut e, _slug, doc) = cited(pad);
+    e.run_document(&doc).unwrap();
+    let names = e.anchor_names();
+    assert_eq!(names.text("lemma-1.2"), "Lemma 1.2");
+    assert_eq!(names.text("@eq-1"), "Equation (1)");
+    assert_eq!(names.text("theorem-9"), "@theorem-9");
+    let a = names.get("lemma-1.2").unwrap();
+    assert_eq!(a.link.as_deref(), Some("https://arxiv.org/abs/2101.00001"));
+    let html = e
+        .export_html(&doc, &theorize_engine::export::ExportOptions::default())
+        .unwrap();
+    assert!(
+        html.contains(r#"href="https://arxiv.org/abs/2101.00001" title="Notes on Small Things: Lemma 1.2">Lemma 1.2</a> and <span class="anchor missing">@theorem-9</span>"#),
+        "{}",
+        &html[html.find("<main>").unwrap()..]
+    );
+    assert!(html.contains(r#"<span class="anchors"><a class="anchor""#));
+    assert!(html.contains(">Equation (1)</a></span>"));
+}

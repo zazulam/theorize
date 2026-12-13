@@ -201,6 +201,29 @@ pub enum ClientMsg {
         statement: String,
         read: bool,
     },
+    /// Add (`add`) or remove a statement's dependency on another (`papers`). The
+    /// reader's edits are kept when the map is filled again.
+    #[serde(rename = "papers.depend")]
+    PaperDepend {
+        slug: String,
+        statement: String,
+        on: String,
+        add: bool,
+    },
+    /// Read a paper's LaTeX source again and update its statement map, keeping ids,
+    /// read marks and the reader's edits (`papers`, with a `report`).
+    #[serde(rename = "papers.rescan")]
+    PaperRescan { slug: String },
+    /// Give a paper LaTeX source and map it (`papers`, with a `report`). `source` is a
+    /// `.tex`, `.zip`, `.tar.gz` or `.tar` on this computer, a folder, or an arXiv
+    /// identifier; `None` takes the e-print of the paper's own arXiv identifier.
+    /// Statements the reader added are merged with the source's by kind and number.
+    #[serde(rename = "papers.add_source")]
+    PaperAddSource {
+        slug: String,
+        #[serde(default)]
+        source: Option<String>,
+    },
     /// An ink block's strokes (`ink`).
     #[serde(rename = "ink.get")]
     InkGet { ink_id: crate::InkId },
@@ -507,6 +530,9 @@ pub enum EngineMsg {
         papers: Vec<crate::papers::PaperInfo>,
         #[serde(default)]
         added: Option<String>,
+        /// What re-reading or adding a paper's source changed.
+        #[serde(default)]
+        report: Option<crate::papers::MapReport>,
     },
     /// The PDF follows as one binary frame.
     #[serde(rename = "paper.pdf")]
