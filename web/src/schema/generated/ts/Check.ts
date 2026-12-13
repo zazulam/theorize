@@ -13,4 +13,12 @@ export type Check = { id: CheckId, doc: DocId, cell: CellId, label: string,
 /**
  * Source text of the claim.
  */
-expr: string, status: CheckStatus, lhs: string | null, rhs: string | null, err: number | null, tol: number | null, run: RunId | null, message: string | null, provenance: Provenance, };
+expr: string, status: CheckStatus, lhs: string | null, rhs: string | null, err: number | null, tol: number | null, run: RunId | null, message: string | null, provenance: Provenance, 
+/**
+ * The paper statements it cites, as written after `@` (`lemma-2.1`, `paper:eq-4`).
+ */
+anchors: Array<string>, 
+/**
+ * Whether it is an assumption (`assume …`) rather than a claim.
+ */
+assume: boolean, };

@@ -14,6 +14,7 @@ import { scanBlocks } from "./blocks";
 import { thCompletion, thHover } from "./thref";
 import { dropObjects, insertMenu, runCellAt, scratchpadKeymap, staleTracker } from "./commands";
 import { scratchpadDecorations } from "./decorations";
+import { anchorClicks } from "../papers/anchors";
 import { placedField } from "./proposals";
 import { proposalKeymap, proposals } from "./proposals";
 import { cellGutter } from "./gutter";
@@ -54,6 +55,7 @@ function createState(doc: DocId, text: string): EditorState {
       scratchpadLanguage(),
       codeHighlight,
       scratchpadDecorations,
+      anchorClicks,
       proposals,
       cellGutter(
         (view, pos) => void runCellAt(view, pos, false),
@@ -191,6 +193,26 @@ export function Editor() {
     };
     window.addEventListener("theorize:reveal-proposal", onReveal);
     return () => window.removeEventListener("theorize:reveal-proposal", onReveal);
+  }, []);
+
+  // A citation picked in the paper pane: scroll to it (a byte offset in the scratchpad).
+  useEffect(() => {
+    const onReveal = (ev: Event) => {
+      const { doc, at } = (ev as CustomEvent<{ doc: string; at: number }>).detail;
+      let tries = 0;
+      const attempt = () => {
+        const v = viewRef.current;
+        const sync = syncFor(doc);
+        if (v && sync && v.state.field(liveField).doc === doc) {
+          const pos = Math.min(v.state.doc.length, sync.toEditor([at])[0]);
+          v.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+          v.focus();
+        } else if (++tries < 30) setTimeout(attempt, 100);
+      };
+      attempt();
+    };
+    window.addEventListener("theorize:reveal-at", onReveal);
+    return () => window.removeEventListener("theorize:reveal-at", onReveal);
   }, []);
 
   if (!active || !has) return <div className="editor-empty muted">Open a scratchpad from the explorer, or press ⌘N.</div>;

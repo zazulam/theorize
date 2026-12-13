@@ -538,6 +538,144 @@
       ]
     },
     {
+      "description": "The workspace's papers with their statement maps and statuses (`papers`).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "papers.list"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Add a paper (`papers`): a local PDF's path, an arXiv identifier (`2101.00001`,\n`arXiv:2101.00001v2`, an arxiv.org link) or a link to a PDF. Downloads happen only\nhere, when asked.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.add"
+        }
+      },
+      "required": [
+        "type",
+        "source"
+      ]
+    },
+    {
+      "description": "Remove a paper and its folder (`papers`).",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.remove"
+        }
+      },
+      "required": [
+        "type",
+        "slug"
+      ]
+    },
+    {
+      "description": "A paper's PDF, as one binary frame (`paper.pdf`).",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.pdf"
+        }
+      },
+      "required": [
+        "type",
+        "slug"
+      ]
+    },
+    {
+      "description": "Add or change a statement (`papers`); `replaces` names the statement it edits\nwhen its id changes.",
+      "type": "object",
+      "properties": {
+        "replaces": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "slug": {
+          "type": "string"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.statement"
+        }
+      },
+      "required": [
+        "type",
+        "slug",
+        "statement"
+      ]
+    },
+    {
+      "description": "Remove a statement from a paper's map (`papers`).",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.statement_remove"
+        }
+      },
+      "required": [
+        "type",
+        "slug",
+        "statement"
+      ]
+    },
+    {
+      "description": "Mark a statement read, or not (`papers`).",
+      "type": "object",
+      "properties": {
+        "read": {
+          "type": "boolean"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "papers.read"
+        }
+      },
+      "required": [
+        "type",
+        "slug",
+        "statement",
+        "read"
+      ]
+    },
+    {
       "description": "An ink block's strokes (`ink`).",
       "type": "object",
       "properties": {
@@ -1412,6 +1550,89 @@
     "SnapshotId": {
       "description": "Snapshot (`snap_`).",
       "type": "string"
+    },
+    "Statement": {
+      "description": "A statement of a paper: a theorem-like environment, a numbered equation or a\nsection. One `[[statement]]` of `statements.toml`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "What anchors cite (`lemma-2.1`): `<kind>-<number>`, lowercased. Stable once\ncreated, even if the number is corrected later.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Short kind used in ids: `theorem`, `lemma`, `def`, `eq`, `section`, …",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its `\\label`, if any.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "The paper's own name for it: `Lemma`, `Definition`, `Equation`, …",
+          "type": "string"
+        },
+        "number": {
+          "description": "The paper's number (`2.1`); empty when unnumbered.",
+          "type": "string",
+          "default": ""
+        },
+        "origin": {
+          "$ref": "#/$defs/StatementOrigin",
+          "default": "latex"
+        },
+        "page": {
+          "description": "The PDF page it is on (1-based), when known.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "read": {
+          "description": "Marked read by the reader.",
+          "type": "boolean",
+          "default": false
+        },
+        "text": {
+          "description": "The source text, verbatim (LaTeX, or text selected in the PDF).",
+          "type": "string",
+          "default": ""
+        },
+        "title": {
+          "description": "Its optional title: `\\begin{theorem}[Title]`, or a section's heading.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ]
+    },
+    "StatementOrigin": {
+      "description": "Where a statement in the map came from.",
+      "oneOf": [
+        {
+          "description": "Found in the LaTeX source.",
+          "type": "string",
+          "const": "latex"
+        },
+        {
+          "description": "Added (or corrected) by the reader.",
+          "type": "string",
+          "const": "reader"
+        }
+      ]
     },
     "TextEdit": {
       "description": "A text patch against a document version (`baseHash`).",

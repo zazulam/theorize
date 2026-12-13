@@ -18,6 +18,7 @@ import type { TypeRef } from "../schema/generated/ts/TypeRef";
 import { viewKind } from "../views/registry";
 import { ViewHost } from "../views/ViewHost";
 import { inlineHtml, katexHtml } from "./math";
+import { openAnchor } from "../papers/papers";
 
 export const OBJECT_MIME = "application/x-theorize-object";
 
@@ -226,6 +227,15 @@ export function ClaimLine({ c, secret }: { c: Check; secret: ClaimMask }) {
       <span className="claim-label">{c.label || c.expr}</span>
       {parts.length > 0 && <span className="claim-detail mono">{parts.join(" · ")}</span>}
       {c.message && <span className="claim-msg">{c.message}</span>}
+      {c.anchors?.length > 0 && (
+        <span className="claim-anchors">
+          {c.anchors.map((a) => (
+            <button key={a} className="anchor-chip" title="Open the statement in the paper" onClick={() => void openAnchor(a)}>
+              @{a}
+            </button>
+          ))}
+        </span>
+      )}
     </div>
   );
 }

@@ -191,7 +191,10 @@ fn walk(dir: &Path, f: &mut dyn FnMut(&Path)) -> Result<()> {
         let name = name.to_string_lossy();
         let ft = entry.file_type()?;
         if ft.is_dir() {
-            if name.starts_with('.') || SKIP_DIRS.contains(&name.as_ref()) {
+            if name.starts_with('.') || SKIP_DIRS.contains(&name.as_ref())
+                // A paper's folder: its LaTeX source may hold `.md` files that aren't scratchpads.
+                || path.join("paper.toml").is_file()
+            {
                 continue;
             }
             walk(&path, f)?;

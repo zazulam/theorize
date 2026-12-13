@@ -817,6 +817,50 @@
       ]
     },
     {
+      "description": "`added`: the slug of a paper just added.",
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "papers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PaperInfo"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "papers"
+        }
+      },
+      "required": [
+        "type",
+        "papers"
+      ]
+    },
+    {
+      "description": "The PDF follows as one binary frame.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "paper.pdf"
+        }
+      },
+      "required": [
+        "type",
+        "slug"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "ink": {
@@ -1817,6 +1861,19 @@
       "description": "A claim (`check …`), evaluated on every run that reaches it.",
       "type": "object",
       "properties": {
+        "anchors": {
+          "description": "The paper statements it cites, as written after `@` (`lemma-2.1`, `paper:eq-4`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "assume": {
+          "description": "Whether it is an assumption (`assume …`) rather than a claim.",
+          "type": "boolean",
+          "default": false
+        },
         "cell": {
           "$ref": "#/$defs/CellId"
         },
@@ -1911,6 +1968,91 @@
           "description": "Not an example: an `assume` before it doesn't hold, or no member of its family\nmeets its condition. Neither passing nor failing.",
           "type": "string",
           "const": "unmet"
+        }
+      ]
+    },
+    "Citation": {
+      "description": "A place in the workspace's scratchpads that cites a statement.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "Byte offset of the citation in the scratchpad.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "cell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check": {
+          "description": "The claim, once it has run.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doc": {
+          "$ref": "#/$defs/DocId"
+        },
+        "kind": {
+          "$ref": "#/$defs/CitationKind"
+        },
+        "label": {
+          "description": "The claim's label, or the citing line.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The scratchpad's path in the workspace.",
+          "type": "string"
+        },
+        "status": {
+          "description": "The claim's latest status; `None` before it runs, and for prose.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "doc",
+        "path",
+        "label",
+        "at"
+      ]
+    },
+    "CitationKind": {
+      "description": "How a scratchpad cites a statement.",
+      "oneOf": [
+        {
+          "description": "`check … @id`",
+          "type": "string",
+          "const": "claim"
+        },
+        {
+          "description": "`assume … @id`",
+          "type": "string",
+          "const": "assumption"
+        },
+        {
+          "description": "`{@id}` in prose",
+          "type": "string",
+          "const": "prose"
         }
       ]
     },
@@ -2936,6 +3078,102 @@
         "computing"
       ]
     },
+    "PaperInfo": {
+      "description": "A paper of the workspace, with its statement map.",
+      "type": "object",
+      "properties": {
+        "has_pdf": {
+          "type": "boolean"
+        },
+        "has_source": {
+          "type": "boolean"
+        },
+        "meta": {
+          "$ref": "#/$defs/PaperMeta"
+        },
+        "slug": {
+          "description": "Its folder under `papers/`, and how anchors name it (`@<slug>:lemma-2.1`).",
+          "type": "string"
+        },
+        "statements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatementInfo"
+          }
+        }
+      },
+      "required": [
+        "slug",
+        "meta",
+        "has_pdf",
+        "has_source",
+        "statements"
+      ]
+    },
+    "PaperMeta": {
+      "description": "`paper.toml`: what a paper is and where it came from.",
+      "type": "object",
+      "properties": {
+        "added": {
+          "description": "When it was added (`YYYY-MM-DD`).",
+          "type": "string"
+        },
+        "arxiv": {
+          "description": "The arXiv identifier it was added from (`2101.00001v2`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "authors": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "file": {
+          "description": "The name of the local file it was added from.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "main_tex": {
+          "description": "The main LaTeX file, relative to `source/`, if the paper has its source.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "pdf": {
+          "description": "The PDF's file name in the paper's folder, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "description": "The link it was downloaded from.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "title",
+        "added"
+      ]
+    },
     "Param": {
       "type": "object",
       "properties": {
@@ -3887,6 +4125,135 @@
         "source",
         "courses",
         "skipped"
+      ]
+    },
+    "Statement": {
+      "description": "A statement of a paper: a theorem-like environment, a numbered equation or a\nsection. One `[[statement]]` of `statements.toml`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "What anchors cite (`lemma-2.1`): `<kind>-<number>`, lowercased. Stable once\ncreated, even if the number is corrected later.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Short kind used in ids: `theorem`, `lemma`, `def`, `eq`, `section`, …",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its `\\label`, if any.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "The paper's own name for it: `Lemma`, `Definition`, `Equation`, …",
+          "type": "string"
+        },
+        "number": {
+          "description": "The paper's number (`2.1`); empty when unnumbered.",
+          "type": "string",
+          "default": ""
+        },
+        "origin": {
+          "$ref": "#/$defs/StatementOrigin",
+          "default": "latex"
+        },
+        "page": {
+          "description": "The PDF page it is on (1-based), when known.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "read": {
+          "description": "Marked read by the reader.",
+          "type": "boolean",
+          "default": false
+        },
+        "text": {
+          "description": "The source text, verbatim (LaTeX, or text selected in the PDF).",
+          "type": "string",
+          "default": ""
+        },
+        "title": {
+          "description": "Its optional title: `\\begin{theorem}[Title]`, or a section's heading.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ]
+    },
+    "StatementInfo": {
+      "description": "A statement with what the workspace has done with it.",
+      "type": "object",
+      "properties": {
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          }
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatementStatus"
+          }
+        }
+      },
+      "required": [
+        "statement",
+        "statuses",
+        "citations"
+      ]
+    },
+    "StatementOrigin": {
+      "description": "Where a statement in the map came from.",
+      "oneOf": [
+        {
+          "description": "Found in the LaTeX source.",
+          "type": "string",
+          "const": "latex"
+        },
+        {
+          "description": "Added (or corrected) by the reader.",
+          "type": "string",
+          "const": "reader"
+        }
+      ]
+    },
+    "StatementStatus": {
+      "description": "A status a statement has earned. A statement can have several. More come later\n(formalized, proved here, relied on), so clients should ignore ones they don't know.",
+      "oneOf": [
+        {
+          "description": "Marked read by the reader.",
+          "type": "string",
+          "const": "read"
+        },
+        {
+          "description": "It has a concrete example: an `assume` citing it holds, or a cell cites it.",
+          "type": "string",
+          "const": "instantiated"
+        },
+        {
+          "description": "The claims citing it pass (across their families), and none fails.",
+          "type": "string",
+          "const": "checked"
+        }
       ]
     },
     "Stream": {

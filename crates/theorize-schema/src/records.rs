@@ -167,4 +167,10 @@ pub struct Check {
     pub run: Option<RunId>,
     pub message: Option<String>,
     pub provenance: Provenance,
+    /// The paper statements it cites, as written after `@` (`lemma-2.1`, `paper:eq-4`).
+    #[serde(default)]
+    pub anchors: Vec<String>,
+    /// Whether it is an assumption (`assume …`) rather than a claim.
+    #[serde(default)]
+    pub assume: bool,
 }

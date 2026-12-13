@@ -9,6 +9,8 @@ import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import { exerciseStatus } from "../engine/lessons";
 import type { Badge } from "./lesson";
 import { mathLatex } from "./math";
+import { AnchorWidget } from "../papers/anchors";
+import { codeAnchors, proseAnchors } from "../papers/papers";
 import { blocksField, liveField, setLive } from "./state";
 import { BulletWidget, CheckWidget, EmptyBlockWidget, ExerciseWidget, FigureWidget, HeaderWidget, InkWidget, LabelWidget, MathPreviewWidget, MathWidget, NoteWidget, OutputsWidget, RuleWidget, TableWidget, ViewWidget } from "./widgets";
 
@@ -119,6 +121,14 @@ function build(state: EditorState): DecorationSet {
       for (let i = text.indexOf("???"); i >= 0; i = text.indexOf("???", i + 3)) out.push(mark("cm-answer-hole").range(c.sourceFrom + i, c.sourceFrom + i + 3));
     }
     if (c.id) out.push(Decoration.widget({ widget: new OutputsWidget(live.doc, c.id, stale, false, c.checkFor), block: true, side: 1 }).range(c.to));
+    // Anchors after claims: ⌘-click opens the statement in the paper.
+    if (c.lang === "th" && c.close !== null) {
+      for (let n = c.open + 1; n < c.close; n++) {
+        const l = doc.line(n);
+        for (const a of codeAnchors(l.text))
+          out.push(Decoration.mark({ class: "cm-anchor", attributes: { "data-anchor": a.key, title: "⌘-click (Ctrl-click) to open it in the paper" } }).range(l.from + a.from, l.from + a.to));
+      }
+    }
   }
 
   // ── lessons: exercises, hints and solutions ──
@@ -328,6 +338,19 @@ function build(state: EditorState): DecorationSet {
       return;
     },
   });
+
+  // {@lemma-2.1} in prose: a chip that opens the paper at the statement.
+  if (!src) {
+    const tree = syntaxTree(state);
+    for (const a of proseAnchors(doc.toString())) {
+      if (overlaps(a.from, a.to) || touches(a.from, a.to) || replaced.some(([f, t]) => a.from < t && a.to > f)) continue;
+      let code = false;
+      for (let n: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(a.from + 1, 1); n; n = n.parent) if (/Code/.test(n.name)) code = true;
+      if (code) continue;
+      out.push(Decoration.replace({ widget: new AnchorWidget(a.key) }).range(a.from, a.to));
+      replaced.push([a.from, a.to]);
+    }
+  }
 
   for (const p of joins) {
     if (replaced.some(([f, t]) => p >= f && p < t)) continue;

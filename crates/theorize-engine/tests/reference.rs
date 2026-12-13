@@ -88,8 +88,19 @@ fn generated_files_are_current() {
 
 #[test]
 fn the_language_page_examples_run_and_hold() {
+    page_examples_hold("help/reference/language.md", 6);
+}
+
+#[test]
+fn the_reading_page_examples_run_and_hold() {
+    page_examples_hold("help/reading/papers.md", 2);
+}
+
+/// Every `th` block of a help page runs without a problem and its claims hold, in a
+/// workspace with a paper whose statements the examples cite.
+fn page_examples_hold(page: &str, at_least: usize) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let page = std::fs::read_to_string(root.join("help/reference/language.md"))
+    let page = std::fs::read_to_string(root.join(page))
         .unwrap()
         .replace("\r\n", "\n");
     let blocks: Vec<&str> = page
@@ -97,9 +108,23 @@ fn the_language_page_examples_run_and_hold() {
         .skip(1)
         .map(|b| b.split("\n```").next().unwrap())
         .collect();
-    assert!(blocks.len() >= 6, "found {} th blocks", blocks.len());
+    assert!(blocks.len() >= at_least, "found {} th blocks", blocks.len());
     let tmp = tempfile::tempdir().unwrap();
     let ws = Workspace::init(tmp.path(), Some("lang")).unwrap();
+    let paper = tmp.path().join("papers/notes");
+    std::fs::create_dir_all(&paper).unwrap();
+    std::fs::write(
+        paper.join("paper.toml"),
+        "title = \"Notes\"\nadded = \"2026-01-01\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        paper.join("statements.toml"),
+        "[[statement]]\nid = \"def-1.2\"\nkind = \"def\"\nname = \"Definition\"\nnumber = \"1.2\"\n\n\
+         [[statement]]\nid = \"lemma-2.1\"\nkind = \"lemma\"\nname = \"Lemma\"\nnumber = \"2.1\"\n\n\
+         [[statement]]\nid = \"eq-4\"\nkind = \"eq\"\nname = \"Equation\"\nnumber = \"4\"\n",
+    )
+    .unwrap();
     let mut e = Engine::open(ws).unwrap();
     let mut bad = Vec::new();
     for (n, b) in blocks.iter().enumerate() {

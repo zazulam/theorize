@@ -9,6 +9,7 @@
 //! f(x, y) = expr      f(z: CC) = expr  Func (discrete: false)
 //! f(n) := expr                         Func (discrete: true)
 //! check expr [, key=value]* ["label"]  Check, e.g. `check a ~= b, tol=1e-6 "close"`
+//! check expr … @lemma-2.1 @def-1       Check citing statements of a paper (anchors)
 //! from lib/dynamics import F, hopf as H Import (path from the workspace root, no `.md`)
 //! ```
 //!
@@ -76,8 +77,10 @@ pub enum Stmt {
         expr: Node,
         label: Option<String>,
         kwargs: Vec<(String, Node)>,
-        over: Option<Over>,
+        over: Option<Box<Over>>,
         assume: bool,
+        /// The paper statements it cites: trailing `@lemma-2.1` (or `@paper:lemma-2.1`).
+        anchors: Vec<Anchor>,
         span: Range<usize>,
     },
     /// `from lib/dynamics import F, hopf as H`: definitions from another
@@ -96,6 +99,120 @@ pub struct Over {
     pub var: String,
     pub list: Node,
     pub filter: Option<Node>,
+}
+
+/// A citation of a statement in a paper: `@lemma-2.1`, or `@paper-slug:lemma-2.1` when
+/// several papers have that statement. `span` is the byte range of the whole `@…`
+/// (in prose, of the whole `{@…}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub paper: Option<String>,
+    pub id: String,
+    pub span: Range<usize>,
+}
+
+impl Anchor {
+    /// As written, without the `@`: `lemma-2.1` or `paper:lemma-2.1`.
+    pub fn key(&self) -> String {
+        match &self.paper {
+            Some(p) => format!("{p}:{}", self.id),
+            None => self.id.clone(),
+        }
+    }
+}
+
+/// Parse an anchor without its `@`: `lemma-2.1` → (None, "lemma-2.1"),
+/// `notes:eq-4` → (Some("notes"), "eq-4"). An id starts with a letter and holds
+/// letters, digits, `-`, `_` and `.` (not last); a paper slug holds letters,
+/// digits, `-` and `_`.
+pub fn parse_anchor(s: &str) -> Option<(Option<String>, String)> {
+    let (paper, id) = match s.split_once(':') {
+        Some((p, i)) => (Some(p), i),
+        None => (None, s),
+    };
+    let id_ok = id.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && !id.ends_with('.')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let paper_ok = paper.is_none_or(|p| {
+        !p.is_empty()
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    });
+    (id_ok && paper_ok).then(|| (paper.map(str::to_owned), id.to_owned()))
+}
+
+/// The anchors at the end of a line's code (before any comment), and where the code
+/// before them ends. Offsets are within `text`.
+fn trailing_anchors(text: &str) -> (usize, Vec<Anchor>) {
+    // The code ends at a `#` outside a string.
+    let b = text.as_bytes();
+    let mut end = b.len();
+    let mut in_str = false;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' if in_str => i += 1,
+            b'"' => in_str = !in_str,
+            b'#' if !in_str => {
+                end = i;
+                break;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let mut anchors = Vec::new();
+    loop {
+        let code = text[..end].trim_end();
+        let start = code
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+            .map_or(0, |(k, c)| k + c.len_utf8());
+        let word = &code[start..];
+        let Some((paper, id)) = word.strip_prefix('@').and_then(parse_anchor) else {
+            break;
+        };
+        anchors.push(Anchor {
+            paper,
+            id,
+            span: start..code.len(),
+        });
+        end = start;
+    }
+    anchors.reverse();
+    if !anchors.is_empty() {
+        // A continuation `\` before anchors on the next line.
+        let code = text[..end].trim_end();
+        end = code.strip_suffix('\\').unwrap_or(code).len();
+    }
+    (end, anchors)
+}
+
+/// The anchors written in prose as `{@lemma-2.1}`, each with `span` the byte range of
+/// the whole `{@…}`.
+pub fn prose_anchors(text: &str) -> Vec<Anchor> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(k) = text[from..].find("{@") {
+        let start = from + k;
+        let rest = &text[start + 2..];
+        let Some(close) = rest.find('}') else { break };
+        if let Some((paper, id)) = parse_anchor(&rest[..close]) {
+            let end = start + 2 + close + 1;
+            out.push(Anchor {
+                paper,
+                id,
+                span: start..end,
+            });
+            from = end;
+        } else {
+            from = start + 2;
+        }
+    }
+    out
 }
 
 impl Stmt {
@@ -263,6 +380,11 @@ pub fn parse_cell(src: &str) -> (Vec<Stmt>, Vec<Diagnostic>) {
             }
             continue;
         }
+        let (code_end, mut anchors) = trailing_anchors(text);
+        for a in &mut anchors {
+            a.span = a.span.start + line.start..a.span.end + line.start;
+        }
+        let text = &text[..code_end];
         let toks = match tokenize(text, &TokenizeOptions::default()) {
             Ok(t) => shift(t, line.start),
             Err(e) => {
@@ -271,11 +393,22 @@ pub fn parse_cell(src: &str) -> (Vec<Stmt>, Vec<Diagnostic>) {
             }
         };
         if toks.len() == 1 {
+            if let Some(a) = anchors.first() {
+                diags.push(anchor_not_on_claim(a));
+            }
             continue; // blank or comment-only line
         }
         let span = toks[0].span.start..toks[toks.len() - 2].span.end;
         match parse_stmt(&toks, span) {
-            Ok(stmt) => {
+            Ok(mut stmt) => {
+                match &mut stmt {
+                    Stmt::Check { anchors: a, .. } => *a = anchors,
+                    _ if !anchors.is_empty() => {
+                        diags.push(anchor_not_on_claim(&anchors[0]));
+                        continue;
+                    }
+                    _ => {}
+                }
                 if let Some(name) = defined_name(&stmt)
                     && !seen.insert(name.to_string())
                 {
@@ -292,6 +425,14 @@ pub fn parse_cell(src: &str) -> (Vec<Stmt>, Vec<Diagnostic>) {
         }
     }
     (stmts, diags)
+}
+
+fn anchor_not_on_claim(a: &Anchor) -> Diagnostic {
+    Diagnostic {
+        severity: Severity::Error,
+        message: "Only a claim or an assumption cites a statement: check … @lemma-2.1".into(),
+        span: a.span.clone(),
+    }
 }
 
 /// `from <path> import <name> [as <local>], …` (optionally in brackets), or
@@ -476,7 +617,7 @@ fn parse_stmt(toks: &[Token], span: Range<usize>) -> Result<Stmt, ParseError> {
             } else {
                 None
             };
-            Some(Over { var, list, filter })
+            Some(Box::new(Over { var, list, filter }))
         } else {
             None
         };
@@ -495,6 +636,7 @@ fn parse_stmt(toks: &[Token], span: Range<usize>) -> Result<Stmt, ParseError> {
             kwargs,
             over,
             assume,
+            anchors: Vec::new(),
             span,
         });
     }

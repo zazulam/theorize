@@ -387,6 +387,13 @@ pub struct CellStatic {
     pub reads: BTreeSet<String>,
     /// Message and byte range within the cell source.
     pub diagnostics: Vec<(String, Option<Range<usize>>)>,
+    /// The paper statements its claims cite, with byte ranges within the cell source.
+    pub anchors: Vec<theorize_expr::Anchor>,
+}
+
+/// Anchors as written, without `@`.
+fn anchor_keys(anchors: &[theorize_expr::Anchor]) -> Vec<String> {
+    anchors.iter().map(|a| a.key()).collect()
 }
 
 pub fn analyse_cell(src: &str) -> CellStatic {
@@ -394,6 +401,9 @@ pub fn analyse_cell(src: &str) -> CellStatic {
     let mut out = CellStatic::default();
     let mut local: BTreeSet<String> = BTreeSet::new();
     for s in &stmts {
+        if let Stmt::Check { anchors, .. } = s {
+            out.anchors.extend(anchors.iter().cloned());
+        }
         for n in theorize_expr::free_names(s) {
             if !local.contains(&n) {
                 out.reads.insert(n);
@@ -455,6 +465,9 @@ pub struct CheckEval {
     pub err: Option<f64>,
     pub tol: Option<f64>,
     pub message: Option<String>,
+    /// The paper statements it cites (`lemma-2.1`, `paper:lemma-2.1`).
+    pub anchors: Vec<String>,
+    pub assume: bool,
 }
 
 pub struct CellEval {
@@ -765,6 +778,7 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
             kwargs,
             over,
             assume,
+            anchors,
             span,
         } => {
             let text = src[span.clone()]
@@ -795,6 +809,8 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
                     err: None,
                     tol,
                     message: Some(format!("Not an example: the assumption “{a}” doesn't hold")),
+                    anchors: anchor_keys(anchors),
+                    assume: *assume,
                 });
                 return Ok(());
             }
@@ -802,6 +818,8 @@ fn exec_stmt(cx: &mut Cx<'_>, stmt: &Stmt, src: &str, line: u32, out: &mut CellE
                 Some(o) => family_check(cx, expr, o, label, text, tol),
                 None => check(cx, expr, label, text, tol),
             };
+            c.anchors = anchor_keys(anchors);
+            c.assume = *assume;
             if *assume {
                 c.label = format!("assume {}", c.label);
                 if c.status == CheckStatus::Fail {
@@ -889,6 +907,8 @@ fn family_check(
         err: None,
         tol,
         message: None,
+        anchors: Vec::new(),
+        assume: false,
     };
     let all = match eval(cx, &over.list).and_then(|v| members(v, &over.list.span)) {
         Ok(xs) => xs,
@@ -1709,6 +1729,8 @@ fn check(cx: &mut Cx<'_>, expr: &Node, label: String, text: String, tol: Option<
         err: None,
         tol,
         message: None,
+        anchors: Vec::new(),
+        assume: false,
     };
     let res = (|| -> R<()> {
         if let Expr::Binary { op, lhs, rhs } = &expr.expr

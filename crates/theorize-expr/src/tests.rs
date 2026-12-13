@@ -1152,3 +1152,68 @@ fn claims_over_a_family_and_assumptions_parse() {
     let (stmts, diags) = parse_cell("assume = 3");
     assert!(diags.is_empty() && matches!(&stmts[0], Stmt::Bind { .. }));
 }
+
+#[test]
+fn claims_cite_statements_with_trailing_anchors() {
+    let src = "check x > 0 \"positive\" @lemma-2.1 @def-1.2 # a note\nassume y == 1 @notes:eq-4\ncheck a == b for a in ints(1, 3) @theorem-3";
+    let (stmts, diags) = parse_cell(src);
+    assert!(diags.is_empty(), "{diags:?}");
+    let Stmt::Check {
+        anchors,
+        label,
+        span,
+        ..
+    } = &stmts[0]
+    else {
+        panic!()
+    };
+    assert_eq!(label.as_deref(), Some("positive"));
+    let keys: Vec<String> = anchors.iter().map(|a| a.key()).collect();
+    assert_eq!(keys, ["lemma-2.1", "def-1.2"]);
+    assert_eq!(&src[anchors[0].span.clone()], "@lemma-2.1");
+    // The claim's own span stops before its anchors.
+    assert_eq!(&src[span.clone()], "check x > 0 \"positive\"");
+    let Stmt::Check {
+        anchors, assume, ..
+    } = &stmts[1]
+    else {
+        panic!()
+    };
+    assert!(*assume);
+    assert_eq!(anchors[0].paper.as_deref(), Some("notes"));
+    assert_eq!(anchors[0].id, "eq-4");
+    let Stmt::Check { anchors, over, .. } = &stmts[2] else {
+        panic!()
+    };
+    assert!(over.is_some());
+    assert_eq!(anchors[0].id, "theorem-3");
+
+    // An `@` inside a label isn't an anchor; anchors may follow a continuation.
+    let (stmts, diags) = parse_cell("check 1 == 1 \"see @x\"\ncheck 2 == 2 \\\n  @lemma-1");
+    assert!(diags.is_empty(), "{diags:?}");
+    assert!(matches!(&stmts[0], Stmt::Check { anchors, .. } if anchors.is_empty()));
+    assert!(matches!(&stmts[1], Stmt::Check { anchors, .. } if anchors.len() == 1));
+
+    // Only claims and assumptions cite.
+    let (_, diags) = parse_cell("x = 3 @lemma-1");
+    assert!(diags[0].message.contains("Only a claim"), "{diags:?}");
+}
+
+#[test]
+fn anchors_parse_and_are_found_in_prose() {
+    use crate::{parse_anchor, prose_anchors};
+    assert_eq!(parse_anchor("lemma-2.1"), Some((None, "lemma-2.1".into())));
+    assert_eq!(
+        parse_anchor("my-paper:eq-4"),
+        Some((Some("my-paper".into()), "eq-4".into()))
+    );
+    assert_eq!(parse_anchor("2.1"), None);
+    assert_eq!(parse_anchor("lemma-2."), None);
+    assert_eq!(parse_anchor(":lemma"), None);
+    assert_eq!(parse_anchor("lemma 2"), None);
+    let text = "By {@lemma-2.1} and {@notes:def-1}, not {@ x} or {@}.";
+    let found = prose_anchors(text);
+    assert_eq!(found.len(), 2);
+    assert_eq!(&text[found[0].span.clone()], "{@lemma-2.1}");
+    assert_eq!(found[1].key(), "notes:def-1");
+}
