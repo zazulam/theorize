@@ -81,6 +81,10 @@ pub struct Statement {
     /// Marked read by the reader.
     #[serde(default)]
     pub read: bool,
+    /// The full name of the Lean declaration that formalizes it, in the paper's Lean
+    /// companion (§14.6): `Boxes.small_fits`.
+    #[serde(default)]
+    pub lean: Option<String>,
 }
 
 /// A status a statement has earned. A statement can have several. More come later
@@ -96,6 +100,8 @@ pub enum StatementStatus {
     Instantiated,
     /// The claims citing it pass (across their families), and none fails.
     Checked,
+    /// A Lean declaration is linked to it.
+    Formalized,
 }
 
 /// How a scratchpad cites a statement.
@@ -145,4 +151,7 @@ pub struct PaperInfo {
     pub has_pdf: bool,
     pub has_source: bool,
     pub statements: Vec<StatementInfo>,
+    /// Its Lean companion, if it has one.
+    #[serde(default)]
+    pub lean: Option<crate::addons::LeanCompanionInfo>,
 }

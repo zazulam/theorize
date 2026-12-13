@@ -176,7 +176,7 @@ pub(crate) fn expand_home(s: &str) -> PathBuf {
     }
 }
 
-pub(super) fn slug(s: &str) -> String {
+pub(crate) fn slug(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         if c.is_ascii_alphanumeric() {
@@ -446,6 +446,7 @@ impl Engine {
                 lessons: cf.lessons.len(),
                 python,
                 packs: cf.packs,
+                requires: cf.requires,
             });
         }
         if courses.is_empty() {
@@ -579,6 +580,9 @@ struct CourseToml {
     lessons: Vec<String>,
     #[serde(default)]
     packs: Vec<String>,
+    /// Add-ons it wants (`requires = ["lean"]`).
+    #[serde(default)]
+    requires: Vec<String>,
 }
 
 /// Is this a file a course may contain?
@@ -606,6 +610,16 @@ fn allowed(rel: &Path) -> bool {
 
 /// Copy a local source's course files into `to`.
 pub(super) fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>) -> Result<()> {
+    copy_files(from, to, skipped, &allowed)
+}
+
+/// Copy the files of `from` that `keep` takes into `to` (no links, within size limits).
+pub(super) fn copy_files(
+    from: &Path,
+    to: &Path,
+    skipped: &mut Vec<String>,
+    keep: &dyn Fn(&Path) -> bool,
+) -> Result<()> {
     let mut total = 0u64;
     let mut files = 0usize;
     let mut stack = vec![from.to_path_buf()];
@@ -628,7 +642,7 @@ pub(super) fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>) -> Re
                 }
                 continue;
             }
-            if !allowed(&rel) {
+            if !keep(&rel) {
                 skipped.push(shown);
                 continue;
             }
@@ -640,7 +654,7 @@ pub(super) fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>) -> Re
             files += 1;
             if total > MAX_TOTAL || files > MAX_FILES {
                 return Err(Error::Protocol(format!(
-                    "{}: more than {} MB or {MAX_FILES} course files",
+                    "{}: more than {} MB or {MAX_FILES} files",
                     from.display(),
                     MAX_TOTAL >> 20
                 )));
@@ -661,6 +675,17 @@ pub(super) fn extract_tarball(
     dir: Option<&str>,
     to: &Path,
     skipped: &mut Vec<String>,
+) -> Result<()> {
+    extract_files(gz, dir, to, skipped, &allowed)
+}
+
+/// Unpack the files of a GitHub tarball under `dir` that `keep` takes into `to`.
+pub(super) fn extract_files(
+    gz: &[u8],
+    dir: Option<&str>,
+    to: &Path,
+    skipped: &mut Vec<String>,
+    keep: &dyn Fn(&Path) -> bool,
 ) -> Result<()> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(gz));
     let want = dir.and_then(safe_rel);
@@ -703,7 +728,7 @@ pub(super) fn extract_tarball(
             skipped.push(format!("{shown} (a link)"));
             continue;
         }
-        if !allowed(&rel) {
+        if !keep(&rel) {
             skipped.push(shown);
             continue;
         }
@@ -716,7 +741,7 @@ pub(super) fn extract_tarball(
         files += 1;
         if total > MAX_TOTAL || files > MAX_FILES {
             return Err(Error::Protocol(format!(
-                "more than {} MB or {MAX_FILES} course files",
+                "more than {} MB or {MAX_FILES} files",
                 MAX_TOTAL >> 20
             )));
         }
@@ -754,7 +779,7 @@ fn github_token() -> Option<String> {
 }
 
 /// The commit a branch, tag or commit (or the default branch) points at.
-pub(super) fn resolve_commit(repo: &str, git_ref: Option<&str>) -> Result<String> {
+pub(crate) fn resolve_commit(repo: &str, git_ref: Option<&str>) -> Result<String> {
     let r = git_ref.unwrap_or("HEAD");
     let url = format!("https://api.github.com/repos/{repo}/commits/{r}");
     let mut req = agent()

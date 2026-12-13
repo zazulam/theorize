@@ -42,4 +42,9 @@ page: number | null, origin: StatementOrigin,
 /**
  * Marked read by the reader.
  */
-read: boolean, };
+read: boolean, 
+/**
+ * The full name of the Lean declaration that formalizes it, in the paper's Lean
+ * companion (§14.6): `Boxes.small_fits`.
+ */
+lean: string | null, };

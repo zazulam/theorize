@@ -5,6 +5,7 @@
 //! `schemars`, TypeScript from `ts-rs` (`cargo test -p theorize-schema export_bindings`
 //! writes them; see `tools/codegen`).
 
+pub mod addons;
 pub mod agents;
 pub mod document;
 pub mod ids;

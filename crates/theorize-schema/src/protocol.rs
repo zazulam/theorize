@@ -201,6 +201,46 @@ pub enum ClientMsg {
         statement: String,
         read: bool,
     },
+    /// The add-ons and their state (`addons`).
+    #[serde(rename = "addons.list")]
+    AddonsList {},
+    /// Add an add-on's first part (`addons`). For Lean that is L0, which downloads
+    /// nothing.
+    #[serde(rename = "addons.add")]
+    AddonAdd { addon: String },
+    /// Remove an add-on: delete its folder in the app data, and nothing else (`addons`).
+    #[serde(rename = "addons.remove")]
+    AddonRemove { addon: String },
+    /// Link a paper to its Lean companion, a GitHub repository or a folder, and fetch it
+    /// (`lean.companion`). Needs the Lean add-on.
+    #[serde(rename = "lean.companion_add")]
+    LeanCompanionAdd { paper: String, source: String },
+    /// Fetch a companion again (`lean.companion`): `locked`, at the commit in `lean.lock`
+    /// (after a clone); otherwise the newest commit of its ref.
+    #[serde(rename = "lean.companion_update")]
+    LeanCompanionUpdate {
+        paper: String,
+        #[serde(default)]
+        locked: bool,
+    },
+    /// Unlink a paper's companion (`papers`). Statements keep their links.
+    #[serde(rename = "lean.companion_remove")]
+    LeanCompanionRemove { paper: String },
+    /// The declarations in a paper's companion (`lean.declarations`).
+    #[serde(rename = "lean.declarations")]
+    LeanDeclarations { paper: String },
+    /// Link a statement to a declaration of its paper's companion, or unlink it with
+    /// `name: null` (`papers`).
+    #[serde(rename = "lean.link")]
+    LeanLink {
+        paper: String,
+        statement: String,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// A declaration's source, read-only (`lean.source`).
+    #[serde(rename = "lean.source")]
+    LeanSourceGet { paper: String, name: String },
     /// An ink block's strokes (`ink`).
     #[serde(rename = "ink.get")]
     InkGet { ink_id: crate::InkId },
@@ -511,6 +551,27 @@ pub enum EngineMsg {
     /// The PDF follows as one binary frame.
     #[serde(rename = "paper.pdf")]
     PaperPdf { slug: String },
+    /// `freed`: the bytes a removal freed.
+    #[serde(rename = "addons")]
+    Addons {
+        addons: Vec<crate::addons::AddonInfo>,
+        #[serde(default)]
+        freed: Option<u64>,
+    },
+    /// After adding or fetching a companion: the papers, and the statements its
+    /// `paper:` tags linked.
+    #[serde(rename = "lean.companion")]
+    LeanCompanion {
+        papers: Vec<crate::papers::PaperInfo>,
+        linked: Vec<String>,
+    },
+    #[serde(rename = "lean.declarations")]
+    LeanDeclarations {
+        paper: String,
+        declarations: Vec<crate::addons::LeanDecl>,
+    },
+    #[serde(rename = "lean.source")]
+    LeanSource { source: crate::addons::LeanSource },
     #[serde(rename = "ink")]
     Ink {
         ink_id: crate::InkId,
@@ -631,6 +692,9 @@ pub struct SourceCourse {
     /// added to the workspace's `[python] packs` when it is installed.
     #[serde(default)]
     pub packs: Vec<String>,
+    /// Add-ons it wants (`requires = ["lean"]` in `course.toml`).
+    #[serde(default)]
+    pub requires: Vec<String>,
 }
 
 /// What fetching a course source found, before anything is installed.
@@ -694,6 +758,9 @@ pub struct LibraryInfo {
     /// Whether its Python definitions may run here (they run when imported).
     #[serde(default)]
     pub python: bool,
+    /// Add-ons it wants (`requires = ["lean"]` in a `course.toml` at its top).
+    #[serde(default)]
+    pub requires: Vec<String>,
 }
 
 /// A scratchpad of a library: its import path and the names it defines.

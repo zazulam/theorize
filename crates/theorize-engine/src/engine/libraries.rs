@@ -208,6 +208,20 @@ pub(super) fn importable_names(rel: &str, text: &str) -> Vec<String> {
     names
 }
 
+/// The add-ons a library wants: `requires` in a `course.toml` at its top.
+fn requires(dir: &Path) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct CourseToml {
+        #[serde(default)]
+        requires: Vec<String>,
+    }
+    std::fs::read_to_string(dir.join("course.toml"))
+        .ok()
+        .and_then(|t| toml::from_str::<CourseToml>(&t).ok())
+        .map(|c| c.requires)
+        .unwrap_or_default()
+}
+
 fn describe_pads(dir: &Path, prefix: &str) -> Vec<LibraryPad> {
     pads_in(dir)
         .into_iter()
@@ -283,6 +297,7 @@ impl Engine {
                 downloaded: dir.is_dir(),
                 scratchpads: describe_pads(&dir, &name),
                 python: e.python,
+                requires: requires(&dir),
                 name,
             });
         }

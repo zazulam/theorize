@@ -16,4 +16,8 @@ downloaded: boolean, scratchpads: Array<LibraryPad>,
 /**
  * Whether its Python definitions may run here (they run when imported).
  */
-python: boolean, };
+python: boolean, 
+/**
+ * Add-ons it wants (`requires = ["lean"]` in a `course.toml` at its top).
+ */
+requires: Array<string>, };
