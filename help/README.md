@@ -23,6 +23,7 @@ related: [ml/optimizer-lab, views/spectrum]     # other pages, by path without .
   kind: what it shows, its tools and keys), `writing/` (handwriting), `ml/` (models, data, spectra,
   optimizers), `algebra/` (character tables, representations, equivariance), `history/` (runs,
   figures, export), `interop/` (Jupyter), `lessons/` (learning with and writing lessons),
-  `reading/` (papers: the paper pane, statements and anchors).
+  `reading/` (papers: the paper pane, statements and anchors, Lean companions), `addons/`
+  (optional parts: Lean).
 - `reference/functions.md` is generated from the engine: edit `crates/theorize-native/src/reference.rs`
   and run `UPDATE_REFERENCE=1 cargo test -p theorize-engine --test reference`.

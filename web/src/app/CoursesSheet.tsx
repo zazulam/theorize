@@ -8,6 +8,7 @@ import { engine } from "../engine/client";
 import { toast } from "../engine/store";
 import { inTauri } from "../engine/transport";
 import { loadLessons } from "../engine/lessons";
+import { AddonNotice } from "./AddonNotice";
 import type { SourceInfo } from "../schema/generated/ts/SourceInfo";
 import type { SourcePreview } from "../schema/generated/ts/SourcePreview";
 import type { InstallReport } from "../schema/generated/ts/InstallReport";
@@ -170,6 +171,7 @@ export function CoursesSheet() {
                   Needs Python packs <span className="mono">{[...new Set(preview.courses.flatMap((c) => c.packs))].join(", ")}</span>, which are added to this workspace.
                 </p>
               )}
+              <AddonNotice ids={preview.courses.flatMap((c) => c.requires)} what={preview.courses.length === 1 ? "This course" : "A course here"} />
               {preview.skipped.length > 0 && <p className="faint small">Left out (not course files): {preview.skipped.join(", ")}</p>}
               {python && (
                 <p className="small warn" role="note">

@@ -27,6 +27,7 @@ import {
   usePapers,
 } from "./papers";
 import { loadPaperPdf, pageTexts, pdfjs } from "./pdf";
+import { LeanButton, LeanCompanionSheet, LeanSourcePanel, StatementLean, useFormalizedOpens, useLeanSourceOpen } from "./LeanPane";
 import "./papers.css";
 
 export function PaperPane() {
@@ -36,6 +37,7 @@ export function PaperPane() {
   const paper = papers.find((p) => p.slug === slug) ?? null;
   const [listH, setListH] = useState(0.38);
   const [form, setForm] = useState<FormState | null>(null);
+  const leanOpen = useLeanSourceOpen(slug ?? "");
   return (
     <section className="view-area paper-pane" aria-label="Paper">
       <div className="tabs paper-head">
@@ -64,6 +66,7 @@ export function PaperPane() {
             <Plus size={15} />
           </button>
         )}
+        {paper && <LeanButton paper={paper} />}
         <button className="btn ghost" onClick={openPapersSheet}>
           Papers…
         </button>
@@ -88,16 +91,18 @@ export function PaperPane() {
         </div>
       ) : (
         <>
-          <div className="paper-pdf-wrap" style={{ height: `${(1 - listH) * 100}%` }}>
+          <div className={`paper-pdf-wrap ${leanOpen ? "with-lean" : ""}`} style={{ height: `${(1 - listH) * 100}%` }}>
             {paper.has_pdf ? (
               <PdfView key={paper.slug} paper={paper} onAdd={(text, page) => setForm({ mode: "new", draft: blank(page, text) })} />
             ) : (
               <div className="view-placeholder muted">This paper has no PDF.</div>
             )}
+            <LeanSourcePanel paper={paper} />
           </div>
           <Splitter axis="y" onDrag={(dy) => setListH((h) => Math.max(0.15, Math.min(0.8, h - dy / window.innerHeight)))} />
           <StatementList paper={paper} onEdit={(s) => setForm({ mode: "edit", draft: { ...s }, original: s.id })} />
           {form && <StatementForm paper={paper} form={form} onClose={() => setForm(null)} />}
+          <LeanCompanionSheet paper={paper} />
         </>
       )}
     </section>
@@ -305,6 +310,7 @@ function StatementList({ paper, onEdit }: { paper: PaperInfo; onEdit(s: Statemen
 function StatementRow({ paper, st, open, ambiguous, onEdit }: { paper: PaperInfo; st: StatementInfo; open: boolean; ambiguous: boolean; onEdit(s: Statement): void }) {
   const s = st.statement;
   const t = tally(st);
+  const opens = useFormalizedOpens();
   const anchor = ambiguous ? `@${paper.slug}:${s.id}` : `@${s.id}`;
   const ask = async (msg: Parameters<ReturnType<typeof engine>["ask"]>[0]) => {
     try {
@@ -324,6 +330,7 @@ function StatementRow({ paper, st, open, ambiguous, onEdit }: { paper: PaperInfo
         {st.statuses.map((x) => (
           <span key={x} className={`paper-status ${x}`}>
             {STATUS_WORDS[x] ?? x}
+            {x === "formalized" && !opens ? " (not opened)" : ""}
           </span>
         ))}
       </button>
@@ -364,6 +371,7 @@ function StatementRow({ paper, st, open, ambiguous, onEdit }: { paper: PaperInfo
             {s.text || "(no text)"}
           </pre>
           <div className="faint small">{s.origin === "latex" ? "From the LaTeX source" : "Added by you"}{s.label ? ` · \\label{${s.label}}` : ""}{s.page ? ` · page ${s.page}` : ""}</div>
+          <StatementLean paper={paper} st={st} />
           <div className="section-label paper-cites-label">Cited by</div>
           {st.citations.length === 0 ? (
             <div className="faint small">
@@ -402,7 +410,7 @@ interface FormState {
 }
 
 function blank(page: number | null, text: string): Statement {
-  return { id: "", kind: "theorem", name: "Theorem", number: "", title: null, label: null, text, page, origin: "reader", read: false };
+  return { id: "", kind: "theorem", name: "Theorem", number: "", title: null, label: null, text, page, origin: "reader", read: false, lean: null };
 }
 
 function StatementForm({ paper, form, onClose }: { paper: PaperInfo; form: FormState; onClose(): void }) {

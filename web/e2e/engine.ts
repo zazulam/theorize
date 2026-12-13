@@ -15,8 +15,9 @@ export interface DevEngine {
   stop(): void;
 }
 
-/** `example` names a folder of `examples/`, or `lessons` for `e2e/fixtures/lessons`. */
-export async function startEngine(port: number, example = "basics", python = PY): Promise<DevEngine> {
+/** `example` names a folder of `examples/`, or `lessons` for `e2e/fixtures/lessons`.
+ *  `dataDir`: the engine's app data folder (add-ons live there), instead of the real one. */
+export async function startEngine(port: number, example = "basics", python = PY, opts: { dataDir?: string } = {}): Promise<DevEngine> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "theorize-e2e-"));
   const src = example === "lessons" ? path.join(ROOT, "web/e2e/fixtures/lessons") : path.join(ROOT, "examples", example);
   fs.cpSync(src, dir, { recursive: true, filter: (p) => !p.includes(".theorize") });
@@ -25,7 +26,7 @@ export async function startEngine(port: number, example = "basics", python = PY)
   fs.appendFileSync(path.join(dir, "theorize.toml"), `\n[[acp]]\nname = "Mock"\ncommand = "python3"\nargs = [${JSON.stringify(mock)}]\n`);
   const child: ChildProcess = spawn(BIN, ["serve", "--http", `127.0.0.1:${port}`], {
     cwd: dir,
-    env: { ...process.env, THEORIZE_PYTHON: python },
+    env: { ...process.env, THEORIZE_PYTHON: python, ...(opts.dataDir ? { THEORIZE_DATA_DIR: opts.dataDir } : {}) },
     stdio: "ignore",
   });
   const tokenFile = path.join(dir, ".theorize/engine.token");

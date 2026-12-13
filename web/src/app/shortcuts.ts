@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { interrupt, runDoc, saveDoc, useApp } from "../engine/store";
 import { openExport } from "./ExportSheet";
 import { newScratchpad } from "./Palette";
+import { openSettings } from "./SettingsSheet";
 import { snapshotActiveView } from "./snapshot";
 
 export function useShortcuts(openPalette: () => void) {
@@ -31,6 +32,9 @@ export function useShortcuts(openPalette: () => void) {
       } else if (k === "s" && active) {
         e.preventDefault();
         void saveDoc(active);
+      } else if (k === ",") {
+        e.preventDefault();
+        openSettings();
       } else if (k === "n") {
         e.preventDefault();
         void newScratchpad();
