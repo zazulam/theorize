@@ -21,21 +21,21 @@ pub struct PaperMeta {
     #[serde(default)]
     pub authors: Vec<String>,
     /// The arXiv identifier it was added from (`2101.00001v2`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub arxiv: Option<String>,
     /// The link it was downloaded from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub url: Option<String>,
     /// The name of the local file it was added from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub file: Option<String>,
     /// When it was added (`YYYY-MM-DD`).
     pub added: String,
     /// The PDF's file name in the paper's folder, if it has one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub pdf: Option<String>,
     /// The main LaTeX file, relative to `source/`, if the paper has its source.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub main_tex: Option<String>,
 }
 
@@ -65,21 +65,21 @@ pub struct Statement {
     #[serde(default)]
     pub number: String,
     /// Its optional title: `\begin{theorem}[Title]`, or a section's heading.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub title: Option<String>,
     /// Its `\label`, if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub label: Option<String>,
     /// The source text, verbatim (LaTeX, or text selected in the PDF).
     #[serde(default)]
     pub text: String,
     /// The PDF page it is on (1-based), when known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub page: Option<u32>,
     #[serde(default)]
     pub origin: StatementOrigin,
     /// Marked read by the reader.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub read: bool,
 }
 

@@ -207,7 +207,14 @@ pub fn has_source(dir: &Path) -> bool {
 /// otherwise a statement with the same id is replaced, or the new one is added.
 pub fn put_statement(dir: &Path, mut st: Statement, replaces: Option<&str>) -> Result<()> {
     st.id = st.id.trim().to_lowercase();
-    if st.id.is_empty() {
+    let new = st.id.is_empty();
+    if new {
+        if st.number.trim().is_empty() {
+            return Err(Error::Protocol(
+                "Give the statement the paper's number (2.1, 4, A.3), so anchors can name it"
+                    .into(),
+            ));
+        }
         st.id = latex_map::statement_id(&st.kind, &st.number);
     }
     if theorize_expr::parse_anchor(&st.id).is_none_or(|(p, _)| p.is_some()) {
@@ -221,7 +228,7 @@ pub fn put_statement(dir: &Path, mut st: Statement, replaces: Option<&str>) -> R
     }
     let mut all = read_statements(dir)?;
     let target = replaces.unwrap_or(&st.id).to_owned();
-    if st.id != target && all.iter().any(|s| s.id == st.id) {
+    if (new || st.id != target) && all.iter().any(|s| s.id == st.id) {
         return Err(Error::Protocol(format!(
             "This paper already has a statement `{}`",
             st.id
@@ -423,38 +430,6 @@ pub fn add(root: &Path, spec: &PaperSpec, fetch: Fetch<'_>) -> Result<String> {
         return Err(e);
     }
     Ok(slug)
-}
-
-/// Read the statement map again from a paper's LaTeX source, keeping statements the
-/// reader added or changed and whether each was read.
-pub fn rescan(dir: &Path) -> Result<Vec<Statement>> {
-    let files = read_source(&dir.join(SOURCE));
-    let Some(main) = latex_map::find_main(&files) else {
-        return read_statements(dir);
-    };
-    let fresh = latex_map::extract(&latex_map::expand(&main, &files));
-    let old = read_statements(dir)?;
-    let mut out: Vec<Statement> = Vec::new();
-    for mut s in fresh {
-        if let Some(o) = old.iter().find(|o| o.id == s.id) {
-            if o.origin == theorize_schema::papers::StatementOrigin::Reader {
-                out.push(o.clone());
-                continue;
-            }
-            s.read = o.read;
-            s.page = o.page;
-        }
-        out.push(s);
-    }
-    for o in old {
-        if !out.iter().any(|s| s.id == o.id)
-            && o.origin == theorize_schema::papers::StatementOrigin::Reader
-        {
-            out.push(o);
-        }
-    }
-    write_statements(dir, &out)?;
-    Ok(out)
 }
 
 /// `<title>` and `<author><name>` of the one entry in an arXiv API (Atom) reply.

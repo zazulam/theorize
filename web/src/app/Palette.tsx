@@ -4,6 +4,7 @@ import { openCourses } from "./CoursesSheet";
 import { addToMyLibrary, openLibraries } from "./LibrariesSheet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openExport } from "./ExportSheet";
+import { openPaperPane, openPapersSheet } from "../papers/papers";
 import { closeDoc, createDoc, openDoc, restartHost, runDoc, toast, useApp } from "../engine/store";
 import { focusLessonsPanel, useLessons } from "../engine/lessons";
 
@@ -37,6 +38,8 @@ export function commands(): Command[] {
   if (useLessons.getState().courses.length) list.push({ title: "Open Lessons panel", run: () => focusLessonsPanel() });
   list.push({ title: "Add courses from GitHub or a folder…", run: () => openCourses() });
   list.push({ title: "Libraries: import from GitHub, a folder or your own…", run: () => openLibraries() });
+  list.push({ title: "Papers: add a PDF, an arXiv paper or a link…", run: () => openPapersSheet() });
+  list.push({ title: "Show the paper pane", run: () => openPaperPane() });
   list.push({ title: "Explore (no code)", run: () => useApp.setState({ exploring: true }) });
   return list;
 }

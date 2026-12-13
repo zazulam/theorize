@@ -26,11 +26,11 @@ number: string,
 /**
  * Its optional title: `\begin{theorem}[Title]`, or a section's heading.
  */
-title?: string | null, 
+title: string | null, 
 /**
  * Its `\label`, if any.
  */
-label?: string | null, 
+label: string | null, 
 /**
  * The source text, verbatim (LaTeX, or text selected in the PDF).
  */
@@ -38,8 +38,8 @@ text: string,
 /**
  * The PDF page it is on (1-based), when known.
  */
-page?: number | null, origin: StatementOrigin, 
+page: number | null, origin: StatementOrigin, 
 /**
  * Marked read by the reader.
  */
-read?: boolean, };
+read: boolean, };

@@ -1,4 +1,5 @@
-import { Camera, Columns2, Compass, PanelBottom, PanelLeft, Play, Square } from "lucide-react";
+import { BookOpen, Camera, Columns2, Compass, PanelBottom, PanelLeft, Play, Square } from "lucide-react";
+import { closePaperPane, openPaperPane, usePapers } from "../papers/papers";
 import { interrupt, runDoc, useApp } from "../engine/store";
 import { snapshotActiveView } from "./snapshot";
 
@@ -16,6 +17,7 @@ export function TitleBar({ onPalette, toggles }: { onPalette(): void; toggles: T
   const active = useApp((s) => s.active);
   const doc = useApp((s) => (s.active ? s.open[s.active] : undefined));
   const running = !!doc && Object.values(doc.cells).some((c) => c.status === "running");
+  const paperPane = usePapers((s) => s.pane);
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="traffic-space" data-tauri-drag-region />
@@ -30,6 +32,9 @@ export function TitleBar({ onPalette, toggles }: { onPalette(): void; toggles: T
       </button>
       <button className="icon-btn" title="Bottom panel" aria-pressed={toggles.bottomOpen} onClick={() => toggles.setBottomOpen((v) => !v)}>
         <PanelBottom size={15} />
+      </button>
+      <button className="icon-btn" title="Paper" aria-label="Paper" aria-pressed={paperPane} onClick={() => (paperPane ? closePaperPane() : void openPaperPane())}>
+        <BookOpen size={15} />
       </button>
       <button className="icon-btn" title="View area (⌘\)" aria-pressed={toggles.viewsOpen} onClick={() => toggles.setViewsOpen((v) => !v)}>
         <Columns2 size={15} />

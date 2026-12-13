@@ -86,4 +86,13 @@ describe("ClaimLine", () => {
     const { getByLabelText } = render(<ClaimLine c={claim({ status: "unmet", message: "Not an example" })} secret={open} />);
     expect(getByLabelText("not an example")).toBeTruthy();
   });
+
+  it("shows the paper statements a claim cites, as chips", () => {
+    const { container } = render(<ClaimLine c={claim({ anchors: ["lemma-2.1", "notes:eq-4"] })} secret={open} />);
+    const chips = [...container.querySelectorAll(".claim-anchors .anchor-chip")].map((b) => b.textContent);
+    expect(chips).toEqual(["@lemma-2.1", "@notes:eq-4"]);
+    cleanup();
+    const { container: none } = render(<ClaimLine c={claim({})} secret={open} />);
+    expect(none.querySelector(".claim-anchors")).toBeNull();
+  });
 });

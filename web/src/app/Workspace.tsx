@@ -16,6 +16,9 @@ import { BottomPanel } from "./BottomPanel";
 import { ExportSheet } from "./ExportSheet";
 import { CoursesSheet } from "./CoursesSheet";
 import { LibrariesSheet } from "./LibrariesSheet";
+import { PaperPane } from "../papers/PaperPane";
+import { PapersSheet } from "../papers/PapersSheet";
+import { usePapers } from "../papers/papers";
 import { Palette, usePalette } from "./Palette";
 import { PythonSetup } from "./PythonSetup";
 import { StatusBar } from "./StatusBar";
@@ -93,6 +96,11 @@ function Shell() {
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [viewsOpen, setViewsOpen] = useState(true);
   const toggles = { explorerOpen, setExplorerOpen, viewsOpen, setViewsOpen, bottomOpen, setBottomOpen };
+  // The paper pane takes the view column; opening it (from an anchor, say) shows the column.
+  const paperPane = usePapers((s) => s.pane);
+  useEffect(() => {
+    if (paperPane) setViewsOpen(true);
+  }, [paperPane]);
   // "Open Lessons panel" expands the explorer (the Lessons section opens itself).
   const lessonsFocus = useLessons((s) => s.focus);
   useEffect(() => {
@@ -134,7 +142,7 @@ function Shell() {
         {viewsOpen && (
           <>
             <Splitter axis="x" onDrag={(dx) => setViewW((w) => Math.max(0.25, Math.min(0.65, w - dx / window.innerWidth)))} />
-            <ViewArea />
+            {paperPane ? <PaperPane /> : <ViewArea />}
           </>
         )}
         {!viewsOpen && (
@@ -152,6 +160,7 @@ function Shell() {
       <ExportSheet />
       <CoursesSheet />
       <LibrariesSheet />
+      <PapersSheet />
       <PythonSetup />
       <Toasts />
     </div>

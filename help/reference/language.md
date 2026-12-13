@@ -1,7 +1,7 @@
 ---
 title: The language of native cells
 summary: How to write a native (th) cell: names, sliders, functions, vector fields, maps, claims and operators, with examples you can run.
-keywords: [th, syntax, language, native, cell, define, function, claim, check, assume, assumption, family, for, counterexample, slack, operator, slider, param, map, vector field]
+keywords: [th, syntax, language, native, cell, define, function, claim, check, assume, assumption, family, for, counterexample, slack, operator, slider, param, map, vector field, anchor, cite, paper, "@"]
 related: [reference/functions, reference/imports]
 ---
 # The language of native cells
@@ -124,6 +124,29 @@ assumption, so they neither pass nor fail. A claim over a family uses `if …` i
 A = mat(2, 4; 1, 2)
 assume det(A) == 0 "A is singular"
 check rank(A) < 2
+```
+
+### Citing a paper
+
+A claim or an assumption can cite the statements of a paper in the workspace (see
+[Reading a paper](reading/papers)): write `@` and the statement's anchor at the end of the
+line, after the label. Anchors don't change what's checked; they let the paper pane show
+which statements have an example and which have claims that pass.
+
+| Write | Means |
+|---|---|
+| `check … @lemma-2.1` | the claim checks Lemma 2.1 |
+| `assume … @def-1.2 @eq-4` | several anchors |
+| `check … @notes:lemma-2.1` | Lemma 2.1 of the paper `notes`, when several papers have one |
+| `{@lemma-2.1}` (in prose) | a link to the statement |
+
+An anchor is the statement's kind and number: `theorem-3`, `lemma-2.1`, `def-1.2`,
+`eq-4`, `section-2`. One that names no statement is a warning; the claim still runs.
+
+```th
+A = mat(2, 1; 1, 2)
+assume det(A) != 0 "A is invertible" @def-1.2
+check rank(A) == 2 "full rank" @lemma-2.1
 ```
 
 ## Groups

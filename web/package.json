@@ -33,6 +33,7 @@
     "html-to-image": "^1.11.13",
     "katex": "^0.19.1",
     "lucide-react": "^1.86.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

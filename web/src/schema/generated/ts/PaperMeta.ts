@@ -7,15 +7,15 @@ export type PaperMeta = { title: string, authors: Array<string>,
 /**
  * The arXiv identifier it was added from (`2101.00001v2`).
  */
-arxiv?: string | null, 
+arxiv: string | null, 
 /**
  * The link it was downloaded from.
  */
-url?: string | null, 
+url: string | null, 
 /**
  * The name of the local file it was added from.
  */
-file?: string | null, 
+file: string | null, 
 /**
  * When it was added (`YYYY-MM-DD`).
  */
@@ -23,8 +23,8 @@ added: string,
 /**
  * The PDF's file name in the paper's folder, if it has one.
  */
-pdf?: string | null, 
+pdf: string | null, 
 /**
  * The main LaTeX file, relative to `source/`, if the paper has its source.
  */
-main_tex?: string | null, };
+main_tex: string | null, };

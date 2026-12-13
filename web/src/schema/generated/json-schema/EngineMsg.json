@@ -3123,7 +3123,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "authors": {
           "type": "array",
@@ -3137,21 +3138,24 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "main_tex": {
           "description": "The main LaTeX file, relative to `source/`, if the paper has its source.",
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "pdf": {
           "description": "The PDF's file name in the paper's folder, if it has one.",
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "title": {
           "type": "string"
@@ -3161,7 +3165,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         }
       },
       "required": [
@@ -4139,7 +4144,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "name": {
           "description": "The paper's own name for it: `Lemma`, `Definition`, `Equation`, …",
@@ -4161,11 +4167,13 @@
             "null"
           ],
           "format": "uint32",
+          "default": null,
           "minimum": 0
         },
         "read": {
           "description": "Marked read by the reader.",
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "text": {
           "description": "The source text, verbatim (LaTeX, or text selected in the PDF).",
@@ -4177,7 +4185,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         }
       },
       "required": [

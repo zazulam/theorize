@@ -1568,7 +1568,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "name": {
           "description": "The paper's own name for it: `Lemma`, `Definition`, `Equation`, …",
@@ -1590,11 +1591,13 @@
             "null"
           ],
           "format": "uint32",
+          "default": null,
           "minimum": 0
         },
         "read": {
           "description": "Marked read by the reader.",
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "text": {
           "description": "The source text, verbatim (LaTeX, or text selected in the PDF).",
@@ -1606,7 +1609,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         }
       },
       "required": [

@@ -145,6 +145,7 @@ const groups = [
   ["algebra", "Algebra"],
   ["ml", "Machine learning"],
   ["history", "Runs and history"],
+  ["reading", "Reading papers"],
   ["interop", "Working with other tools"],
   ["writing", "Writing"],
   ["reference", "Reference"],

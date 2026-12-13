@@ -56,7 +56,7 @@ pub(super) fn resolve(
     match have.as_slice() {
         [p] => Ok(((*p).clone(), id.to_owned())),
         [] if ix.is_empty() => Err(format!(
-            "No paper cites `{id}` yet: add the paper (Papers…) to link this anchor"
+            "No paper here has a statement `{id}`: add the paper with Papers…"
         )),
         [] => Err(format!("No paper here has a statement `{id}`")),
         many => Err(format!(
@@ -325,14 +325,6 @@ impl Engine {
 
     pub fn set_statement_read(&mut self, slug: &str, id: &str, read: bool) -> Result<()> {
         store::set_read(&self.paper(slug)?, id, read)
-    }
-
-    /// Read a paper's statement map again from its LaTeX source, keeping the reader's own
-    /// statements and marks.
-    pub fn rescan_paper(&mut self, slug: &str) -> Result<()> {
-        store::rescan(&self.paper(slug)?)?;
-        self.papers_changed();
-        Ok(())
     }
 }
 
